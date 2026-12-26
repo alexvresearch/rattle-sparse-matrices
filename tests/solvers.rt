@@ -1,0 +1,188 @@
+//! Solvers on friendly and awkward systems. A proof says what each step
+//! computes; these tests say that the steps lead somewhere.
+
+use sparse::{Answer, Error, Sparse};
+
+#[derive(Drop)]
+struct Dice { seed: u64 }
+
+impl Dice {
+    fn next(&mut self, limit: usize) -> usize {
+        self.seed = self.seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        ((self.seed >> 33) as usize) % limit
+    }
+
+    fn number(&mut self) -> f64 { self.next(2_000_001) as f64 / 1_000_000.0 - 1.0 }
+}
+
+fn length(items: &[f64]) -> f64 { let mut sum = 0.0f64; for x in items { sum += *x * *x; } sum.sqrt() }
+
+/// How far the product is from the right side, against the sizes involved.
+fn miss(matrix: &Sparse, values: &[f64], right: &[f64]) -> f64 {
+    let product = matrix.apply(values).unwrap();
+    let mut sum = 0.0f64;
+    for i in 0..right.len() { let d = product[i] - right[i]; sum += d * d; }
+    sum.sqrt() / (matrix.norm() * length(values) + length(right))
+}
+
+fn right_side(dice: &mut Dice, size: usize) -> Vec<f64> {
+    let mut output = Vec::new();
+    for _ in 0..size { output.push(dice.number()); }
+    output
+}
+
+/// The heat equation on a square grid, with a wind that makes it lopsided.
+fn grid(side: usize, wind: f64) -> Sparse {
+    let mut items = Vec::new();
+    for y in 0..side {
+        for x in 0..side {
+            let i = y * side + x;
+            items.push((i, i, 4.0));
+            if x > 0 { items.push((i, i - 1, -1.0 - wind)); }
+            if x + 1 < side { items.push((i, i + 1, -1.0 + wind)); }
+            if y > 0 { items.push((i, i - side, -1.0)); }
+            if y + 1 < side { items.push((i, i + side, -1.0)); }
+        }
+    }
+    Sparse::from_triplets(side * side, side * side, &items).unwrap()
+}
+
+fn scattered(dice: &mut Dice, size: usize, each: usize, diagonal: f64) -> Sparse {
+    let mut items = Vec::new();
+    for i in 0..size {
+        if diagonal != 0.0 { items.push((i, i, diagonal)); }
+        for _ in 0..each { items.push((i, dice.next(size), dice.number())); }
+    }
+    Sparse::from_triplets(size, size, &items).unwrap()
+}
+
+fn direct(label: &str, matrix: &Sparse, right: &[f64]) {
+    match matrix.factor() {
+        Ok(factors) => {
+            let values = factors.solve(right).unwrap();
+            let off = miss(matrix, &values, right);
+            println!("{:<26} direct   miss {:.1e}  kept {} for {}", label, off, factors.count(), matrix.count());
+            assert!(off < 1e-13);
+        }
+        Err(error) => { println!("{:<26} direct   {:?}", label, error); assert!(false); }
+    }
+}
+
+fn round_after_round(label: &str, matrix: &Sparse, right: &[f64], found: Result<Answer, Error>, tolerance: f64) {
+    let answer = found.unwrap();
+    let product = matrix.apply(&answer.values).unwrap();
+    let mut sum = 0.0f64;
+    for i in 0..right.len() { let d = product[i] - right[i]; sum += d * d; }
+    let off = sum.sqrt() / length(right);
+    println!("{:<26} rounds {:>5}  miss {:.1e}", label, answer.rounds, off);
+    assert!(answer.settled);
+    assert!(off < 100.0 * tolerance);
+}
+
+fn main() {
+    let mut dice = Dice { seed: 5 };
+
+    // Small random systems, many of which need another pivot than the diagonal.
+    let mut solved = 0;
+    for _ in 0..2000 {
+        let size = 1 + dice.next(12);
+        let matrix = scattered(&mut dice, size, 3, 0.0);
+        let right = right_side(&mut dice, size);
+        match matrix.factor() {
+            Ok(factors) => { let off = miss(&matrix, &factors.solve(&right).unwrap(), &right); assert!(off < 1e-13); solved += 1; }
+            Err(error) => assert_eq!(error, Error::Singular),
+        }
+    }
+    println!("small systems solved       {} of 2000, the others are singular", solved);
+    assert!(solved > 500);
+
+    for side in [10usize, 40] {
+        let heat = grid(side, 0.0);
+        let right = right_side(&mut dice, side * side);
+        direct("heat", &heat, &right);
+        round_after_round("heat, cg", &heat, &right, heat.conjugate_gradients(&right, 1e-10, 2000), 1e-10);
+        round_after_round("heat, bicgstab", &heat, &right, heat.bicgstab(&right, 1e-10, 2000), 1e-10);
+        let windy = grid(side, 0.8);
+        direct("heat with wind", &windy, &right);
+        round_after_round("heat with wind, bicgstab", &windy, &right, windy.bicgstab(&right, 1e-10, 2000), 1e-10);
+    }
+    let scatter = scattered(&mut dice, 300, 4, 6.0);
+    let right = right_side(&mut dice, 300);
+    direct("scattered", &scatter, &right);
+    round_after_round("scattered, bicgstab", &scatter, &right, scatter.bicgstab(&right, 1e-10, 500), 1e-10);
+    let weak = scattered(&mut dice, 300, 4, 0.0);
+    match weak.factor() { Ok(f) => println!("no diagonal: miss {:.1e}", miss(&weak, &f.solve(&right).unwrap(), &right)), Err(e) => println!("no diagonal: {:?}", e) }
+
+    // Rows whose sizes are far apart, and an almost singular matrix.
+    let mut weights = Vec::new();
+    for i in 0..300 { weights.push(if i % 3 == 0 { 1e12 } else if i % 3 == 1 { 1.0 } else { 1e-12 }); }
+    let uneven = scatter.scale_rows(&weights).unwrap();
+    let mut uneven_right = Vec::new();
+    for i in 0..300 { uneven_right.push(right[i] * weights[i]); }
+    direct("uneven rows", &uneven, &uneven_right);
+    let mut hilbert = Vec::new();
+    for i in 0..12usize { for j in 0..12usize { hilbert.push(1.0 / (i + j + 1) as f64); } }
+    let hilbert = Sparse::from_dense(12, 12, &hilbert).unwrap();
+    direct("Hilbert", &hilbert, &right[..12]);
+    // An arrow: the first row and column are full, which fills everything in.
+    let mut arrow = Vec::new();
+    for i in 0..200usize { arrow.push((i, i, 4.0)); if i > 0 { arrow.push((0, i, 1.0)); arrow.push((i, 0, 1.0)); } }
+    let arrow = Sparse::from_triplets(200, 200, &arrow).unwrap();
+    direct("arrow", &arrow, &right[..200]);
+    // The largest and smallest numbers.
+    let tiny = Sparse::from_diagonal(&[1e-300, 1e300]);
+    assert_eq!(tiny.solve(&[1e-300, 1e300]).unwrap(), vec![1.0, 1.0]);
+
+    // What can't be solved.
+    let flat = Sparse::from_dense(2, 2, &[1.0, 2.0, 2.0, 4.0]).unwrap();
+    assert_eq!(flat.solve(&[1.0, 2.0]), Err(Error::Singular));
+    assert_eq!(Sparse::empty(2, 2).solve(&[1.0, 2.0]), Err(Error::Singular));
+    assert_eq!(Sparse::empty(2, 3).solve(&[1.0, 2.0]), Err(Error::Shape));
+    assert_eq!(Sparse::identity(2).solve(&[1.0]), Err(Error::Shape));
+    assert_eq!(Sparse::from_diagonal(&[f64::NAN, 1.0]).solve(&[1.0, 2.0]), Err(Error::NonFinite));
+    assert_eq!(Sparse::empty(0, 0).solve(&[]).unwrap(), Vec::new());
+    let mixed = Sparse::from_diagonal(&[1.0, -1.0]);
+    assert_eq!(mixed.conjugate_gradients(&[0.0, 1.0], 1e-10, 10).unwrap_err(), Error::Indefinite);
+    assert_eq!(mixed.conjugate_gradients(&[0.0, 1.0], -1.0, 10).unwrap_err(), Error::Option);
+    assert_eq!(mixed.conjugate_gradients(&[0.0, f64::NAN], 1e-10, 10).unwrap_err(), Error::NonFinite);
+    assert_eq!(mixed.bicgstab(&[0.0], 1e-10, 10).unwrap_err(), Error::Shape);
+    // Turning by a quarter breaks bicgstab down at once. It says so.
+    let turn = Sparse::from_dense(2, 2, &[0.0, 1.0, -1.0, 0.0]).unwrap();
+    assert!(!turn.bicgstab(&[1.0, 0.0], 1e-10, 10).unwrap().settled);
+    let nothing = Sparse::identity(3).conjugate_gradients(&[0.0, 0.0, 0.0], 1e-10, 10).unwrap();
+    assert!(nothing.settled);
+    assert_eq!(nothing.rounds, 0);
+
+    // Triangles.
+    let whole = scattered(&mut dice, 50, 5, 9.0);
+    let (lower, upper) = (whole.lower(), whole.upper());
+    let some = right_side(&mut dice, 50);
+    assert!(miss(&lower, &whole.solve_lower(&some).unwrap(), &some) < 1e-14);
+    assert!(miss(&upper, &whole.solve_upper(&some).unwrap(), &some) < 1e-14);
+    assert_eq!(Sparse::from_dense(2, 2, &[1.0, 1.0, 1.0, 0.0]).unwrap().solve_lower(&[1.0, 1.0]), Err(Error::Singular));
+
+    // Least squares: tall, wide, with a penalty, and with columns that repeat.
+    for (rows, cols, penalty) in [(200usize, 20usize, 0.0f64), (200, 20, 0.5), (20, 200, 0.1), (100, 100, 1e-6)] {
+        let mut items = Vec::new();
+        for i in 0..rows { for _ in 0..4 { items.push((i, dice.next(cols), dice.number())); } }
+        let matrix = Sparse::from_triplets(rows, cols, &items).unwrap();
+        let target = right_side(&mut dice, rows);
+        let answer = matrix.least_squares(&target, penalty, 1e-10, 5000).unwrap();
+        // The gradient at the answer, from the start again.
+        let product = matrix.apply(&answer.values).unwrap();
+        let mut left = Vec::new();
+        for i in 0..rows { left.push(target[i] - product[i]); }
+        let back = matrix.apply_transpose(&left).unwrap();
+        let mut gradient = Vec::new();
+        for j in 0..cols { gradient.push(back[j] - penalty * answer.values[j]); }
+        let off = length(&gradient) / length(&matrix.apply_transpose(&target).unwrap());
+        println!("least squares {:>3} × {:<3}     rounds {:>5}  gradient {:.1e}  settled {}", rows, cols, answer.rounds, off, answer.settled);
+        assert!(answer.settled);
+        assert!(off < 1e-8);
+    }
+    let twice = Sparse::from_dense(3, 2, &[1.0, 1.0, 2.0, 2.0, 3.0, 3.0]).unwrap();
+    let shared = twice.least_squares(&[1.0, 2.0, 3.0], 0.0, 1e-12, 100).unwrap();
+    assert!((shared.values[0] - 0.5).abs() < 1e-12);
+    assert!((shared.values[1] - 0.5).abs() < 1e-12);
+    println!("solvers ok");
+}

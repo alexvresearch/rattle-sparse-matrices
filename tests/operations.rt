@@ -1,0 +1,201 @@
+//! Every operation against the plain way with all cells, on random matrices
+//! with whole numbers, so that both must give the same numbers exactly.
+
+use sparse::{Error, Sparse};
+
+#[derive(Drop)]
+struct Dice { seed: u64 }
+
+impl Dice {
+    fn next(&mut self, limit: usize) -> usize {
+        self.seed = self.seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        ((self.seed >> 33) as usize) % limit
+    }
+}
+
+#[derive(Drop)]
+struct Full { rows: usize, cols: usize, cells: Vec<f64> }
+
+impl Full {
+    fn at(&self, i: usize, j: usize) -> f64 { self.cells[i * self.cols + j] }
+
+    fn random(dice: &mut Dice, rows: usize, cols: usize, share: usize) -> Full {
+        let mut cells = Vec::new();
+        for _ in 0..rows * cols {
+            cells.push(if dice.next(100) < share { dice.next(19) as f64 - 9.0 } else { 0.0 });
+        }
+        Full { rows, cols, cells }
+    }
+
+    fn sparse(&self) -> Sparse { Sparse::from_dense(self.rows, self.cols, &self.cells).unwrap() }
+}
+
+/// Whether the matrix has these cells and its rows are in order.
+fn same(matrix: &Sparse, full: &Full) {
+    assert_eq!(matrix.rows(), full.rows);
+    assert_eq!(matrix.cols(), full.cols);
+    assert_eq!(matrix.to_dense().unwrap(), full.cells);
+    for i in 0..full.rows {
+        let mut last: Option<usize> = None;
+        for (at, _) in matrix.row(i) {
+            if let Some(before) = last { assert!(before < *at); }
+            last = Some(*at);
+        }
+        for j in 0..full.cols { assert_eq!(matrix.get(i, j), Some(full.at(i, j))); }
+    }
+}
+
+fn build<F: Fn(usize, usize) -> f64 + Drop>(rows: usize, cols: usize, cell: F) -> Full {
+    let mut cells = Vec::new();
+    for i in 0..rows { for j in 0..cols { cells.push(cell(i, j)); } }
+    Full { rows, cols, cells }
+}
+
+fn numbers(dice: &mut Dice, count: usize) -> Vec<f64> {
+    let mut output = Vec::new();
+    for _ in 0..count { output.push(dice.next(19) as f64 - 9.0); }
+    output
+}
+
+fn one_case(dice: &mut Dice) {
+    let rows = dice.next(8);
+    let cols = dice.next(8);
+    let share = [0usize, 10, 30, 60, 100][dice.next(5)];
+    let a = Full::random(dice, rows, cols, share);
+    let b = Full::random(dice, rows, cols, share);
+    let (sa, sb) = (a.sparse(), b.sparse());
+    same(&sa, &a);
+    same(&sa.add(&sb).unwrap(), &build(rows, cols, |i, j| a.at(i, j) + b.at(i, j)));
+    same(&sa.subtract(&sb).unwrap(), &build(rows, cols, |i, j| a.at(i, j) - b.at(i, j)));
+    same(&sa.combine(2.0, &sb, -3.0).unwrap(), &build(rows, cols, |i, j| 2.0 * a.at(i, j) - 3.0 * b.at(i, j)));
+    same(&sa.multiply_cells(&sb).unwrap(), &build(rows, cols, |i, j| a.at(i, j) * b.at(i, j)));
+    same(&sa.scale(4.0), &build(rows, cols, |i, j| 4.0 * a.at(i, j)));
+    same(&sa.prune(3.0), &build(rows, cols, |i, j| if a.at(i, j).abs() > 3.0 { a.at(i, j) } else { 0.0 }));
+    let by_row = numbers(dice, rows);
+    let by_col = numbers(dice, cols);
+    same(&sa.scale_rows(&by_row).unwrap(), &build(rows, cols, |i, j| a.at(i, j) * by_row[i]));
+    same(&sa.scale_cols(&by_col).unwrap(), &build(rows, cols, |i, j| a.at(i, j) * by_col[j]));
+    same(&sa.lower(), &build(rows, cols, |i, j| if j <= i { a.at(i, j) } else { 0.0 }));
+    same(&sa.upper(), &build(rows, cols, |i, j| if j >= i { a.at(i, j) } else { 0.0 }));
+    same(&sa.transpose(), &build(cols, rows, |i, j| a.at(j, i)));
+    assert_eq!(sa.transpose().transpose(), sa);
+    same(&sa.stack(&sb).unwrap(), &build(2 * rows, cols, |i, j| if i < rows { a.at(i, j) } else { b.at(i - rows, j) }));
+    same(&sa.beside(&sb).unwrap(), &build(rows, 2 * cols, |i, j| if j < cols { a.at(i, j) } else { b.at(i, j - cols) }));
+    let start = dice.next(cols + 1);
+    let end = start + dice.next(cols - start + 1);
+    same(&sa.select_cols(start, end).unwrap(), &build(rows, end - start, |i, j| a.at(i, start + j)));
+    if rows > 0 {
+        let mut picks = Vec::new();
+        for _ in 0..dice.next(10) { picks.push(dice.next(rows)); }
+        same(&sa.select_rows(&picks).unwrap(), &build(picks.len(), cols, |i, j| a.at(picks[i], j)));
+    }
+
+    // Products.
+    let dot = |i: usize| { let mut sum = 0.0f64; for j in 0..cols { sum += a.at(i, j) * by_col[j]; } sum };
+    let turned = |j: usize| { let mut sum = 0.0f64; for i in 0..rows { sum += a.at(i, j) * by_row[i]; } sum };
+    let forward = sa.apply(&by_col).unwrap();
+    for i in 0..rows { assert_eq!(forward[i], dot(i)); }
+    let back = sa.apply_transpose(&by_row).unwrap();
+    for j in 0..cols { assert_eq!(back[j], turned(j)); }
+    let wide = dice.next(5);
+    let c = Full::random(dice, cols, wide, 60);
+    let cell = |i: usize, k: usize| { let mut sum = 0.0f64; for j in 0..cols { sum += a.at(i, j) * c.at(j, k); } sum };
+    let product = build(rows, wide, cell);
+    same(&sa.multiply(&c.sparse()).unwrap(), &product);
+    assert_eq!(sa.apply_block(&c.cells, wide).unwrap(), product.cells);
+
+    // Sums.
+    let mut all = 0.0f64;
+    let mut squares = 0.0f64;
+    for value in &a.cells { all += *value; squares += *value * *value; }
+    assert_eq!(sa.sum(), all);
+    assert_eq!(sa.norm(), squares.sqrt());
+    let row_sums = sa.row_sums();
+    for i in 0..rows { let mut sum = 0.0f64; for j in 0..cols { sum += a.at(i, j); } assert_eq!(row_sums[i], sum); }
+    let col_sums = sa.col_sums();
+    for j in 0..cols { let mut sum = 0.0f64; for i in 0..rows { sum += a.at(i, j); } assert_eq!(col_sums[j], sum); }
+    let diagonal = sa.diagonal();
+    assert_eq!(diagonal.len(), if rows < cols { rows } else { cols });
+    for i in 0..diagonal.len() { assert_eq!(diagonal[i], a.at(i, i)); }
+
+    // Arrays and triplets, there and back.
+    assert_eq!(Sparse::from_arrays(cols, &sa.offsets(), &sa.columns(), &sa.values()).unwrap(), sa);
+    let triplets = sa.to_triplets();
+    assert_eq!(Sparse::from_triplets(rows, cols, &triplets).unwrap(), sa);
+    if rows > 0 && cols > 0 {
+        let mut items = Vec::new();
+        let mut cells = Vec::new();
+        for _ in 0..rows * cols { cells.push(0.0f64); }
+        for _ in 0..dice.next(40) {
+            let (i, j, value) = (dice.next(rows), dice.next(cols), dice.next(19) as f64 - 9.0);
+            items.push((i, j, value));
+            cells[i * cols + j] += value;
+        }
+        same(&Sparse::from_triplets(rows, cols, &items).unwrap(), &Full { rows, cols, cells });
+    }
+}
+
+fn faults() {
+    let a = Sparse::from_dense(2, 3, &[1.0, 0.0, 2.0, 0.0, 3.0, 0.0]).unwrap();
+    let b = Sparse::identity(2);
+    assert_eq!(a.add(&b), Err(Error::Shape));
+    assert_eq!(a.multiply(&b), Err(Error::Shape));
+    assert_eq!(a.apply(&[1.0, 2.0]), Err(Error::Shape));
+    assert_eq!(a.apply_transpose(&[1.0]), Err(Error::Shape));
+    assert_eq!(a.apply_block(&[1.0, 2.0], 1), Err(Error::Shape));
+    assert_eq!(a.stack(&b), Err(Error::Shape));
+    assert_eq!(a.select_cols(2, 1), Err(Error::Index));
+    assert_eq!(a.select_cols(0, 4), Err(Error::Index));
+    assert_eq!(a.select_rows(&[2]), Err(Error::Index));
+    assert_eq!(a.get(2, 0), None);
+    assert_eq!(a.get(0, 3), None);
+    assert_eq!(a.get(0, 1), Some(0.0));
+    assert_eq!(Sparse::from_dense(2, 2, &[1.0]), Err(Error::Shape));
+    assert_eq!(Sparse::from_dense(usize::MAX, 2, &[1.0]), Err(Error::Shape));
+    assert_eq!(Sparse::from_triplets(2, 2, &[(0, 2, 1.0)]), Err(Error::Index));
+    assert_eq!(Sparse::from_triplets(2, 2, &[(2, 0, 1.0)]), Err(Error::Index));
+    assert_eq!(Sparse::one_hot(3, &[Some(3)]), Err(Error::Index));
+    // Rows that go back, columns that repeat, fall or are outside, and parts that don't fit.
+    assert_eq!(Sparse::from_arrays(3, &[], &[], &[]), Err(Error::Layout));
+    assert_eq!(Sparse::from_arrays(3, &[1, 1], &[0], &[1.0]), Err(Error::Layout));
+    assert_eq!(Sparse::from_arrays(3, &[0, 2, 1], &[0], &[1.0]), Err(Error::Layout));
+    assert_eq!(Sparse::from_arrays(3, &[0, 1], &[0, 1], &[1.0, 2.0]), Err(Error::Layout));
+    assert_eq!(Sparse::from_arrays(3, &[0, 2], &[1, 1], &[1.0, 2.0]), Err(Error::Layout));
+    assert_eq!(Sparse::from_arrays(3, &[0, 2], &[2, 1], &[1.0, 2.0]), Err(Error::Layout));
+    assert_eq!(Sparse::from_arrays(3, &[0, 1], &[3], &[1.0]), Err(Error::Layout));
+    assert_eq!(Sparse::from_arrays(3, &[0, 1], &[0], &[1.0, 2.0]), Err(Error::Layout));
+    assert_eq!(Sparse::from_arrays(0, &[0], &[], &[]).unwrap().rows(), 0);
+    assert_eq!(Sparse::new(2, vec![1, 2], vec![(0, 1.0), (1, 2.0)]).unwrap().get(1, 1), Some(2.0));
+    // A huge width costs nothing while only entries are read.
+    let huge = Sparse::from_triplets(1, 5, &[(0, 4, 1.0)]).unwrap().beside(&Sparse::empty(1, usize::MAX - 5)).unwrap();
+    assert_eq!(huge.cols(), usize::MAX);
+    assert_eq!(huge.beside(&Sparse::identity(1)), Err(Error::Shape));
+}
+
+/// Stored zeros stay, and what isn't a number goes through.
+fn special() {
+    let zero = Sparse::from_triplets(1, 2, &[(0, 0, 2.0), (0, 0, -2.0)]).unwrap();
+    assert_eq!(zero.count(), 1);
+    assert_eq!(zero.prune(0.0).count(), 0);
+    let odd = Sparse::from_dense(1, 3, &[f64::NAN, f64::INFINITY, 0.0]).unwrap();
+    assert_eq!(odd.count(), 2);
+    assert!(!odd.is_finite());
+    assert!(odd.sum().is_nan());
+    assert!(Sparse::identity(3).is_finite());
+    let hot = Sparse::one_hot(3, &[Some(2), None, Some(0)]).unwrap();
+    assert_eq!(hot.to_dense().unwrap(), vec![0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
+    assert_eq!(Sparse::from_diagonal(&[1.0, 2.0]).to_dense().unwrap(), vec![1.0, 0.0, 0.0, 2.0]);
+    // Values for one cell are added in the order they come.
+    let order = Sparse::from_triplets(1, 1, &[(0, 0, 1e16), (0, 0, 1.0), (0, 0, -1e16)]).unwrap();
+    assert_eq!(order.get(0, 0), Some(0.0));
+    let other = Sparse::from_triplets(1, 1, &[(0, 0, 1e16), (0, 0, -1e16), (0, 0, 1.0)]).unwrap();
+    assert_eq!(other.get(0, 0), Some(1.0));
+}
+
+fn main() {
+    let mut dice = Dice { seed: 11 };
+    for _ in 0..3000 { one_case(&mut dice); }
+    faults();
+    special();
+    println!("operations ok");
+}

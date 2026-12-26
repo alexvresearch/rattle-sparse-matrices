@@ -7,9 +7,9 @@ from RattleIeee.Float use Float, binary64, fin, canonicalize
 from RattleIntegers.Integer use pos
 from RattleIeee.Arithmetic use add, mul
 from native.Bool use eqb, ltb
-from native.List use get_or, length
+from native.List use get_or, length, replicate
 from std.Bool use Bool, cond, true, false, ◌&&◌
-from std.List use List, [], ◌∷◌
+from std.List use List, [], ◌∷◌, ◌++◌
 
 abbrev pub index_fault : ℕ → List ℕ → Option Error
 index_fault width [] = None
@@ -76,3 +76,54 @@ abbrev pub score : Csr → List Float → ℕ → Float
 score matrix weights i =
     let start = get_or matrix.offsets i 0 in
     dot matrix weights start (get_or matrix.offsets (i + 1) 0 - start)
+
+abbrev pub transpose_fault : Csr → ℕ → Option Error
+transpose_fault matrix size =
+    cond (ltb matrix.width 1152921504606846976)
+      (weight_fault (length matrix.offsets - 1) size) (Some Shape)
+
+-- Follow one output column through the first k entries of a row. A missing
+-- entry skips both operations, including the multiplication by the row weight.
+abbrev pub scatter : Csr → List Float → ℕ → ℕ → Float → ℕ → Float
+scatter matrix weights row col initial zero = initial
+scatter matrix weights row col initial (suc k) =
+    let previous = scatter matrix weights row col initial k in
+    let j = get_or matrix.offsets row 0 + k in
+    cond (eqb (get_or matrix.columns j 0) col)
+      (add binary64 previous (mul binary64 (number (item matrix.values j)) (number (item weights row))))
+      previous
+
+abbrev pub total : Csr → List Float → ℕ → ℕ → Float
+total matrix weights zero col = nought
+total matrix weights (suc i) col =
+    scatter matrix weights i col (total matrix weights i col)
+      (get_or matrix.offsets (i + 1) 0 - get_or matrix.offsets i 0)
+
+abbrev pub accepts : ℕ → Option ℕ → Bool
+accepts width None = true
+accepts width (Some col) = ltb col width
+
+abbrev pub optional_fault : ℕ → List (Option ℕ) → Option Error
+optional_fault width [] = None
+optional_fault width (index ∷ tail) =
+    cond (accepts width index) (optional_fault width tail) (Some Index)
+
+abbrev pub from_optional_fault : ℕ → List (Option ℕ) → Option Error
+from_optional_fault width indices =
+    cond (ltb (length indices) 1152921504606846975) (optional_fault width indices) (Some Shape)
+
+abbrev pub append_column : List ℕ → Option ℕ → List ℕ
+append_column columns None = columns
+append_column columns (Some col) = columns ++ [ col ]
+
+-- Store present indices in order. Each pointer counts them in an input prefix.
+abbrev pub active : List (Option ℕ) → ℕ → List ℕ
+active indices zero = []
+active indices (suc i) = append_column (active indices i) (get_or indices i None)
+
+abbrev pub pointers : List (Option ℕ) → ℕ → List ℕ
+pointers indices zero = [ 0 ]
+pointers indices (suc i) = pointers indices i ++ [ length (active indices (suc i)) ]
+
+abbrev pub ones : ℕ → List Float
+ones n = replicate n (of_int binary64 (pos 1))

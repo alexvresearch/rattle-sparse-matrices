@@ -4,12 +4,13 @@ use Rattle.sparse.crate.needs {𝓁} as goal
 use Rattle.sparse.specs as specs
 from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, drop_next
-from RattleGenerated.Prelude use None, Some
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, drop_next, same_or_not
+from RattleGenerated.Prelude use None, Option, Some
+from Rattle.sparse.types.Error use Index
 from RattleIeee.Arithmetic use add, mul
 from RattleIeee.Float use Float, binary64
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
-from native.List use drop_of_length-le, get_elem?, get_elem?-eq-get_or, get_or, length, length-append
+from native.List use drop, drop_of_length-le, get_elem?, get_elem?-eq-get_or, get_or, get_or-append, get_or-replicate, get_or-set-ne, get_or-set_same, length, length-append, length-set, set
 from std.Bool use Bool, cond, false, true, ◌&&◌
 from std.List use List, [], ◌∷◌, ◌++◌
 from std.Logic use inl, inr, ◌⊎◌
@@ -182,4 +183,158 @@ impl-Csr-apply-loop-i-preserved known =
                   ∙ ap specs.number (read (out ++ [ value ]) (length out) specs.nought (last out value))
                   ∙ gives ∙ ap (specs.score self weights) (sym here)
             ];
+    }
+
+-- One stored entry changes exactly its own column.
+scatter-at : (xs : List Float) (col c : ℕ) (value product : Float) → col < length xs →
+    specs.number value ≡ add binary64 (specs.number (specs.item xs col)) product →
+    specs.number (specs.item (set xs col value) c) ≡
+      cond (eqb col c) (add binary64 (specs.number (specs.item xs c)) product) (specs.number (specs.item xs c))
+scatter-at xs col c value product inside new =
+    let test = λ (it : Bool). cond it (add binary64 (specs.number (specs.item xs c)) product) (specs.number (specs.item xs c)) in
+    elim (same_or_not col c) [
+      | inl same ↦
+          ap (λ j. specs.number (specs.item (set xs col value) j)) (sym same)
+            ∙ ap specs.number (get_or-set_same xs col value specs.nought inside)
+            ∙ new ∙ ap (λ j. add binary64 (specs.number (specs.item xs j)) product) same
+            ∙ sym (ap test ((eqb-eq-true_iff col c).1 same))
+      | inr other ↦
+          ap specs.number (get_or-set-ne xs col c value specs.nought other)
+            ∙ sym (ap test ((eqb-eq-false_iff col c).1 other))
+      ]
+
+pub impl-Csr-apply_transpose-loop-i-init : goal.impl-Csr-apply_transpose-loop-i-init-goal
+impl-Csr-apply_transpose-loop-i-init known =
+    let width = known.args.self.now.width in
+    let zeros = known.vec!from_zero-out.ensures in
+    record {
+      inside = omega;
+      long = zeros.len;
+      done = λ col less.
+        ap (λ xs. specs.number (specs.item xs col)) zeros.elements
+          ∙ ap specs.number (get_or-replicate specs.nought specs.nought width (omega only (less, zeros.len)));
+    }
+
+pub impl-Csr-apply_transpose-loop-k-preserved : goal.impl-Csr-apply_transpose-loop-k-preserved-goal
+impl-Csr-apply_transpose-loop-k-preserved known =
+    let self = known.args.self.now in
+    let weights = known.args.weights.now in
+    let i = known.loop-i.i in
+    let k = known.loop-k.k in
+    let out = known.loop-k.out in
+    let old = known.loop-k.invariant in
+    let next : known.k.result ≡ suc k = omega only known.k.is in
+    let start = known.at-start.ensures.value ∙ ap (λ xs. get_or xs i 0) known.deref.ensures.value in
+    let j = known.j.result in
+    let position = known.j.is ∙ ap (λ n. n + k) start in
+    let col = known.element-value.value in
+    let column = read self.columns j 0
+      (ap (λ xs. get_elem? xs j) (sym known.deref-col.ensures.value) ∙ known.element-value.is) in
+    let entry = read self.values j specs.nought
+      (ap (λ xs. get_elem? xs j) (sym known.deref-3.ensures.value) ∙ known.element-value-2.is) in
+    let weight = read weights i specs.nought known.element-weights.is in
+    let previous = ap (λ xs. get_elem? xs col) (sym known.deref-4.ensures.value) ∙ known.element-value-3.is in
+    let term = λ (p : ℕ). mul binary64 (specs.number (specs.item self.values p)) (specs.number (specs.item weights i)) in
+    let product = known.product.is ∙ ap₂ (mul binary64)
+      (known.new.ensures.value ∙ ap specs.number (sym entry))
+      (known.new-2.ensures.value ∙ ap specs.number (sym weight)) in
+    let value = known.plain-deref_mut.result in
+    let sum = known.plain-deref_mut.ensures.value ∙ ap₂ (add binary64)
+      (known.new-3.ensures.value ∙ ap specs.number (sym (read out col specs.nought previous))) product in
+    let changed : known.borrow-deref_mut.new ≡ set out col value =
+      sym known.deref_mut.ensures.after ∙ known.end-value ∙ ap (λ xs. set xs col value) known.deref_mut.ensures.before in
+    let size = ap length changed ∙ length-set out col value in
+    record {
+      inside = omega only (known.loop-k-test.is, known.k.is);
+      long = size ∙ old.long;
+      done = λ c less.
+        let initial = specs.total self weights i c in
+        let result = specs.scatter self weights i c initial in
+        let step = λ (p : ℕ). cond (eqb (get_or self.columns p 0) c) (add binary64 (result k) (term p)) (result k) in
+        ap (λ xs. specs.number (specs.item xs c)) changed
+          ∙ scatter-at out col c value (term j) (at_bound out col previous) sum
+          ∙ ap₂ (λ a b. cond (eqb a c) (add binary64 b (term j)) b)
+              (sym column) (old.done c (omega only (less, size)))
+          ∙ ap step position ∙ sym (ap result next);
+    }
+
+-- A valid optional column preserves every earlier index and grows the row
+-- storage by zero or one entry.
+extend-columns : (xs : List ℕ) (width : ℕ) (index : Option ℕ) → specs.accepts width index ≡ true →
+    ((j col : ℕ) → j < length xs → get_elem? xs j ≡ Some col → col < width) →
+    (length xs ≤ length (specs.append_column xs index)) ×
+    ((j col : ℕ) → j < length (specs.append_column xs index) →
+      get_elem? (specs.append_column xs index) j ≡ Some col → col < width)
+extend-columns xs width None ok old = (omega, old)
+extend-columns xs width (Some x) ok old =
+    let size = length-append xs [ x ] in
+    let valid = (ltb-eq-true_iff x width).0 ok in
+    ( omega only size
+    , λ j col less at.
+        let cases : (j < length xs) ⊎ (j ≡ length xs) = omega only (size, less) in
+        elim cases [
+          | inl prior ↦ old j col prior (sym (before xs x j prior) ∙ at)
+          | inr here ↦
+              let same : col ≡ x = grind only (here, at, last xs x) in
+              omega only (same, valid)
+          ] )
+
+extend-bounds : (xs : List ℕ) (n end : ℕ) → length xs ≡ n + 1 → get_or xs n 0 ≤ end →
+    ((j : ℕ) → j < n → (get_or xs j 0 ≤ get_or xs (j + 1) 0) × (get_or xs (j + 1) 0 ≤ end)) →
+    (j : ℕ) → j < n + 1 →
+      (get_or (xs ++ [ end ]) j 0 ≤ get_or (xs ++ [ end ]) (j + 1) 0) ×
+      (get_or (xs ++ [ end ]) (j + 1) 0 ≤ end)
+extend-bounds xs n end size final old j less =
+    let left = get_or-append xs [ end ] 0 j (omega only (size, less)) in
+    let cases : (j < n) ⊎ (j ≡ n) = omega only less in
+    elim cases [
+      | inl prior ↦
+          let right = get_or-append xs [ end ] 0 (j + 1) (omega only (size, prior)) in
+          (omega only (left, right, (old j prior).0), omega only (right, (old j prior).1))
+      | inr here ↦
+          let place : j + 1 ≡ length xs = omega only (here, size) in
+          let right = ap (λ p. get_or (xs ++ [ end ]) p 0) place
+            ∙ read (xs ++ [ end ]) (length xs) 0 (last xs end) in
+          let above = left ∙ ap (λ p. get_or xs p 0) here in
+          (omega only (above, right, final), omega only right)
+      ]
+
+pub impl-Csr-from_optional-loop-i-preserved : goal.impl-Csr-from_optional-loop-i-preserved-goal
+impl-Csr-from_optional-loop-i-preserved known =
+    let indices = known.args.indices.now in
+    let width = known.args.cols in
+    let i = known.loop-i.i in
+    let old = known.loop-i.invariant in
+    let offsets = known.loop-i.offsets in
+    let columns = known.loop-i.columns in
+    let index = known.element-indices.value in
+    let at = known.element-indices.is in
+    let kept = known.push_column.ensures.kept known.if-not-push_column.is in
+    let accepted = sym known.push_column.ensures.accepted ∙ known.if-not-push_column.is in
+    let valid = extend-columns columns width index accepted old.checked in
+    let added = known.borrow-push_column.new in
+    let n = length added in
+    let grew : length columns ≤ n = omega only (valid.0, ap length kept) in
+    let next : known.i.result ≡ suc i = omega only known.i.is in
+    let active : added ≡ specs.active indices (suc i) =
+      kept ∙ ap₂ specs.append_column old.active (sym (read indices i None at)) in
+    let pushed : known.borrow-push-2.new ≡ offsets ++ [ n ] =
+      known.push-2.ensures.value ∙ ap (λ k. offsets ++ [ k ]) known.len-count.ensures.value in
+    let end : known.i.result ≡ length offsets = known.i.is ∙ sym old.size in
+    let bounds = extend-bounds offsets i n old.size (omega only (old.final, grew))
+      (λ j less. ((old.bounds j less).0, omega only ((old.bounds j less).1, grew))) in
+    let step = ap (specs.optional_fault width) (drop_next indices i at)
+      ∙ ap (λ ok. cond ok (specs.optional_fault width (drop (i + 1) indices)) (Some Index)) accepted in
+    record {
+      inside = omega only (at_bound indices i at, known.i.is);
+      size = ap length pushed ∙ length-append offsets [ n ] ∙ ap (λ k. k + 1) (sym end);
+      pointers = pushed ∙ ap₂ (λ xs k. xs ++ [ k ]) old.pointers (ap length active)
+        ∙ sym (ap (specs.pointers indices) next);
+      active = active ∙ sym (ap (specs.active indices) next);
+      final = ap₂ (λ xs j. get_or xs j 0) pushed end ∙ read (offsets ++ [ n ]) (length offsets) 0 (last offsets n);
+      bounds = λ j less. subst (λ xs. (get_or xs j 0 ≤ get_or xs (j + 1) 0) × (get_or xs (j + 1) 0 ≤ n))
+        (sym pushed) (bounds j (omega only (less, known.i.is)));
+      checked = λ j col less found. valid.1 j col (omega only (less, ap length kept))
+        (ap (λ xs. get_elem? xs j) (sym kept) ∙ found);
+      remaining = ap (λ k. specs.optional_fault width (drop k indices)) known.i.is ∙ sym step ∙ old.remaining;
     }

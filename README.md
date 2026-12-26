@@ -12,6 +12,8 @@
 Use `OneHot` to score categorical features with one index per observation.
 Use `Csr` for weighted features, including observations with several active
 columns or none. Both multiply a sparse matrix by a column of weights.
+`Csr` also multiplies by the transpose, which lets a model turn prediction
+errors into one gradient per feature.
 
 ## Quick start
 
@@ -84,6 +86,10 @@ fn main() {
     ).unwrap();
     let prices = [0.50, 0.75, 2.00, 1.25];
     assert_eq!(orders.apply(&prices).unwrap(), vec![3.5, 0.0, 5.25]);
+
+    // Pack two copies of the first order and one of each remaining order.
+    let units = orders.apply_transpose(&[2.0, 1.0, 1.0]).unwrap();
+    assert_eq!(units, vec![8.0, 4.0, 2.0, 1.0]);
 }
 ```
 
@@ -100,19 +106,45 @@ Read the shape with `rows()` and `cols()`. Borrow the arrays with
 take time proportional to rows plus stored entries. Neither needs a dense
 matrix. A weight count different from `cols()` gives `Error::Shape`.
 
-Each row starts at positive zero. In storage order, `apply` multiplies
-each value by its indexed weight, then adds the product to the running
-sum. Both operations use binary64. Only stored entries read a weight, so
-an explicit zero times NaN gives NaN while an omitted entry contributes
-nothing. The arithmetic contracts leave NaN payloads unspecified.
+On `main`, `apply_transpose(&weights)` takes one weight per row and returns
+one sum per column. The example uses it to count the units to pack across
+all orders. It visits the stored entries in row order and updates their
+columns directly. The work scales with rows plus columns plus stored
+entries. The only extra array is the dense result. A wrong weight count
+or a result of 2^60 or more columns gives `Error::Shape` before allocation.
+That limit keeps the result under 2^63 bytes on x86-64. The machine still
+needs enough memory for the result.
+
+Both products start each sum at positive zero. `apply` follows the stored
+column order within a row. `apply_transpose` visits rows from first to last
+for each column. Each multiplication and the following addition round
+separately in binary64. An explicit zero times NaN gives NaN while an
+omitted entry contributes nothing. The arithmetic contracts leave NaN
+payloads unspecified.
 
 ## Score an encoded category
 
+On `main`, `Csr::from_optional(cols, &indices)` accepts a slice of
+`Option<usize>`. Each `Some(col)` stores a one at that column. Each `None`
+leaves a row empty, including adjacent and trailing unknowns. Construction
+takes linear time in the input length and preserves the fitted width.
+It returns `Error::Shape` if the offsets would require 2^60 or more slots.
+Otherwise, any present index at least `cols` gives `Error::Index`.
+
 The [learning example](examples/learning/main.rt) fits a vocabulary and
 scores seven new labels. Strict encoding rejects an unfamiliar label.
-When an unknown category should contribute zero, use `indices_or_zero`
-and repeat the previous row offset for each missing column. This preserves
-the input order even with adjacent or trailing unknowns.
+To give unknown labels zero contribution, pass the encoder's optional
+indices directly to `Csr`.
+
+```rust
+let indices = encoder.indices_or_zero(&labels);
+let rows = Csr::from_optional(encoder.categories().len(), &indices).unwrap();
+```
+
+The example subtracts the targets from the predictions returned by
+`apply`. It passes those residuals to `apply_transpose` to compute the
+gradient of half the sum of squared errors. An unknown label has no fitted
+column to update.
 
 ```sh
 ./examples/learning/run.sh ../rattle-machine-learning ../rattle-linear-algebra
@@ -120,6 +152,7 @@ the input order even with adjacent or trailing unknowns.
 
 ```text
 category contributions  [2.5, 7.0, 0.0, 0.0, 2.5, -3.0, 0.0]
+updated weights         [-2.5, 1.5, 7.5]
 ```
 
 Use a local [Machine Learning checkout](https://github.com/alexvresearch/rattle-machine-learning)
@@ -131,8 +164,9 @@ indicator matrix.
 
 Run `./run test` for the [runtime tests](tests) and `./run prove` for
 the AnTT checks on `//:sparse`. The [contracts](src/lib.rt) cover index
-validation, layout, shape, lookup, each selected weight, the order of
-operations in each compressed row and the returned errors.
+validation, layout, shape, lookup, each selected weight, the arrays built
+from optional indices, the operation order in both products and the
+returned errors.
 Storage and runtime bounds follow from the implementation and sit outside
 the contracts.
 The runner compiles examples and tests with `--unproved`.
@@ -140,5 +174,4 @@ The runner compiles examples and tests with `--unproved`.
 
 ## Next steps
 
-Add a constructor for optional column indices, using an empty row for each
-missing index. Support building compressed rows from unsorted feature pairs.
+Support building compressed rows from unsorted feature pairs.

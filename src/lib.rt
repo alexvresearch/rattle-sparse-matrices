@@ -8,13 +8,14 @@ use std::num::MaybeNan;
 ghost { from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌ };
 ghost { from RattleGenerated.Prelude use Err, None, Ok, Some };
 ghost { from native.List use get_elem?, get_or, length };
+ghost { from std.Bool use true };
 ghost { from std.Path use ◌≡◌ };
 
 #[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
 pub enum Error {
     /// A column index is outside the matrix.
     Index,
-    /// The weights do not fit, or the compressed row layout is invalid.
+    /// The dimensions do not fit, or the compressed row layout is invalid.
     Shape,
 }
 
@@ -128,7 +129,60 @@ fn ordered(indices: &[usize], start: usize, end: usize) -> bool
     true
 }
 
+// Both usize and f64 use eight bytes on x86-64. Keep each dense buffer
+// within a signed byte count, even for a matrix with no stored entries.
+const MAX_BUFFER_LEN: usize = 1_152_921_504_606_846_975;
+
+fn push_column(columns: &mut Vec<usize>, cols: usize, index: Option<usize>) -> bool
+    ensures accepted { result ≡ specs.accepts cols index }
+    ensures kept { result ≡ true → columns.new ≡ specs.append_column columns.old index }
+{
+    match index {
+        Some(col) => {
+            if col >= cols { return false; }
+            columns.push(col);
+        }
+        None => {}
+    }
+    true
+}
+
 impl Csr {
+    /// Store a one for each present column and an empty row for each missing one.
+    /// Report Error::Shape if the offsets exceed a signed byte count.
+    /// Otherwise an index outside the fitted width gives Error::Index.
+    pub fn from_optional(cols: usize, indices: &[Option<usize>]) -> Result<Self, Error>
+        ensures kept {
+            (it : _) → result ≡ Ok it → (it.width ≡ cols) ×
+            (length it.offsets ≡ length indices.now + 1) ×
+            (it.offsets ≡ specs.pointers indices.now (length indices.now)) ×
+            (it.columns ≡ specs.active indices.now (length indices.now)) ×
+            (it.values ≡ specs.ones (length it.columns))
+        }
+        ensures told {
+            elim result [
+              | Err error ↦ specs.from_optional_fault cols indices.now ≡ Some error
+              | Ok _ ↦ specs.from_optional_fault cols indices.now ≡ None
+              ]
+        }
+    {
+        // The final offset needs one more slot than the number of rows.
+        let rows = indices.len();
+        if rows >= MAX_BUFFER_LEN { return Err(Error::Shape); }
+        let mut offsets = Vec::with_capacity(rows + 1);
+        offsets.push(0);
+        let mut columns = Vec::new();
+        let mut i = 0usize;
+        while i < rows {
+            if !push_column(&mut columns, cols, indices[i]) { return Err(Error::Index); }
+            let count = columns.len();
+            offsets.push(count);
+            i += 1;
+        }
+        let values = vec![1.0; columns.len()];
+        Ok(Self { width: cols, offsets, columns, values })
+    }
+
     /// Take ownership of the three CSR arrays. Equal offsets encode empty rows.
     pub fn new(cols: usize, offsets: Vec<usize>, indices: Vec<usize>, values: Vec<f64>) -> Result<Self, Error>
         ensures kept {
@@ -220,6 +274,41 @@ impl Csr {
             let end = at(&self.offsets, i + 1);
             let sum = self.dot(weights, start, end);
             out.push(plain(sum));
+            i += 1;
+        }
+        Ok(out)
+    }
+
+    /// Multiply the transpose by one weight per row, in row order.
+    /// The dense output must fit in a signed byte count on x86-64.
+    pub fn apply_transpose(&self, weights: &[f64]) -> Result<Vec<f64>, Error>
+        ensures scores {
+            (it : _) → result ≡ Ok it → (length it ≡ self.now.width) ×
+            ((col : ℕ) → col < length it → specs.number (specs.item it col)
+                ≡ specs.total self.now weights.now (length weights.now) col)
+        }
+        ensures told {
+            elim result [
+              | Err error ↦ specs.transpose_fault self.now (length weights.now) ≡ Some error
+              | Ok _ ↦ specs.transpose_fault self.now (length weights.now) ≡ None
+              ]
+        }
+    {
+        if weights.len() != self.rows() { return Err(Error::Shape); }
+        if self.width > MAX_BUFFER_LEN { return Err(Error::Shape); }
+        let mut out = vec![0.0; self.width];
+        let mut i = 0usize;
+        while i < weights.len() {
+            let start = at(&self.offsets, i);
+            let end = at(&self.offsets, i + 1);
+            let mut k = 0usize;
+            while k < end - start {
+                let j = start + k;
+                let col = self.columns[j];
+                let product = MaybeNan::new(self.values[j]) * MaybeNan::new(weights[i]);
+                out[col] = plain(MaybeNan::new(out[col]) + product);
+                k += 1;
+            }
             i += 1;
         }
         Ok(out)

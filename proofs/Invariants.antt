@@ -65,3 +65,35 @@ impl-Csr-apply = record {
     done : (i : ℕ) → i < now.i → specs.number (specs.item now.out i) ≡ specs.score now.self.now now.weights.now i;
   };
 }
+
+abbrev pub impl-Csr-apply_transpose : goal.impl-Csr-apply_transpose-given {0}
+impl-Csr-apply_transpose = record {
+  loop-i = λ now. record {
+    inside : now.i ≤ length now.weights.now;
+    long : length now.out ≡ now.self.now.width;
+    done : (col : ℕ) → col < length now.out → specs.number (specs.item now.out col)
+      ≡ specs.total now.self.now now.weights.now now.i col;
+  };
+  loop-k = λ now. record {
+    inside : now.k ≤ now.end - now.start;
+    long : length now.out ≡ now.self.now.width;
+    done : (col : ℕ) → col < length now.out → specs.number (specs.item now.out col)
+      ≡ specs.scatter now.self.now now.weights.now now.i col
+        (specs.total now.self.now now.weights.now now.i col) now.k;
+  };
+}
+
+abbrev pub impl-Csr-from_optional : goal.impl-Csr-from_optional-given {0}
+impl-Csr-from_optional = record {
+  loop-i = λ now. record {
+    inside : now.i ≤ length now.indices.now;
+    size : length now.offsets ≡ now.i + 1;
+    pointers : now.offsets ≡ specs.pointers now.indices.now now.i;
+    active : now.columns ≡ specs.active now.indices.now now.i;
+    final : get_or now.offsets now.i 0 ≡ length now.columns;
+    bounds : (j : ℕ) → j < now.i → (get_or now.offsets j 0 ≤ get_or now.offsets (j + 1) 0)
+      × (get_or now.offsets (j + 1) 0 ≤ length now.columns);
+    checked : (j col : ℕ) → j < length now.columns → get_elem? now.columns j ≡ Some col → col < now.cols;
+    remaining : specs.optional_fault now.cols (drop now.i now.indices.now) ≡ specs.optional_fault now.cols now.indices.now;
+  };
+}

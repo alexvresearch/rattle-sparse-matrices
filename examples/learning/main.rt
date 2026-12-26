@@ -1,4 +1,4 @@
-//! Score known labels and preserve empty rows for unfamiliar labels.
+//! Take a least-squares step with one feature per known category.
 use learning::{Error, OneHotEncoder};
 use sparse::Csr;
 
@@ -7,22 +7,27 @@ fn main() {
     let labels = ["south", "west", "city", "sea", "south", "north", "new"];
     assert_eq!(encoder.indices(&labels).unwrap_err(), Error::UnknownCategory);
 
-    // Keep the fitted column order. An unseen label advances the row
-    // without adding an index or a value.
-    let mut offsets = vec![0usize];
-    let mut indices = Vec::new();
-    let mut values = Vec::new();
-    for column in encoder.indices_or_zero(&labels) {
-        if let Some(id) = column {
-            indices.push(id);
-            values.push(1.0);
-        }
-        offsets.push(indices.len());
-    }
-    let rows = Csr::new(encoder.categories().len(), offsets, indices, values).unwrap();
+    let indices = encoder.indices_or_zero(&labels);
+    let rows = Csr::from_optional(encoder.categories().len(), &indices).unwrap();
     assert_eq!(rows.rows(), labels.len());
     assert_eq!(rows.offsets(), &[0usize, 1, 2, 2, 2, 3, 4, 4][..]);
-    let scores = rows.apply(&[-3., 2.5, 7.]).unwrap();
+    let mut weights = [-3., 2.5, 7.];
+    let scores = rows.apply(&weights).unwrap();
     assert_eq!(scores, vec![2.5, 7., 0., 0., 2.5, -3., 0.]);
     println!("category contributions  {:?}", scores);
+
+    // For half the sum of squared errors, the gradient is Xᵀ(Xw - y).
+    // Unknown labels have residuals but no fitted column to update.
+    let targets = [2., 8., 1., 4., 1., -2., 7.];
+    let mut residuals = Vec::new();
+    for i in 0usize..rows.rows() {
+        residuals.push(scores[i] - targets[i]);
+    }
+    let gradient = rows.apply_transpose(&residuals).unwrap();
+    assert_eq!(gradient, vec![-1., 2., -1.]);
+    for j in 0usize..weights.len() {
+        weights[j] -= 0.5 * gradient[j];
+    }
+    assert_eq!(weights, [-2.5, 1.5, 7.5]);
+    println!("updated weights         {:?}", weights);
 }

@@ -14,4 +14,9 @@ fn main() {
     let totals = orders.apply(&prices).unwrap();
     assert_eq!(totals, vec![3.5, 0.0, 5.25]);
     println!("Order totals {:?}", totals);
+
+    // Pack two copies of the first order and one of each remaining order.
+    let items = orders.apply_transpose(&[2.0, 1.0, 1.0]).unwrap();
+    assert_eq!(items, vec![8.0, 4.0, 2.0, 1.0]);
+    println!("Units per item {:?}", items);
 }

@@ -1,0 +1,221 @@
+-- Elimination with sparse rows, and triangles.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌^◌
+from Rattle.core.specs.Numbers.F64 use abs
+from Rattle.core.specs.Numbers.F64.Plain use is_finite
+from Rattle.sparse.specs.Numbers use item, minus, nought, one, over, times
+from Rattle.sparse.specs.Rows use Is, Row, below, combine, rises, row
+from Rattle.sparse.specs.Shapes use needs
+from Rattle.sparse.specs.Solving use square_fits
+from Rattle.sparse.specs.Vectors use Answers, cell
+from Rattle.sparse.types use factor-Factors, matrix-Error, matrix-Sparse
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
+from RattleIeee.Compare use eq, lt
+from RattleIeee.Float use Float
+from native.Bool use eqb, ltb
+from native.List use get_or, length, set
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+-- A row with the number it had.
+abbrev pub Line : Type 0
+Line = ℕ × Row
+
+abbrev pub head : Row → Float
+head [] = nought
+head (entry ∷ rest) = entry.1
+
+abbrev pub tail : Row → Row
+tail [] = []
+tail (entry ∷ rest) = rest
+
+abbrev pub starts_below : ℕ → Row → Bool
+starts_below size [] = true
+starts_below size (entry ∷ rest) = ltb entry.0 size
+
+-- Whether the first entry is in this column.
+abbrev pub leads : ℕ → Row → Bool
+leads c [] = false
+leads c (entry ∷ rest) = eqb entry.0 c
+
+abbrev pub fitting : ℕ → Line → List Line
+fitting c line = cond (leads c line.1) [ line ] []
+
+abbrev pub shelf_at : List (List Line) → ℕ → List Line
+shelf_at shelves c = get_or shelves c []
+
+abbrev pub line_inside : ℕ → Line → Bool
+line_inside size line = ltb line.0 size && rises 0 size line.1
+
+abbrev pub lines_inside : ℕ → List Line → Bool
+lines_inside size [] = true
+lines_inside size (line ∷ rest) = line_inside size line && lines_inside size rest
+
+-- The place of the first value that is farthest from zero, of those looked at.
+abbrev pub stronger : ℕ → ℕ → Float → List Line → ℕ
+stronger at best most [] = best
+stronger at best most (line ∷ rest) =
+  cond (lt most (abs (head line.1))) (stronger (at + 1) (at + 1) (abs (head line.1)) rest) (stronger (at + 1) best most rest)
+
+abbrev pub strongest : List Line → ℕ
+strongest [] = 0
+strongest (first ∷ rest) = stronger 0 0 (abs (head first.1)) rest
+
+abbrev pub factor_of : Line → Line → Float
+factor_of pivot line = over (head line.1) (head pivot.1)
+
+-- A line less the pivot line times that factor, without the first entry.
+abbrev pub less_pivot : Line → Line → Line
+less_pivot pivot line = (line.0, combine one (minus nought (factor_of pivot line)) (tail line.1) (tail pivot.1))
+
+-- What the sweep puts on shelf `c`.
+abbrev pub swept : ℕ → ℕ → ℕ → Line → List Line → List Line
+swept c at best pivot [] = []
+swept c at best pivot (line ∷ rest) =
+  cond (eqb at best) (swept c (at + 1) best pivot rest) (fitting c (less_pivot pivot line) ++ swept c (at + 1) best pivot rest)
+
+abbrev pub taken : ℕ → ℕ → Line → List Line → List (ℕ × ℕ × Float)
+taken at best pivot [] = []
+taken at best pivot (line ∷ rest) =
+  cond (eqb at best) (taken (at + 1) best pivot rest) ((pivot.0, line.0, factor_of pivot line) ∷ taken (at + 1) best pivot rest)
+
+abbrev pub steps_inside : ℕ → List (ℕ × ℕ × Float) → Bool
+steps_inside size [] = true
+steps_inside size (step ∷ rest) = ltb step.0 size && ltb step.1 size && steps_inside size rest
+
+-- ---- Triangles
+
+abbrev pub reduced : Row → ℕ → List Float → Float → Float
+reduced [] i known sum = sum
+reduced (entry ∷ rest) i known sum =
+  reduced rest i known (cond (ltb i entry.0) (minus sum (times entry.1 (item known (length known - (entry.0 - i))))) sum)
+
+abbrev pub reduced_below : Row → ℕ → List Float → Float → Float
+reduced_below [] i known sum = sum
+reduced_below (entry ∷ rest) i known sum =
+  reduced_below rest i known (cond (ltb entry.0 i) (minus sum (times entry.1 (item known entry.0))) sum)
+
+-- The last values, from the last one down.
+abbrev pub upper_values : matrix-Sparse → List Float → ℕ → List Float
+upper_values matrix right zero = []
+upper_values matrix right (suc done) = upper_values matrix right done
+  ++ [ over (reduced (row matrix (matrix.width - (done + 1))) (matrix.width - (done + 1)) (upper_values matrix right done) (item right (matrix.width - (done + 1))))
+         (cell matrix (matrix.width - (done + 1)) (matrix.width - (done + 1))) ]
+
+abbrev pub lower_values : matrix-Sparse → List Float → ℕ → List Float
+lower_values matrix right zero = []
+lower_values matrix right (suc i) = lower_values matrix right i
+  ++ [ over (reduced_below (row matrix i) i (lower_values matrix right i) (item right i)) (cell matrix i i) ]
+
+-- No zero on the first part of the diagonal.
+abbrev pub pivots_fine : matrix-Sparse → ℕ → Bool
+pivots_fine matrix zero = true
+pivots_fine matrix (suc i) = pivots_fine matrix i && not (eq (cell matrix i i) nought)
+
+-- The same for the last part.
+abbrev pub last_fine : matrix-Sparse → ℕ → Bool
+last_fine matrix zero = true
+last_fine matrix (suc done) = last_fine matrix done && not (eq (cell matrix (matrix.width - (done + 1)) (matrix.width - (done + 1))) nought)
+
+abbrev pub upper_fault : matrix-Sparse → List Float → Option matrix-Error
+upper_fault matrix right =
+  cond (square_fits matrix right) (needs matrix-Error.Singular (last_fine matrix matrix.width)) (Some matrix-Error.Shape)
+
+abbrev pub lower_fault : matrix-Sparse → List Float → Option matrix-Error
+lower_fault matrix right =
+  cond (square_fits matrix right) (needs matrix-Error.Singular (pivots_fine matrix matrix.width)) (Some matrix-Error.Shape)
+
+abbrev pub AnswersWith : Option matrix-Error → List Float → Result (List Float) matrix-Error → Type 0
+AnswersWith (Some error) values (Ok _) = ⊥
+AnswersWith (Some error) values (Err other) = other ≡ error
+AnswersWith None values (Ok list) = list ≡ values
+AnswersWith None values (Err _) = ⊥
+
+-- ---- Elimination
+
+-- The lines on shelf `c` at first: the rows whose first entry is in column `c`.
+abbrev pub first_lines : matrix-Sparse → ℕ → ℕ → List Line
+first_lines matrix zero c = []
+first_lines matrix (suc i) c = first_lines matrix i c ++ fitting c (i, row matrix i)
+
+abbrev pub line_at : List Line → ℕ → Line
+line_at lines i = get_or lines i (0, [])
+
+abbrev pub best_line : List Line → Line
+best_line lines = line_at lines (strongest lines)
+
+-- What a sweep adds, from the lines it goes through.
+abbrev pub sweep_adds : List Line → ℕ → List Line
+sweep_adds lines c = swept c 0 (strongest lines) (best_line lines) lines
+
+-- The lines on shelf `c` before step `k`.
+abbrev pub shelves_before : matrix-Sparse → ℕ → ℕ → List Line
+shelves_before matrix zero c = first_lines matrix matrix.width c
+shelves_before matrix (suc k) c = shelves_before matrix k c ++ sweep_adds (shelves_before matrix k k) c
+
+abbrev pub pivot_line : matrix-Sparse → ℕ → Line
+pivot_line matrix k = best_line (shelves_before matrix k k)
+
+abbrev pub pivot_fault : Float → Option matrix-Error
+pivot_fault value = cond (not (is_finite value)) (Some matrix-Error.NonFinite) (cond (eq value nought) (Some matrix-Error.Singular) None)
+
+abbrev pub first_of : Option matrix-Error → Option matrix-Error → Option matrix-Error
+first_of (Some error) other = Some error
+first_of None other = other
+
+abbrev pub steps_fault : matrix-Sparse → ℕ → Option matrix-Error
+steps_fault matrix zero = None
+steps_fault matrix (suc k) = first_of (steps_fault matrix k) (pivot_fault (head (pivot_line matrix k).1))
+
+abbrev pub factor_fault : matrix-Sparse → Option matrix-Error
+factor_fault matrix = cond (eqb (length matrix.ends) matrix.width) (steps_fault matrix matrix.width) (Some matrix-Error.Shape)
+
+abbrev pub pivots_of : matrix-Sparse → ℕ → List ℕ
+pivots_of matrix zero = []
+pivots_of matrix (suc k) = pivots_of matrix k ++ [ (pivot_line matrix k).0 ]
+
+abbrev pub steps_from : List Line → List (ℕ × ℕ × Float)
+steps_from lines = taken 0 (strongest lines) (best_line lines) lines
+
+abbrev pub steps_of : matrix-Sparse → ℕ → List (ℕ × ℕ × Float)
+steps_of matrix zero = []
+steps_of matrix (suc k) = steps_of matrix k ++ steps_from (shelves_before matrix k k)
+
+abbrev pub Factored : matrix-Sparse → Result factor-Factors matrix-Error → Type 0
+Factored matrix (Ok factors) = (factor_fault matrix ≡ None)
+  × Is matrix.width matrix.width (λ k. (pivot_line matrix k).1) factors.upper
+  × (factors.pivots ≡ pivots_of matrix matrix.width) × (factors.steps ≡ steps_of matrix matrix.width)
+Factored matrix (Err error) = factor_fault matrix ≡ Some error
+
+-- ---- Solving with the factors
+
+abbrev pub after_steps : List (ℕ × ℕ × Float) → List Float → List Float
+after_steps [] values = values
+after_steps (step ∷ rest) values =
+  after_steps rest (set values step.1 (minus (item values step.1) (times step.2 (item values step.0))))
+
+abbrev pub items_at : List ℕ → List Float → List Float
+items_at [] values = []
+items_at (at ∷ rest) values = item values at ∷ items_at rest values
+
+abbrev pub arranged : factor-Factors → List Float → List Float
+arranged factors right = items_at factors.pivots (after_steps factors.steps right)
+
+abbrev pub factors_fault : factor-Factors → List Float → Option matrix-Error
+factors_fault factors right =
+  cond (eqb (length right) factors.upper.width) (upper_fault factors.upper (arranged factors right)) (Some matrix-Error.Shape)
+
+abbrev pub solution : factor-Factors → List Float → ℕ → Float
+solution factors right i =
+  item (upper_values factors.upper (arranged factors right) factors.upper.width) (factors.upper.width - (i + 1))
+
+abbrev pub SolvedBy : Result factor-Factors matrix-Error → List Float → Result (List Float) matrix-Error → Type 0
+SolvedBy (Ok factors) right result = Answers (factors_fault factors right) factors.upper.width (solution factors right) result
+SolvedBy (Err error) right result = result ≡ Err error
+
+-- Some factors of the matrix give this result.
+abbrev pub Solves : matrix-Sparse → List Float → Result (List Float) matrix-Error → Type 0
+Solves matrix right result = (factors : Result factor-Factors matrix-Error) × Factored matrix factors × SolvedBy factors right result
+
+abbrev pub capped : ℕ → ℕ → ℕ
+capped a b = cond (ltb (a + b) (2 ^ 64)) (a + b) (2 ^ 64 - 1)

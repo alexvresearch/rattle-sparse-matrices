@@ -1,0 +1,210 @@
+from Rattle.core.specs.Lemmas.Auto use auto
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from Rattle.sparse.crate.proofs.Emitting use below-last
+from Rattle.sparse.crate.proofs.Rising use combine-rises, from-less
+from Rattle.sparse.specs use Line, Row, all_below, best_line, cell, first_lines, first_of, fitting, head, item, last_fine, leads, less_pivot, line_at, line_inside, lines_inside, lower_values, minus, nought, one, over, reduced, reduced_below, factor_of, pivot_fault, pivot_line, pivots_fine, pivots_of, rises, row, shelf_at, shelves_before, starts_below, steps_fault, steps_from, steps_inside, steps_of, strongest, sweep_adds, swept, tail, taken, upper_values
+from Rattle.sparse.types use matrix-Error, matrix-Sparse
+from RattleGenerated.Prelude use None, Option, Some
+from RattleIeee.Compare use eq
+from RattleIeee.Float use Float
+from native.Bool use eqb, ltb
+from native.List use get_or, get_or-set-ne, get_or-set_same, length, length-append, set
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.List use List, [], append-nil, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌≡◌, ◌∙◌
+
+one-more : (n : ℕ) → suc n ≡ n + 1
+one-more n = omega
+
+-- ---- Shelves
+
+pub place-shelf : (shelves : List (List Line)) (at c : ℕ) (line : Line) (more : List Line) → at < length shelves
+  → more ≡ shelf_at shelves at ++ [ line ] → leads c line.1 ≡ eqb at c
+  → shelf_at (set shelves at more) c ≡ shelf_at shelves c ++ fitting c line
+place-shelf shelves at c line more inside is first = decide (eqb at c) refl
+  where
+    decide : (same : Bool) → eqb at c ≡ same → shelf_at (set shelves at more) c ≡ shelf_at shelves c ++ fitting c line
+    decide true equal =
+      let place : at ≡ c = grind only equal in
+      let written = ap (shelf_at (set shelves at more)) (sym place) ∙ get_or-set_same shelves at more [] inside ∙ is ∙ ap (λ k. shelf_at shelves k ++ [ line ]) place in
+      grind only (written, equal, first)
+    decide false differs =
+      let kept = get_or-set-ne shelves at c more [] (λ equal. grind only (differs, equal)) in
+      let nil = append-nil (shelf_at shelves c) in grind only (kept, nil, differs, first)
+
+pub other-shelf : (shelves : List (List Line)) (at c : ℕ) (more : List Line) → at < c → shelf_at (set shelves at more) c ≡ shelf_at shelves c
+other-shelf shelves at c more less = get_or-set-ne shelves at c more [] (λ equal. absurd (omega only (equal, less)))
+
+pub push-shelf : (shelves : List (List Line)) (i c : ℕ) → length shelves ≡ i → ((c : ℕ) → c < i → shelf_at shelves c ≡ []) → c < i + 1 → shelf_at (shelves ++ [ [] ]) c ≡ []
+push-shelf [] i zero size old less = refl
+push-shelf [] i (suc c) size old less = refl
+push-shelf (shelf ∷ shelves) i zero size old less = old 0 (omega only size)
+push-shelf (shelf ∷ shelves) zero (suc c) size old less = absurd (grind only size)
+push-shelf (shelf ∷ shelves) (suc i) (suc c) size old less = push-shelf shelves i c (grind only size) (λ c less. old (suc c) (omega only less)) (omega only less)
+
+-- ---- Lines keep rising columns and fit
+
+pub tail-rises : (size : ℕ) (row : Row) → rises 0 size row ≡ true → rises 0 size (tail row) ≡ true
+tail-rises size [] up = refl
+tail-rises size (e ∷ row) up = from-less 0 (e.0 + 1) size row (omega) (grind only up)
+
+pub rises-starts : (size : ℕ) (row : Row) → rises 0 size row ≡ true → starts_below size row ≡ true
+rises-starts size [] up = refl
+rises-starts size (e ∷ row) up = grind only up
+
+pub less-inside : (size : ℕ) (pivot line : Line) → line_inside size pivot ≡ true → line_inside size line ≡ true → line_inside size (less_pivot pivot line) ≡ true
+less-inside size pivot line one-in other-in =
+  let up = combine-rises one (minus nought (factor_of pivot line)) 0 size (tail line.1) (tail pivot.1)
+    (tail-rises size line.1 (grind only other-in)) (tail-rises size pivot.1 (grind only one-in)) in
+  grind only (up, other-in)
+
+lines-append : (size : ℕ) (a b : List Line) → lines_inside size a ≡ true → lines_inside size b ≡ true → lines_inside size (a ++ b) ≡ true
+lines-append size [] b left right = right
+lines-append size (x ∷ a) b left right = let rest = lines-append size a b (grind only left) right in grind only (rest, left)
+
+fitting-inside : (size c : ℕ) (line : Line) → line_inside size line ≡ true → lines_inside size (fitting c line) ≡ true
+fitting-inside size c line inside = decide (leads c line.1) refl
+  where
+    decide : (yes : Bool) → leads c line.1 ≡ yes → lines_inside size (fitting c line) ≡ true
+    decide true is = grind only (is, inside)
+    decide false is = grind only (is, inside)
+
+swept-inside : (size c at best : ℕ) (pivot : Line) (lines : List Line) → line_inside size pivot ≡ true → lines_inside size lines ≡ true
+  → lines_inside size (swept c at best pivot lines) ≡ true
+swept-inside size c at best pivot [] one all = refl
+swept-inside size c at best pivot (line ∷ rest) one all =
+  decide (swept-inside size c (at + 1) best pivot rest one (grind only all)) (eqb at best) refl
+  where
+    decide : lines_inside size (swept c (at + 1) best pivot rest) ≡ true → (same : Bool) → eqb at best ≡ same
+      → lines_inside size (swept c at best pivot (line ∷ rest)) ≡ true
+    decide more true equal = grind only (more, equal)
+    decide more false differs =
+      let new = fitting-inside size c (less_pivot pivot line) (less-inside size pivot line one (grind only all)) in
+      let both = lines-append size (fitting c (less_pivot pivot line)) (swept c (at + 1) best pivot rest) new more in grind only (both, differs)
+
+taken-inside : (size at best : ℕ) (pivot : Line) (lines : List Line) → line_inside size pivot ≡ true → lines_inside size lines ≡ true
+  → steps_inside size (taken at best pivot lines) ≡ true
+taken-inside size at best pivot [] one all = refl
+taken-inside size at best pivot (line ∷ rest) one all =
+  decide (taken-inside size (at + 1) best pivot rest one (grind only all)) (eqb at best) refl
+  where
+    decide : steps_inside size (taken (at + 1) best pivot rest) ≡ true → (same : Bool) → eqb at best ≡ same
+      → steps_inside size (taken at best pivot (line ∷ rest)) ≡ true
+    decide more true equal = grind only (more, equal)
+    decide more false differs = grind only (more, differs, one, all)
+
+pub line-at-inside : (size : ℕ) (lines : List Line) (i : ℕ) → 0 < size → lines_inside size lines ≡ true → line_inside size (line_at lines i) ≡ true
+line-at-inside size [] zero some all = grind only some
+line-at-inside size [] (suc i) some all = grind only some
+line-at-inside size (line ∷ lines) zero some all = grind only all
+line-at-inside size (line ∷ lines) (suc i) some all = line-at-inside size lines i some (grind only all)
+
+steps-append : (size : ℕ) (a b : List (ℕ × ℕ × Float)) → steps_inside size a ≡ true → steps_inside size b ≡ true → steps_inside size (a ++ b) ≡ true
+steps-append size [] b left right = right
+steps-append size (x ∷ a) b left right = let rest = steps-append size a b (grind only left) right in grind only (rest, left)
+
+mod _ (matrix : matrix-Sparse) (square : length matrix.ends ≡ matrix.width)
+    (up : (i : ℕ) → i < length matrix.ends → rises 0 matrix.width (row matrix i) ≡ true) where
+  first-inside : (i c : ℕ) → i ≤ matrix.width → lines_inside matrix.width (first_lines matrix i c) ≡ true
+  first-inside zero c less = refl
+  first-inside (suc i) c less =
+    let here = up i (omega only (less, square)) in
+    lines-append matrix.width (first_lines matrix i c) (fitting c (i, row matrix i)) (first-inside i c (omega only less))
+      (fitting-inside matrix.width c (i, row matrix i) (grind only (here, less)))
+
+  pub shelves-inside : (k c : ℕ) → k ≤ matrix.width → lines_inside matrix.width (shelves_before matrix k c) ≡ true
+  shelves-inside zero c less = first-inside matrix.width c (omega)
+  shelves-inside (suc k) c less = step (shelves-inside k c (omega only less)) (shelves-inside k k (omega only less))
+    where
+      step : lines_inside matrix.width (shelves_before matrix k c) ≡ true → lines_inside matrix.width (shelves_before matrix k k) ≡ true
+        → lines_inside matrix.width (shelves_before matrix (suc k) c) ≡ true
+      step old here = lines-append matrix.width (shelves_before matrix k c) (sweep_adds (shelves_before matrix k k) c) old
+        (swept-inside matrix.width c 0 (strongest (shelves_before matrix k k)) (best_line (shelves_before matrix k k)) (shelves_before matrix k k)
+          (line-at-inside matrix.width (shelves_before matrix k k) (strongest (shelves_before matrix k k)) (omega only less) here) here)
+
+  pub pivot-inside : (k : ℕ) → k < matrix.width → line_inside matrix.width (pivot_line matrix k) ≡ true
+  pivot-inside k less = line-at-inside matrix.width (shelves_before matrix k k) (strongest (shelves_before matrix k k)) (omega only less) (shelves-inside k k (omega only less))
+
+  pub pivots-below : (k : ℕ) → k ≤ matrix.width → all_below matrix.width (pivots_of matrix k) ≡ true
+  pivots-below zero less = refl
+  pivots-below (suc k) less =
+    let here = pivot-inside k (omega only less) in
+    below-last matrix.width (pivot_line matrix k).0 (pivots_of matrix k) (pivots-below k (omega only less)) (grind only here)
+
+  pub steps-below : (k : ℕ) → k ≤ matrix.width → steps_inside matrix.width (steps_of matrix k) ≡ true
+  steps-below zero less = refl
+  steps-below (suc k) less = steps-append matrix.width (steps_of matrix k) (steps_from (shelves_before matrix k k)) (steps-below k (omega only less))
+    (taken-inside matrix.width 0 (strongest (shelves_before matrix k k)) (best_line (shelves_before matrix k k)) (shelves_before matrix k k)
+      (pivot-inside k (omega only less)) (shelves-inside k k (omega only less)))
+
+pub pivots-size : (matrix : matrix-Sparse) (k : ℕ) → length (pivots_of matrix k) ≡ k
+pivots-size matrix zero = refl
+pivots-size matrix (suc k) = length-append (pivots_of matrix k) [ (pivot_line matrix k).0 ] ∙ (let rest = pivots-size matrix k in grind only rest)
+
+-- ---- One step more
+
+pub next-shelf : (matrix : matrix-Sparse) (k c : ℕ) → shelves_before matrix (k + 1) c ≡ shelves_before matrix k c ++ sweep_adds (shelves_before matrix k k) c
+next-shelf matrix k c = ap (λ n. shelves_before matrix n c) (sym (one-more k))
+
+pub next-first : (matrix : matrix-Sparse) (i c : ℕ) → first_lines matrix (i + 1) c ≡ first_lines matrix i c ++ fitting c (i, row matrix i)
+next-first matrix i c = ap (λ n. first_lines matrix n c) (sym (one-more i))
+
+pub next-pivots : (matrix : matrix-Sparse) (k : ℕ) → pivots_of matrix (k + 1) ≡ pivots_of matrix k ++ [ (pivot_line matrix k).0 ]
+next-pivots matrix k = ap (pivots_of matrix) (sym (one-more k))
+
+pub next-steps : (matrix : matrix-Sparse) (k : ℕ) → steps_of matrix (k + 1) ≡ steps_of matrix k ++ steps_from (shelves_before matrix k k)
+next-steps matrix k = ap (steps_of matrix) (sym (one-more k))
+
+pub next-fault : (matrix : matrix-Sparse) (k : ℕ) → steps_fault matrix (k + 1) ≡ first_of (steps_fault matrix k) (pivot_fault (head (pivot_line matrix k).1))
+next-fault matrix k = ap (steps_fault matrix) (sym (one-more k))
+
+pub fault-stays : (matrix : matrix-Sparse) (k n : ℕ) (error : matrix-Error) → k < n → steps_fault matrix k ≡ None
+  → pivot_fault (head (pivot_line matrix k).1) ≡ Some error → steps_fault matrix n ≡ Some error
+fault-stays matrix k zero error less fine bad = absurd (omega only less)
+fault-stays matrix k (suc n) error less fine bad = elim (earlier less) [
+    | inl before ↦ ap (λ fault. first_of fault (pivot_fault (head (pivot_line matrix n).1))) (fault-stays matrix k n error before fine bad)
+    | inr last ↦
+        subst (λ m. steps_fault matrix (suc m) ≡ Some error) last
+          (ap (λ fault. first_of fault (pivot_fault (head (pivot_line matrix k).1))) fine ∙ bad)
+  ]
+  where
+    earlier : k < suc n → (k < n) ⊎ (k ≡ n)
+    earlier less = omega only less
+
+-- ---- Triangles
+
+pub next-upper : (matrix : matrix-Sparse) (done : ℕ) → last_fine matrix (done + 1) ≡ last_fine matrix done && not (eq (cell matrix (matrix.width - (done + 1)) (matrix.width - (done + 1))) nought)
+next-upper matrix done = ap (last_fine matrix) (sym (one-more done))
+
+pub next-lower : (matrix : matrix-Sparse) (i : ℕ) → pivots_fine matrix (i + 1) ≡ pivots_fine matrix i && not (eq (cell matrix i i) nought)
+next-lower matrix i = ap (pivots_fine matrix) (sym (one-more i))
+
+pub next-values : (matrix : matrix-Sparse) (right : List Float) (done : ℕ) → upper_values matrix right (done + 1) ≡ upper_values matrix right done
+  ++ [ over (reduced (row matrix (matrix.width - (done + 1))) (matrix.width - (done + 1)) (upper_values matrix right done) (item right (matrix.width - (done + 1))))
+         (cell matrix (matrix.width - (done + 1)) (matrix.width - (done + 1))) ]
+next-values matrix right done = ap (upper_values matrix right) (sym (one-more done))
+
+pub next-below : (matrix : matrix-Sparse) (right : List Float) (i : ℕ) → lower_values matrix right (i + 1) ≡ lower_values matrix right i
+  ++ [ over (reduced_below (row matrix i) i (lower_values matrix right i) (item right i)) (cell matrix i i) ]
+next-below matrix right i = ap (lower_values matrix right) (sym (one-more i))
+
+pub upper-fails : (matrix : matrix-Sparse) (done n : ℕ) → done < n → eq (cell matrix (matrix.width - (done + 1)) (matrix.width - (done + 1))) nought ≡ true → last_fine matrix n ≡ false
+upper-fails matrix done zero less bad = absurd (omega only less)
+upper-fails matrix done (suc n) less bad = elim (earlier less) [
+    | inl before ↦ let rest = upper-fails matrix done n before bad in grind only rest
+    | inr last ↦ subst (λ m. last_fine matrix (suc m) ≡ false) last (grind only bad)
+  ]
+  where
+    earlier : done < suc n → (done < n) ⊎ (done ≡ n)
+    earlier less = omega only less
+
+pub lower-fails : (matrix : matrix-Sparse) (i n : ℕ) → i < n → eq (cell matrix i i) nought ≡ true → pivots_fine matrix n ≡ false
+lower-fails matrix i zero less bad = absurd (omega only less)
+lower-fails matrix i (suc n) less bad = elim (earlier less) [
+    | inl before ↦ let rest = lower-fails matrix i n before bad in grind only rest
+    | inr last ↦ subst (λ m. pivots_fine matrix (suc m) ≡ false) last (grind only bad)
+  ]
+  where
+    earlier : i < suc n → (i < n) ⊎ (i ≡ n)
+    earlier less = omega only less

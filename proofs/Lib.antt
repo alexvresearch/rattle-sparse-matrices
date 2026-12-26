@@ -7,6 +7,7 @@ pub mod Columns
 pub mod Emitting
 pub mod Layouts
 pub mod Lengths
+pub mod Eliminating
 pub mod Rising
 pub mod Making
 pub mod Finding
@@ -15,6 +16,7 @@ pub mod Building
 pub mod Multiplying
 pub mod Reading
 pub mod Solving
+pub mod Factoring
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Traits.Clone use all_equal
 use Rattle.sparse.crate.needs as needs

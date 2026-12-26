@@ -528,3 +528,110 @@ solve-impl-Sparse-least_squares = record {
   };
 }
 
+-- ---- Elimination and triangles
+
+abbrev pub factor-no_shelves : goal.factor-no_shelves-given {0}
+factor-no_shelves = record {
+  loop-i = λ now. record {
+    inside : now.i ≤ now.size;
+    size : length now.output ≡ now.i;
+    empty : (c : ℕ) → c < now.i → specs.shelf_at now.output c ≡ [];
+  };
+}
+
+abbrev pub factor-strongest : goal.factor-strongest-given {0}
+factor-strongest = record {
+  loop-line = λ now. record {
+    count : now.at + 1 + length now.line-iterator ≡ length now.lines.now;
+    same : specs.stronger now.at now.best now.most now.line-iterator ≡ specs.strongest now.lines.now;
+  };
+}
+
+abbrev pub factor-sweep : goal.factor-sweep-given {0}
+factor-sweep = record {
+  loop-line = λ now. record {
+    count : now.at + length now.line-iterator ≡ length now.lines.now;
+    inside : specs.lines_inside (length now.args.shelves.old) now.line-iterator ≡ true;
+    size : length now.shelves.old ≡ length now.args.shelves.old;
+    shelves : (c : ℕ) → c < length now.args.shelves.old
+      → specs.shelf_at now.shelves.old c ++ specs.swept c now.at now.best now.pivot.now now.line-iterator
+        ≡ specs.shelf_at now.args.shelves.old c ++ specs.swept c 0 now.best now.pivot.now now.lines.now;
+    steps : now.steps.old ++ specs.taken now.at now.best now.pivot.now now.line-iterator
+      ≡ now.args.steps.old ++ specs.taken 0 now.best now.pivot.now now.lines.now;
+  };
+}
+
+abbrev pub factor-reduced : goal.factor-reduced-given {0}
+factor-reduced = record {
+  loop-at = λ now. record {
+    inside : specs.below (now.i + 1 + length now.known.now) now.at-iterator ≡ true;
+    same : specs.reduced now.at-iterator now.i now.known.now now.sum ≡ specs.reduced now.row.now now.i now.known.now now.right;
+  };
+}
+
+abbrev pub factor-reduced_below : goal.factor-reduced_below-given {0}
+factor-reduced_below = record {
+  loop-at = λ now. specs.reduced_below now.at-iterator now.i now.known.now now.sum ≡ specs.reduced_below now.row.now now.i now.known.now now.right;
+}
+
+abbrev pub factor-reversed : goal.factor-reversed-given {0}
+factor-reversed = record {
+  loop-i = λ now. record {
+    inside : now.i ≤ length now.items.now;
+    built : specs.Lists now.i (λ i. specs.item now.items.now (length now.items.now - (i + 1))) now.output;
+  };
+}
+
+abbrev pub factor-impl-Sparse-solve_upper : goal.factor-impl-Sparse-solve_upper-given {0}
+factor-impl-Sparse-solve_upper = record {
+  loop-done = λ now. record {
+    inside : now.done ≤ now.self.now.width;
+    size : length now.output ≡ now.done;
+    fine : specs.last_fine now.self.now now.done ≡ true;
+    built : now.output ≡ specs.upper_values now.self.now now.right.now now.done;
+  };
+}
+
+abbrev pub factor-impl-Sparse-solve_lower : goal.factor-impl-Sparse-solve_lower-given {0}
+factor-impl-Sparse-solve_lower = record {
+  loop-i = λ now. record {
+    inside : now.i ≤ now.self.now.width;
+    size : length now.output ≡ now.i;
+    fine : specs.pivots_fine now.self.now now.i ≡ true;
+    built : now.output ≡ specs.lower_values now.self.now now.right.now now.i;
+  };
+}
+
+abbrev pub factor-impl-Sparse-factor : goal.factor-impl-Sparse-factor-given {0}
+factor-impl-Sparse-factor = record {
+  loop-i = λ now. record {
+    inside : now.i ≤ now.size;
+    size : length now.shelves ≡ now.size;
+    shelves : (c : ℕ) → c < now.size → specs.shelf_at now.shelves c ≡ specs.first_lines now.self.now now.i c;
+  };
+  loop-k = λ now. record {
+    inside : now.k ≤ now.size;
+    size : length now.shelves ≡ now.size;
+    shelves : (c : ℕ) → now.k ≤ c → c < now.size → specs.shelf_at now.shelves c ≡ specs.shelves_before now.self.now now.k c;
+    fine : specs.steps_fault now.self.now now.k ≡ None;
+    pivots : now.pivots ≡ specs.pivots_of now.self.now now.k;
+    steps : now.steps ≡ specs.steps_of now.self.now now.k;
+    built : specs.Built now.ends now.entries (λ k. (specs.pivot_line now.self.now k).1) now.k;
+  };
+}
+
+abbrev pub factor-impl-Factors-solve : goal.factor-impl-Factors-solve-given {0}
+factor-impl-Factors-solve = record {
+  loop-value = λ now. now.work ++ now.value-iterator ≡ now.right.now;
+  loop-from = λ now. record {
+    size : length now.work ≡ now.self.now.upper.width;
+    inside : specs.steps_inside now.self.now.upper.width now.from-iterator ≡ true;
+    same : specs.after_steps now.from-iterator now.work ≡ specs.after_steps now.self.now.steps now.right.now;
+  };
+  loop-at = λ now. record {
+    inside : specs.all_below now.self.now.upper.width now.at-iterator ≡ true;
+    count : length now.turned + length now.at-iterator ≡ now.self.now.upper.width;
+    same : now.turned ++ specs.items_at now.at-iterator now.work ≡ specs.items_at now.self.now.pivots now.work;
+  };
+}
+

@@ -1,0 +1,273 @@
+//! Elimination with sparse rows. The factors solve for many right sides.
+
+use crate::matrix::{Error, Sparse};
+use crate::number::{minus, over, read, times};
+use crate::rows::{combine, copy, find};
+
+ghost { from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌ };
+ghost { from native.List use length };
+ghost { from std.Bool use false, true };
+ghost { from std.List use ◌++◌ };
+ghost { from std.Path use ◌≡◌ };
+
+/// A row on its way through the elimination, with the number it had.
+type Line = (usize, Vec<(usize, f64)>);
+
+/// A matrix taken apart, so that solving is quick.
+#[derive(Clone, Debug, Drop, PartialEq)]
+pub struct Factors {
+    upper: Sparse,
+    pivots: Vec<usize>,
+    steps: Vec<(usize, usize, f64)>,
+    ghost square: { length upper.ends ≡ upper.width },
+    ghost full: { length pivots ≡ upper.width },
+    ghost pivots_inside: { specs.all_below upper.width pivots ≡ true },
+    ghost steps_inside: { specs.steps_inside upper.width steps ≡ true },
+}
+
+/// The value of the first entry, or zero.
+fn head(row: &[(usize, f64)]) -> f64
+    ensures { result ≡ specs.head row.now }
+{
+    match row.first() { Some(entry) => entry.1, None => 0.0 }
+}
+
+/// The entries after the first one.
+fn tail(row: &[(usize, f64)]) -> &[(usize, f64)]
+    ensures { result.now ≡ specs.tail row.now }
+{
+    match row.split_first() { Some((_, more)) => more, None => row }
+}
+
+/// Put a line on the shelf of its first column. A line without entries is gone.
+fn place(shelves: &mut Vec<Vec<Line>>, line: Line)
+    requires inside { specs.starts_below (length shelves.old) line.1 ≡ true }
+    ensures size { length shelves.new ≡ length shelves.old }
+    ensures shelves {
+        (c : ℕ) → c < length shelves.old → specs.shelf_at shelves.new c ≡ specs.shelf_at shelves.old c ++ specs.fitting c line
+    }
+{
+    let at = match line.1.first() { Some(entry) => entry.0, None => { return; } };
+    shelves[at].push(line);
+}
+
+/// Take all lines from a shelf.
+fn take_shelf(shelves: &mut Vec<Vec<Line>>, at: usize) -> Vec<Line>
+    requires inside { at < length shelves.old }
+    ensures size { length shelves.new ≡ length shelves.old }
+    ensures value { result ≡ specs.shelf_at shelves.old at }
+    ensures others { (c : ℕ) → at < c → specs.shelf_at shelves.new c ≡ specs.shelf_at shelves.old c }
+{
+    std::mem::take(&mut shelves[at])
+}
+
+fn no_shelves(size: usize) -> Vec<Vec<Line>>
+    ensures size { length result ≡ size }
+    ensures empty { (c : ℕ) → c < size → specs.shelf_at result c ≡ [] }
+{
+    let mut output = Vec::with_capacity(size);
+    let mut i = 0usize;
+    while i < size {
+        output.push(Vec::new());
+        i += 1;
+    }
+    output
+}
+
+/// Which line has the first value that is farthest from zero.
+fn strongest(lines: &[Line]) -> usize
+    ensures { result ≡ specs.strongest lines.now }
+{
+    let Some((first, rest)) = lines.split_first() else { return 0; };
+    let mut best = 0usize;
+    let mut most = head(&first.1).abs();
+    let mut at = 0usize;
+    for line in rest {
+        at += 1;
+        let size = head(&line.1).abs();
+        if size > most {
+            best = at;
+            most = size;
+        }
+    }
+    best
+}
+
+/// Take the pivot line from each other line, so that its first entry goes.
+fn sweep(lines: &[Line], best: usize, pivot: &Line, shelves: &mut Vec<Vec<Line>>, steps: &mut Vec<(usize, usize, f64)>)
+    requires inside { specs.lines_inside (length shelves.old) lines.now ≡ true }
+    requires pivot { specs.line_inside (length shelves.old) pivot.now ≡ true }
+    ensures size { length shelves.new ≡ length shelves.old }
+    ensures shelves {
+        (c : ℕ) → c < length shelves.old
+            → specs.shelf_at shelves.new c ≡ specs.shelf_at shelves.old c ++ specs.swept c 0 best pivot.now lines.now
+    }
+    ensures steps { steps.new ≡ steps.old ++ specs.taken 0 best pivot.now lines.now }
+{
+    let mut at = 0usize;
+    for line in lines {
+        if at != best {
+            let by = over(head(&line.1), head(&pivot.1));
+            let mut row = Vec::with_capacity(line.1.len());
+            combine(tail(&line.1), tail(&pivot.1), 1.0, minus(0.0, by), &mut row);
+            steps.push((pivot.0, line.0, by));
+            place(shelves, (line.0, row));
+        }
+        at += 1;
+    }
+}
+
+/// The right side less the products with the values that are known, for the
+/// entries after column `i`. `known` has them from the last one down.
+fn reduced(row: &[(usize, f64)], i: usize, known: &[f64], right: f64) -> f64
+    requires inside { specs.below (i + 1 + length known.now) row.now ≡ true }
+    ensures { result ≡ specs.reduced row.now i known.now right }
+{
+    let mut sum = right;
+    for (at, value) in row {
+        if *at > i { sum = minus(sum, times(*value, known[known.len() - (*at - i)])); }
+    }
+    sum
+}
+
+/// The same for the entries before column `i`, from the first value up.
+fn reduced_below(row: &[(usize, f64)], i: usize, known: &[f64], right: f64) -> f64
+    requires long { i ≤ length known.now }
+    ensures { result ≡ specs.reduced_below row.now i known.now right }
+{
+    let mut sum = right;
+    for (at, value) in row {
+        if *at < i { sum = minus(sum, times(*value, known[*at])); }
+    }
+    sum
+}
+
+fn reversed(items: &[f64]) -> Vec<f64>
+    ensures { specs.Lists (length items.now) (λ i. specs.item items.now (length items.now - (i + 1))) result }
+{
+    let mut output = Vec::with_capacity(items.len());
+    let mut i = 0usize;
+    while i < items.len() {
+        output.push(items[items.len() - (i + 1)]);
+        i += 1;
+    }
+    output
+}
+
+impl Sparse {
+    /// Solve with the entries on the diagonal and to its right. Others are
+    /// left out. `Error::Singular` if the diagonal has a zero.
+    pub fn solve_upper(&self, right: &[f64]) -> Result<Vec<f64>, Error>
+        ensures {
+            specs.Answers (specs.upper_fault self.now right.now) self.now.width
+              (λ i. specs.item (specs.upper_values self.now right.now self.now.width) (self.now.width - (i + 1))) result
+        }
+    {
+        if self.rows() != self.width || right.len() != self.width { return Err(Error::Shape); }
+        let mut output = Vec::with_capacity(self.width);
+        let mut done = 0usize;
+        while done < self.width {
+            let i = self.width - (done + 1);
+            let row = self.row(i);
+            let pivot = match find(row, i) { Some(value) => value, None => 0.0 };
+            if pivot == 0.0 { return Err(Error::Singular); }
+            output.push(over(reduced(row, i, &output, right[i]), pivot));
+            done += 1;
+        }
+        Ok(reversed(&output))
+    }
+
+    /// Solve with the entries on the diagonal and to its left. Others are
+    /// left out. `Error::Singular` if the diagonal has a zero.
+    pub fn solve_lower(&self, right: &[f64]) -> Result<Vec<f64>, Error>
+        ensures {
+            specs.AnswersWith (specs.lower_fault self.now right.now) (specs.lower_values self.now right.now self.now.width) result
+        }
+    {
+        if self.rows() != self.width || right.len() != self.width { return Err(Error::Shape); }
+        let mut output = Vec::with_capacity(self.width);
+        let mut i = 0usize;
+        while i < self.width {
+            let row = self.row(i);
+            let pivot = match find(row, i) { Some(value) => value, None => 0.0 };
+            if pivot == 0.0 { return Err(Error::Singular); }
+            output.push(over(reduced_below(row, i, &output, right[i]), pivot));
+            i += 1;
+        }
+        Ok(output)
+    }
+
+    /// Take a square matrix apart for solving. In each column the row whose
+    /// value is farthest from zero is the pivot. It doesn't reorder columns, so
+    /// the factors can have many more entries than the matrix.
+    pub fn factor(&self) -> Result<Factors, Error>
+        ensures { specs.Factored self.now result }
+    {
+        if self.rows() != self.width { return Err(Error::Shape); }
+        let size = self.width;
+        let mut shelves = no_shelves(size);
+        let mut i = 0usize;
+        while i < size {
+            let mut row = Vec::new();
+            copy(self.row(i), &mut row);
+            place(&mut shelves, (i, row));
+            i += 1;
+        }
+        let mut pivots = Vec::with_capacity(size);
+        let mut steps = Vec::new();
+        let mut ends = Vec::with_capacity(size);
+        let mut entries = Vec::new();
+        let mut k = 0usize;
+        while k < size {
+            let lines = take_shelf(&mut shelves, k);
+            let best = strongest(&lines);
+            let Some(pivot) = lines.get(best) else { return Err(Error::Singular); };
+            let value = head(&pivot.1);
+            if !value.is_finite() { return Err(Error::NonFinite); }
+            if value == 0.0 { return Err(Error::Singular); }
+            sweep(&lines, best, pivot, &mut shelves, &mut steps);
+            copy(&pivot.1, &mut entries);
+            ends.push(entries.len());
+            pivots.push(pivot.0);
+            k += 1;
+        }
+        Ok(Factors { upper: Sparse { width: size, ends, entries }, pivots, steps })
+    }
+
+    /// Solve for one right side. For more of them, keep the result of `factor`.
+    pub fn solve(&self, right: &[f64]) -> Result<Vec<f64>, Error>
+        ensures { specs.Solves self.now right.now result }
+    {
+        self.factor()?.solve(right)
+    }
+}
+
+impl Factors {
+    /// How many rows and columns the matrix had.
+    pub fn size(&self) -> usize
+        ensures { result ≡ self.now.upper.width }
+    {
+        self.upper.width
+    }
+
+    /// How many numbers the factors keep.
+    pub fn count(&self) -> usize
+        ensures { result ≡ specs.capped (length self.now.upper.entries) (length self.now.steps) }
+    {
+        self.upper.count().saturating_add(self.steps.len())
+    }
+
+    pub fn solve(&self, right: &[f64]) -> Result<Vec<f64>, Error>
+        ensures {
+            specs.Answers (specs.factors_fault self.now right.now) self.now.upper.width (specs.solution self.now right.now) result
+        }
+    {
+        if right.len() != self.upper.width { return Err(Error::Shape); }
+        let mut work = Vec::with_capacity(right.len());
+        for value in right { work.push(*value); }
+        for (from, to, by) in &self.steps { work[*to] = minus(work[*to], times(*by, work[*from])); }
+        let mut turned = Vec::with_capacity(right.len());
+        for at in &self.pivots { turned.push(work[*at]); }
+        self.upper.solve_upper(&turned)
+    }
+}

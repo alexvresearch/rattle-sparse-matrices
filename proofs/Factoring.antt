@@ -1,0 +1,214 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Factoring {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.sparse.crate.needs {𝓁} as needs
+use Rattle.sparse.specs as specs
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.sparse.crate.proofs.Eliminating use fault-stays, less-inside, line-at-inside, lower-fails, next-fault, next-below, next-first, next-lower, next-pivots, next-shelf, next-steps, next-upper, next-values, other-shelf, pivot-inside, pivots-below, pivots-size, place-shelf, push-shelf, rises-starts, shelves-inside, steps-below, upper-fails
+from Rattle.sparse.crate.proofs.Lists use push-number
+from Rattle.sparse.crate.proofs.Rising use all-below
+from Rattle.sparse.crate.proofs.Tables use close, rising
+from Rattle.sparse.types use matrix-Error
+from Rattle.core.specs.Traits.Clone use all_equal
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from native.List use get_elem?-eq-get_or, get_or-eq_default, length
+from std.Bool use true
+from std.List use [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌≡◌, ◌∙◌
+
+ruleset making = (auto, append-nil, append_assoc, get_elem?-eq-get_or)
+
+pub factor-place-returns-clause-shelves : needs.factor-place-returns-clause-shelves-goal
+factor-place-returns-clause-shelves known =
+  λ c less.
+    let at = known.in-Some.field-0.now.0 in
+    let step = place-shelf known.args.shelves.old at c known.args.line known.borrow-push.new (grind auto) (grind making) (grind making) in grind (auto, step)
+
+pub factor-take_shelf-returns-clause-others : needs.factor-take_shelf-returns-clause-others-goal
+factor-take_shelf-returns-clause-others known =
+  λ c less.
+    let step = other-shelf known.args.shelves.old known.args.at c known.borrow-take.new less in grind (auto, step)
+
+pub factor-no_shelves-loop-i-preserved : needs.factor-no_shelves-loop-i-preserved-goal
+factor-no_shelves-loop-i-preserved known =
+  let old = known.loop-i.invariant in
+  record {
+    inside = grind auto;
+    size = grind auto;
+    empty = λ c less. let step = push-shelf known.loop-i.output known.loop-i.i c old.size old.empty (grind (auto, less)) in grind (auto, step);
+  }
+
+pub factor-sweep-place-requires-clause-inside : needs.factor-sweep-place-requires-clause-inside-goal
+factor-sweep-place-requires-clause-inside known =
+  let line = known.in-Some.field-0.now in
+  let pivot = known.args.pivot.now in
+  let size = length known.args.shelves.old in
+  let old = known.loop-line.invariant in
+  let same = old.size in
+  let inside = less-inside size pivot line (grind auto) (grind auto) in
+  let starts = rises-starts size (specs.less_pivot pivot line).1 (grind only inside) in
+  grind (auto, starts, same)
+
+pub factor-reversed-loop-i-preserved : needs.factor-reversed-loop-i-preserved-goal
+factor-reversed-loop-i-preserved known =
+  let items = known.args.items.now in
+  record {
+    inside = grind auto;
+    built = push-number (λ i. specs.item items (length items - (i + 1))) known.loop-i.i known.loop-i.invariant.built known.i.is known.push.ensures.value (grind making);
+  }
+
+pub factor-impl-Sparse-solve_upper-returns-then-pivot-eq0 : needs.factor-impl-Sparse-solve_upper-returns-then-pivot-eq0-goal
+factor-impl-Sparse-solve_upper-returns-then-pivot-eq0 known =
+  let self = known.args.self.now in
+  let bad = upper-fails self known.loop-done.done self.width known.loop-done-test.is (grind auto) in grind (auto, bad)
+
+pub factor-impl-Sparse-solve_upper-reduced-requires-clause-inside : needs.factor-impl-Sparse-solve_upper-reduced-requires-clause-inside-goal
+factor-impl-Sparse-solve_upper-reduced-requires-clause-inside known =
+  let self = known.args.self.now in
+  let i = known.i.result in
+  let old = known.loop-done.invariant in
+  let size = old.size in
+  let inside = all-below 0 self.width self.width (specs.row self i) (omega) (known.ranges.self-invariant.rises i (grind auto)) in
+  let whole : i + 1 + known.loop-done.done ≡ self.width = grind auto in
+  grind (auto, inside, size, whole)
+
+pub factor-impl-Sparse-solve_upper-loop-done-preserved : needs.factor-impl-Sparse-solve_upper-loop-done-preserved-goal
+factor-impl-Sparse-solve_upper-loop-done-preserved known =
+  let self = known.args.self.now in
+  let next = next-upper self known.loop-done.done in
+  let old = known.loop-done.invariant in
+  let size = old.size in
+  record { inside = grind auto; size = grind auto; fine = grind (auto, next);
+    built = let more = next-values self known.args.right.now known.loop-done.done in grind (making, size, more); }
+
+pub factor-impl-Sparse-solve_lower-returns-then-pivot-eq0 : needs.factor-impl-Sparse-solve_lower-returns-then-pivot-eq0-goal
+factor-impl-Sparse-solve_lower-returns-then-pivot-eq0 known =
+  let self = known.args.self.now in
+  let bad = lower-fails self known.loop-i.i self.width known.loop-i-test.is (grind auto) in grind (auto, bad)
+
+pub factor-impl-Sparse-solve_lower-loop-i-preserved : needs.factor-impl-Sparse-solve_lower-loop-i-preserved-goal
+factor-impl-Sparse-solve_lower-loop-i-preserved known =
+  let self = known.args.self.now in
+  let next = next-lower self known.loop-i.i in
+  record { inside = grind auto; size = grind auto; fine = grind (auto, next);
+    built = let more = next-below self known.args.right.now known.loop-i.i in grind (making, more); }
+
+pub factor-impl-Sparse-factor-returns-else-get : needs.factor-impl-Sparse-factor-returns-else-get-goal
+factor-impl-Sparse-factor-returns-else-get known =
+  let self = known.args.self.now in
+  let k = known.loop-k.k in
+  let old = known.loop-k.invariant in
+  let lines : known.take_shelf-lines.result ≡ specs.shelves_before self k k = known.take_shelf-lines.ensures.value ∙ old.shelves k (omega) known.loop-k-test.is in
+  let lines-now = specs.shelves_before self k k in
+  let none : specs.pivot_line self k ≡ (0, []) = get_or-eq_default lines-now (0, []) (grind (auto, lines)) in
+  let bad = fault-stays self k self.width matrix-Error.Singular known.loop-k-test.is old.fine (ap (λ (line : specs.Line). specs.pivot_fault (specs.head line.1)) none) in
+  grind (auto, bad)
+
+pub factor-impl-Sparse-factor-returns-then-not-is_finite : needs.factor-impl-Sparse-factor-returns-then-not-is_finite-goal
+factor-impl-Sparse-factor-returns-then-not-is_finite known =
+  let self = known.args.self.now in
+  let k = known.loop-k.k in
+  let old = known.loop-k.invariant in
+  let lines : known.take_shelf-lines.result ≡ specs.shelves_before self k k = known.take_shelf-lines.ensures.value ∙ old.shelves k (omega) known.loop-k-test.is in
+  let pivot : known.in-Some.field-0.now ≡ specs.pivot_line self k = grind (making, lines) in
+  let bad = fault-stays self k self.width matrix-Error.NonFinite known.loop-k-test.is old.fine (grind (auto, pivot)) in
+  grind (auto, bad)
+
+pub factor-impl-Sparse-factor-returns-then-value-eq0 : needs.factor-impl-Sparse-factor-returns-then-value-eq0-goal
+factor-impl-Sparse-factor-returns-then-value-eq0 known =
+  let self = known.args.self.now in
+  let k = known.loop-k.k in
+  let old = known.loop-k.invariant in
+  let lines : known.take_shelf-lines.result ≡ specs.shelves_before self k k = known.take_shelf-lines.ensures.value ∙ old.shelves k (omega) known.loop-k-test.is in
+  let pivot : known.in-Some.field-0.now ≡ specs.pivot_line self k = grind (making, lines) in
+  let bad = fault-stays self k self.width matrix-Error.Singular known.loop-k-test.is old.fine (grind (auto, pivot)) in
+  grind (auto, bad)
+
+pub factor-impl-Sparse-factor-sweep-requires-clause-inside : needs.factor-impl-Sparse-factor-sweep-requires-clause-inside-goal
+factor-impl-Sparse-factor-sweep-requires-clause-inside known =
+  let self = known.args.self.now in
+  let k = known.loop-k.k in
+  let old = known.loop-k.invariant in
+  let lines : known.take_shelf-lines.result ≡ specs.shelves_before self k k = known.take_shelf-lines.ensures.value ∙ old.shelves k (omega) known.loop-k-test.is in
+  let square : length self.ends ≡ self.width = grind auto in
+  let up = known.ranges.self-invariant.rises in
+  let inside = shelves-inside self square up k k (grind auto) in
+  let size = old.size in grind (auto, inside, lines, size)
+
+pub factor-impl-Sparse-factor-sweep-requires-clause-pivot : needs.factor-impl-Sparse-factor-sweep-requires-clause-pivot-goal
+factor-impl-Sparse-factor-sweep-requires-clause-pivot known =
+  let self = known.args.self.now in
+  let k = known.loop-k.k in
+  let old = known.loop-k.invariant in
+  let lines : known.take_shelf-lines.result ≡ specs.shelves_before self k k = known.take_shelf-lines.ensures.value ∙ old.shelves k (omega) known.loop-k-test.is in
+  let square : length self.ends ≡ self.width = grind auto in
+  let up = known.ranges.self-invariant.rises in
+  let pivot : known.in-Some.field-0.now ≡ specs.pivot_line self k = grind (making, lines) in
+  let inside = pivot-inside self square up k known.loop-k-test.is in
+  let size = old.size in grind (auto, inside, pivot, size)
+
+pub factor-impl-Sparse-factor-loop-k-preserved : needs.factor-impl-Sparse-factor-loop-k-preserved-goal
+factor-impl-Sparse-factor-loop-k-preserved known =
+  let self = known.args.self.now in
+  let k = known.loop-k.k in
+  let old = known.loop-k.invariant in
+  let lines : known.take_shelf-lines.result ≡ specs.shelves_before self k k = known.take_shelf-lines.ensures.value ∙ old.shelves k (omega) known.loop-k-test.is in
+  let pivot : known.in-Some.field-0.now ≡ specs.pivot_line self k = grind (making, lines) in
+  let size = old.size in
+  let next-is = known.k.is in
+  record {
+    inside = grind auto;
+    size = grind (auto, size);
+    shelves = λ c from less.
+      let after : k < c = grind (auto, from) in
+      let was = old.shelves c (omega only after) less in
+      let taken = known.take_shelf-lines.ensures.others c after in
+      let swept = known.sweep.ensures.shelves c (grind (auto, less, size)) in
+      let next = next-shelf self k c in grind (auto, was, taken, swept, next, lines, pivot, next-is);
+    fine = let next = next-fault self k in let fine = old.fine in grind (auto, next, fine, pivot, next-is);
+    pivots = let next = next-pivots self k in let was = old.pivots in grind (auto, next, was, pivot, next-is);
+    steps = let next = next-steps self k in let was = old.steps in let new = known.sweep.ensures.steps in grind (auto, next, was, new, lines, pivot, next-is);
+    built = close (λ k. (specs.pivot_line self k).1) k old.built next-is (grind (making, pivot)) (grind making);
+  }
+
+pub factor-impl-Sparse-factor-invariant_of-result : needs.factor-impl-Sparse-factor-invariant_of-result-goal
+factor-impl-Sparse-factor-invariant_of-result known =
+  let self = known.args.self.now in
+  let square : length self.ends ≡ self.width = grind auto in
+  let up = known.ranges.self-invariant.rises in
+  record {
+    steps = known.loop-k.invariant.built.1;
+    rises = rising self.width (λ k. (specs.pivot_line self k).1) known.loop-k.invariant.built
+      (λ k less. let inside = pivot-inside self square up k (grind (auto, less)) in grind only inside);
+  }
+
+pub factor-impl-Sparse-factor-invariant_of-result-2 : needs.factor-impl-Sparse-factor-invariant_of-result-2-goal
+factor-impl-Sparse-factor-invariant_of-result-2 known =
+  let self = known.args.self.now in
+  let square : length self.ends ≡ self.width = grind auto in
+  let up = known.ranges.self-invariant.rises in
+  let old = known.loop-k.invariant in
+  let pivots = old.pivots in
+  let steps = old.steps in
+  let whole : known.loop-k.k ≡ self.width = grind auto in
+  record {
+    square = old.built.0 ∙ whole;
+    full = ap length pivots ∙ pivots-size self known.loop-k.k ∙ whole;
+    pivots_inside = ap (specs.all_below self.width) pivots ∙ pivots-below self square up known.loop-k.k (grind auto);
+    steps_inside = ap (specs.steps_inside self.width) steps ∙ steps-below self square up known.loop-k.k (grind auto);
+  }
+
+pub factor-Factors-impl-Clone-clone-invariant_of-result : needs.factor-Factors-impl-Clone-clone-invariant_of-result-goal
+factor-Factors-impl-Clone-clone-invariant_of-result known =
+  let old = known.args.self.now in
+  let was = known.ranges.self-invariant in
+  let upper = known.clone.ensures.value in
+  let width : known.clone.result.width ≡ old.upper.width = upper.0.width in
+  let ends : known.clone.result.ends ≡ old.upper.ends = all_equal (λ a b parts. parts) old.upper.ends known.clone.result.ends upper.0.ends in
+  let pivots : known.clone-2.result ≡ old.pivots = all_equal (λ a b parts. parts) old.pivots known.clone-2.result known.clone-2.ensures.value in
+  let steps : known.clone-3.result ≡ old.steps = all_equal (λ a b parts. grind (auto, parts)) old.steps known.clone-3.result known.clone-3.ensures.value in
+  record {
+    square = ap length ends ∙ was.square ∙ sym width;
+    full = ap length pivots ∙ was.full ∙ sym width;
+    pivots_inside = grind (auto, was, pivots, width);
+    steps_inside = grind (auto, was, steps, width);
+  }

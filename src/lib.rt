@@ -10,6 +10,7 @@
 
 mod arithmetic;
 mod build;
+mod factor;
 mod matrix;
 mod number;
 mod product;
@@ -19,5 +20,6 @@ mod shape;
 mod solve;
 mod vectors;
 
+pub use factor::Factors;
 pub use matrix::{Error, Sparse};
 pub use solve::Answer;

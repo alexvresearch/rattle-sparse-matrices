@@ -18,7 +18,8 @@ columns or none. Both multiply a sparse matrix by a column of weights.
 `Csr` also takes several columns of weights at once. Multiply by the
 transpose to turn prediction errors into a gradient for each feature and
 output. On `main`, `LeastSquares` uses both products to fit a linear model
-directly on sparse rows.
+directly on sparse rows. Use [row selection](#select-a-batch-of-rows) to
+split those rows for cross-validation.
 
 ## Quick start
 
@@ -126,6 +127,27 @@ for each column. Each multiplication and the following addition round
 separately in binary64. An explicit zero times NaN gives NaN while an
 omitted entry contributes nothing. The arithmetic contracts leave NaN
 payloads unspecified.
+
+### Select a batch of rows
+
+On `main`, `select_rows(&rows)` copies whole rows in the requested order.
+Use zero-based row numbers. Repeating a row copies its entries again.
+An empty row still has a position in the result. Selecting no rows keeps
+the source width and returns offsets `[0]`.
+
+```rust
+// Invoice the same orders in delivery order. Order 1 is empty.
+let route = orders.select_rows(&[2, 0, 1, 0]).unwrap();
+assert_eq!(route.offsets(), &[0, 3, 5, 5, 7][..]);
+assert_eq!(route.apply(&prices).unwrap(), vec![5.25, 3.5, 0., 3.5]);
+```
+
+Selection checks the offsets buffer first, then scans requests in order
+before allocating. An out-of-range row gives `Error::Index`. An offsets
+array or either entry array needing 2^60 or more slots gives
+`Error::Shape`. Work and storage scale with the number of requests and
+copied entries, independently of the feature width. Stored zeros and
+column order are preserved.
 
 ## Multiply several columns
 
@@ -265,7 +287,24 @@ let indices = encoder.indices_or_zero(&labels);
 let rows = Csr::from_optional(encoder.categories().len(), &indices).unwrap();
 ```
 
-Each fitted zone has two weights. Fit both outputs together, then reuse
+The zone list comes from a rate card fixed before collecting the data.
+The example uses Learning's `FoldPlan::grouped` to hold out each customer
+in turn. Select both sides of a fold from the same sparse matrix.
+
+```rust
+let split = folds.fold(i).unwrap();
+let train = rows.select_rows(split.train()).unwrap();
+let test = rows.select_rows(split.test()).unwrap();
+```
+
+Gather target pairs in `split.train()` order, fit on those rows alone,
+then write predictions back at `split.test()` indices. This gives one
+held-out prediction per delivery. The example computes mean absolute
+error separately for cost and days over all deliveries. If categories
+come from the observed data, fit the encoder on each training split
+and use it to encode that split's held-out labels.
+
+Each fitted zone has two weights. Refit on all deliveries, then reuse
 the vocabulary to score a fresh batch. An unknown zone gets zero adjustment
 and contributes nothing to the gradient.
 
@@ -281,13 +320,15 @@ assert_eq!(model.predict(&batch).unwrap(), vec![7., 4.375, 0., 0., 1.5, -1.5]);
 ```
 
 ```text
+Held-out mean absolute error 3.41 cost, 2.27 days
 north cost -1.75, days 2.625
 south cost 1.5, days -1.5
 west cost 7.0, days 4.375
 ```
 
 Use a local [Machine Learning checkout](https://github.com/alexvresearch/rattle-machine-learning)
-with `OneHotEncoder::indices_or_zero` and [Linear Algebra 0.2.1](https://github.com/alexvresearch/rattle-linear-algebra/tree/v0.2.1).
+with `OneHotEncoder::indices_or_zero`, `FoldPlan::grouped` and
+`mean_absolute_error`, plus [Linear Algebra 0.2.1](https://github.com/alexvresearch/rattle-linear-algebra/tree/v0.2.1).
 The example builds the compressed rows directly without allocating a dense
 indicator matrix.
 
@@ -296,11 +337,13 @@ indicator matrix.
 Run `./run test` for the [runtime tests](tests) and `./run prove` for
 the AnTT checks on `//:sparse`. The [contracts](src/lib.rt) cover index
 validation, layout, shape, lookup, each selected weight, the arrays built
-from optional indices and unsorted triples, the operation order in vector and
-block products and duplicate sums, each training step, predictions and the
-returned errors. The training contract describes the finite sequence of
-updates. Convergence depends on the data and learning rate.
+from optional indices and unsorted triples, all three arrays after row
+selection, the operation order in vector and block products and duplicate
+sums, each training step, predictions and the returned errors. The training
+contract describes the finite sequence of updates. Convergence depends on
+the data and learning rate.
 Storage and runtime bounds follow from the implementation and sit outside
 the contracts.
 The runner compiles examples and tests with `--unproved`.
-`./run check` runs the tests, examples and proofs.
+`./run check` runs the tests, standalone examples and proofs. The Learning
+example runs separately with the two checkouts above.

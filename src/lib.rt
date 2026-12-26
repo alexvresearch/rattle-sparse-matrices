@@ -237,6 +237,98 @@ impl Csr {
         ensures { result.now ≡ self.now.values }
     { &self.values }
 
+    // Check all requests before allocating. Repeats can make the output
+    // larger than the source even if the number of rows stays the same.
+    fn selection_size(&self, rows: &[usize]) -> Result<usize, Error>
+        ensures fits {
+            (n : _) → result ≡ Ok n → (length rows.now < 1152921504606846975) ×
+            (n ≤ 1152921504606846975) × (n ≡ specs.selected_size self.now rows.now (length rows.now)) ×
+            specs.Valid (length self.now.offsets - 1) rows.now
+        }
+        ensures told {
+            elim result [
+              | Err error ↦ specs.select_rows_fault self.now rows.now ≡ Some error
+              | Ok _ ↦ specs.select_rows_fault self.now rows.now ≡ None
+              ]
+        }
+    {
+        if rows.len() >= MAX_BUFFER_LEN { return Err(Error::Shape); }
+        let mut total = 0usize;
+        let mut i = 0usize;
+        while i < rows.len() {
+            let row = rows[i];
+            if row >= self.rows() { return Err(Error::Index); }
+            let start = at(&self.offsets, row);
+            let count = at(&self.offsets, row + 1) - start;
+            if count > MAX_BUFFER_LEN - total { return Err(Error::Shape); }
+            total += count;
+            i += 1;
+        }
+        Ok(total)
+    }
+
+    fn copy_row(&self, row: usize, columns: &mut Vec<usize>, values: &mut Vec<f64>)
+        requires inside { row < length self.now.offsets - 1 }
+        requires paired { length columns.old ≡ length values.old }
+        requires valid { specs.Valid self.now.width columns.old }
+        ensures paired { length columns.new ≡ length values.new }
+        ensures size { length columns.new ≡ length columns.old + specs.row_size self.now row }
+        ensures valid { specs.Valid self.now.width columns.new }
+        ensures indices {
+            columns.new ≡ specs.copy_range 0 columns.old self.now.columns
+                (specs.start_at self.now row) (specs.row_size self.now row)
+        }
+        ensures entries {
+            values.new ≡ specs.copy_range specs.nought values.old self.now.values
+                (specs.start_at self.now row) (specs.row_size self.now row)
+        }
+    {
+        let start = at(&self.offsets, row);
+        let end = at(&self.offsets, row + 1);
+        let mut k = 0usize;
+        while k < end - start {
+            let j = start + k;
+            columns.push(self.columns[j]);
+            values.push(self.values[j]);
+            k += 1;
+        }
+    }
+
+    /// Copy zero-based rows in request order, preserving empty rows and repeats.
+    /// An out-of-range row gives Error::Index. Offsets and entries must each
+    /// fit a signed byte count, otherwise selection gives Error::Shape.
+    pub fn select_rows(&self, rows: &[usize]) -> Result<Self, Error>
+        ensures kept {
+            (it : _) → result ≡ Ok it → (it.width ≡ self.now.width) ×
+            (length it.offsets ≡ length rows.now + 1) ×
+            (length it.columns ≡ specs.selected_size self.now rows.now (length rows.now)) ×
+            (length it.columns ≤ 1152921504606846975) ×
+            (it.offsets ≡ specs.selected_offsets self.now rows.now (length rows.now)) ×
+            (it.columns ≡ specs.gather 0 self.now.columns self.now rows.now (length rows.now)) ×
+            (it.values ≡ specs.gather specs.nought self.now.values self.now rows.now (length rows.now))
+        }
+        ensures told {
+            elim result [
+              | Err error ↦ specs.select_rows_fault self.now rows.now ≡ Some error
+              | Ok _ ↦ specs.select_rows_fault self.now rows.now ≡ None
+              ]
+        }
+    {
+        let size = self.selection_size(rows)?;
+        let mut offsets = Vec::with_capacity(rows.len() + 1);
+        offsets.push(0);
+        let mut columns = Vec::with_capacity(size);
+        let mut values = Vec::with_capacity(size);
+        let mut i = 0usize;
+        while i < rows.len() {
+            self.copy_row(rows[i], &mut columns, &mut values);
+            let count = columns.len();
+            offsets.push(count);
+            i += 1;
+        }
+        Ok(Self { width: self.width, offsets, columns, values })
+    }
+
     fn dot(&self, weights: &[f64], start: usize, end: usize) -> MaybeNan<f64>
         requires range { (start ≤ end) × (end ≤ length self.now.columns) }
         requires fit { length weights.now ≡ self.now.width }

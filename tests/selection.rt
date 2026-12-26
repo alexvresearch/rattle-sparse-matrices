@@ -1,0 +1,54 @@
+use sparse::{Csr, Error};
+
+fn main() {
+    // Request order includes an empty row, a repeated row and a stored -0.0.
+    let matrix = Csr::new(6, vec![0, 2, 2, 3, 5], vec![1, 4, 3, 0, 2],
+        vec![2.0, -0.0, 4.0, 1.5, -1.0]).unwrap();
+    let batch = matrix.select_rows(&[3, 1, 0, 3]).unwrap();
+    assert_eq!((batch.rows(), batch.cols()), (4, 6));
+    assert_eq!(batch.offsets(), &[0, 2, 2, 4, 6][..]);
+    assert_eq!(batch.indices(), &[0, 2, 1, 4, 0, 2][..]);
+    assert_eq!(batch.values(), &[1.5, -1., 2., -0., 1.5, -1.][..]);
+    assert_eq!(batch.values()[3].to_bits(), (-0.0f64).to_bits());
+    assert_eq!(batch.apply(&[2., 3., 4., 5., 6., 7.]).unwrap(), vec![-1., 0., 6., -1.]);
+    assert_eq!(matrix.select_rows(&[0, 4]).unwrap_err(), Error::Index);
+    // Compare every three-request batch to the source row slices.
+    for a in 0usize..matrix.rows() {
+        for b in 0usize..matrix.rows() {
+            for c in 0usize..matrix.rows() {
+                let rows = [a, b, c];
+                let picked = matrix.select_rows(&rows).unwrap();
+                assert_eq!(picked.offsets()[0], 0);
+                for i in 0usize..rows.len() {
+                    let first = matrix.offsets()[rows[i]];
+                    let last = matrix.offsets()[rows[i] + 1];
+                    let start = picked.offsets()[i];
+                    let end = picked.offsets()[i + 1];
+                    assert_eq!(&picked.indices()[start..end], &matrix.indices()[first..last]);
+                    assert_eq!(&picked.values()[start..end], &matrix.values()[first..last]);
+                }
+            }
+        }
+    }
+
+    let missing = Csr::from_optional(0, &[None, None]).unwrap();
+    let zeros = missing.select_rows(&[1, 0, 0]).unwrap();
+    assert_eq!(zeros.offsets(), &[0, 0, 0, 0][..]);
+    assert_eq!(zeros.apply(&[]).unwrap(), vec![0., 0., 0.]);
+    let empty = matrix.select_rows(&[]).unwrap();
+    assert_eq!((empty.rows(), empty.cols()), (0, 6));
+    assert_eq!(empty.offsets(), &[0][..]);
+    assert_eq!(empty.select_rows(&[]).unwrap(), empty);
+    assert_eq!(empty.select_rows(&[0]).unwrap_err(), Error::Index);
+    assert_eq!(matrix.select_rows(&[usize::MAX]).unwrap_err(), Error::Index);
+
+    // Copy only stored entries, even with an unallocatable dense width.
+    let nan = f64::from_bits(0x7ff8000000000007);
+    let wide = Csr::new(usize::MAX, vec![0, 1], vec![usize::MAX - 1], vec![nan]).unwrap();
+    let twice = wide.select_rows(&[0, 0]).unwrap();
+    assert_eq!(twice.cols(), usize::MAX);
+    assert_eq!(twice.indices(), &[usize::MAX - 1, usize::MAX - 1][..]);
+    assert_eq!(twice.values()[0].to_bits(), nan.to_bits());
+    assert_eq!(twice.values()[1].to_bits(), nan.to_bits());
+    println!("CSR row selection ok");
+}

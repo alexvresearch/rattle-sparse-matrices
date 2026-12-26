@@ -741,3 +741,75 @@ subtract_scaled-loop-i-preserved known =
         ∙ ap₂ (λ xs x. xs ++ [ x ]) known.loop-i.invariant.done diff
         ∙ sym (ap (specs.difference xs ys rate) next);
     }
+
+-- Both entry buffers grow by one, without performing any floating-point
+-- arithmetic. Each column is copied from a checked source position.
+pub impl-Csr-copy_row-loop-k-preserved : goal.impl-Csr-copy_row-loop-k-preserved-goal
+impl-Csr-copy_row-loop-k-preserved known =
+    let self = known.args.self.now in
+    let old = known.loop-k.invariant in
+    let k = known.loop-k.k in
+    let start = known.at-start.result in
+    let j = known.j.result in
+    let cols = known.loop-k.columns in
+    let vals = known.loop-k.values in
+    let col = known.element-value.value in
+    let val = known.element-value-2.value in
+    let source = ap (λ xs. get_elem? xs j) (sym known.deref-3.ensures.value) ∙ known.element-value.is in
+    let value = ap (λ xs. get_elem? xs j) (sym known.deref-4.ensures.value) ∙ known.element-value-2.is in
+    let index = ap (λ n. get_or self.columns n 0) (sym known.j.is) ∙ read self.columns j 0 source in
+    let item = ap (λ n. get_or self.values n specs.nought) (sym known.j.is) ∙ read self.values j specs.nought value in
+    let pushed = known.push.ensures.value in
+    let stored = known.push-2.ensures.value in
+    let size = ap length pushed ∙ length-append cols [ col ] in
+    let count = ap length stored ∙ length-append vals [ val ] in
+    let next : known.k.result ≡ suc k = omega only known.k.is in
+    let bound : col < self.width = grind in
+    let check = (ltb-eq-true_iff col self.width).1 bound in
+    record {
+      inside = omega only (known.loop-k-test.is, known.k.is);
+      paired = omega only (size, count, old.paired);
+      size = omega only (size, old.size, known.k.is);
+      valid = subst (specs.Valid self.width) (sym pushed) (extend-columns cols self.width (Some col) check old.valid).1;
+      indices = pushed ∙ ap₂ (λ xs x. xs ++ [ x ]) old.indices (sym index)
+        ∙ sym (ap (specs.copy_range 0 known.args.columns.old self.columns start) next);
+      entries = stored ∙ ap₂ (λ xs x. xs ++ [ x ]) old.entries (sym item)
+        ∙ sym (ap (specs.copy_range specs.nought known.args.values.old self.values start) next);
+    }
+
+pub impl-Csr-select_rows-loop-i-preserved : goal.impl-Csr-select_rows-loop-i-preserved-goal
+impl-Csr-select_rows-loop-i-preserved known =
+    let self = known.args.self.now in
+    let rows = known.args.rows.now in
+    let i = known.loop-i.i in
+    let old = known.loop-i.invariant in
+    let offsets = known.loop-i.offsets in
+    let result = known.copy_row.ensures in
+    let row = read rows i 0 known.element-rows.is in
+    let n = length known.borrow-copy_row.new in
+    let next : known.i.result ≡ suc i = omega only known.i.is in
+    let count : n ≡ specs.selected_size self rows (suc i) =
+      result.size ∙ ap₂ (λ a r. a + specs.row_size self r) old.count (sym row) in
+    let pushed : known.borrow-push-2.new ≡ offsets ++ [ n ] =
+      known.push-2.ensures.value ∙ ap (λ k. offsets ++ [ k ]) known.len-count.ensures.value in
+    let end : known.i.result ≡ length offsets = known.i.is ∙ sym old.size in
+    let bounds = extend-bounds offsets i n old.size (omega only (old.final, result.size))
+      (λ j less. ((old.bounds j less).0, omega only ((old.bounds j less).1, result.size))) in
+    record {
+      inside = omega only (at_bound rows i known.element-rows.is, known.i.is);
+      size = ap length pushed ∙ length-append offsets [ n ] ∙ ap (λ k. k + 1) (sym end);
+      paired = result.paired;
+      count = count ∙ sym (ap (specs.selected_size self rows) next);
+      pointers = pushed ∙ ap₂ (λ xs k. xs ++ [ k ]) old.pointers count
+        ∙ sym (ap (specs.selected_offsets self rows) next);
+      indices = result.indices ∙ ap₂ (λ xs r. specs.copy_range 0 xs self.columns
+        (specs.start_at self r) (specs.row_size self r)) old.indices (sym row)
+        ∙ sym (ap (specs.gather 0 self.columns self rows) next);
+      entries = result.entries ∙ ap₂ (λ xs r. specs.copy_range specs.nought xs self.values
+        (specs.start_at self r) (specs.row_size self r)) old.entries (sym row)
+        ∙ sym (ap (specs.gather specs.nought self.values self rows) next);
+      final = ap₂ (λ xs j. get_or xs j 0) pushed end ∙ read (offsets ++ [ n ]) (length offsets) 0 (last offsets n);
+      bounds = λ j less. subst (λ xs. (get_or xs j 0 ≤ get_or xs (j + 1) 0) × (get_or xs (j + 1) 0 ≤ n))
+        (sym pushed) (bounds j (omega only (less, known.i.is)));
+      checked = result.valid;
+    }

@@ -354,3 +354,44 @@ Predict model x result =
           | Ok scores ↦ result ≡ checked scores
           ])
       (result ≡ Err BadShape)
+
+-- A selection keeps the source column numbers. Its offsets count only the
+-- entries of the requested prefix, including a fresh copy for each repeat.
+abbrev pub start_at : Csr → ℕ → ℕ
+start_at matrix row = get_or matrix.offsets row 0
+
+abbrev pub row_size : Csr → ℕ → ℕ
+row_size matrix row = start_at matrix (row + 1) - start_at matrix row
+
+abbrev pub selected_size : Csr → List ℕ → ℕ → ℕ
+selected_size matrix rows zero = 0
+selected_size matrix rows (suc i) = selected_size matrix rows i + row_size matrix (get_or rows i 0)
+
+abbrev pub selected_offsets : Csr → List ℕ → ℕ → List ℕ
+selected_offsets matrix rows zero = [ 0 ]
+selected_offsets matrix rows (suc i) =
+    selected_offsets matrix rows i ++ [ selected_size matrix rows (suc i) ]
+
+abbrev pub copy_range : {A : Type 0} → A → List A → List A → ℕ → ℕ → List A
+copy_range d xs src start zero = xs
+copy_range d xs src start (suc k) = copy_range d xs src start k ++ [ get_or src (start + k) d ]
+
+abbrev pub gather : {A : Type 0} → A → List A → Csr → List ℕ → ℕ → List A
+gather d src matrix rows zero = []
+gather d src matrix rows (suc i) =
+    let row = get_or rows i 0 in
+    copy_range d (gather d src matrix rows i) src (start_at matrix row) (row_size matrix row)
+
+-- Reject an unrepresentable offsets array first. Then stop at the first
+-- out-of-range row or the first prefix whose entries exceed the byte limit.
+abbrev pub selection_fault : Csr → ℕ → List ℕ → Option Error
+selection_fault matrix used [] = None
+selection_fault matrix used (row ∷ rest) =
+    let size = row_size matrix row in
+    cond (ltb row (length matrix.offsets - 1))
+      (cond (ltb (1152921504606846975 - used) size) (Some Shape)
+        (selection_fault matrix (used + size) rest)) (Some Index)
+
+abbrev pub select_rows_fault : Csr → List ℕ → Option Error
+select_rows_fault matrix rows =
+    cond (ltb (length rows) 1152921504606846975) (selection_fault matrix 0 rows) (Some Shape)

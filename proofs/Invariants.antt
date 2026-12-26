@@ -212,3 +212,44 @@ impl-LeastSquares-fit = record {
     trained : specs.Trained now.x.now now.outputs now.targets.now now.rate now.size now.i now.weights;
   };
 }
+
+abbrev pub impl-Csr-selection_size : goal.impl-Csr-selection_size-given {0}
+impl-Csr-selection_size = record {
+  loop-i = λ now. record {
+    inside : now.i ≤ length now.rows.now;
+    fits : now.total ≤ 1152921504606846975;
+    size : now.total ≡ specs.selected_size now.self.now now.rows.now now.i;
+    checked : (j row : ℕ) → j < now.i → get_elem? now.rows.now j ≡ Some row → row < length now.self.now.offsets - 1;
+    remaining : specs.selection_fault now.self.now now.total (drop now.i now.rows.now)
+        ≡ specs.selection_fault now.self.now 0 now.rows.now;
+  };
+}
+
+abbrev pub impl-Csr-copy_row : goal.impl-Csr-copy_row-given {0}
+impl-Csr-copy_row = record {
+  loop-k = λ now. record {
+    inside : now.k ≤ now.end - now.start;
+    paired : length now.columns.old ≡ length now.values.old;
+    size : length now.columns.old ≡ length now.args.columns.old + now.k;
+    valid : specs.Valid now.self.now.width now.columns.old;
+    indices : now.columns.old ≡ specs.copy_range 0 now.args.columns.old now.self.now.columns now.start now.k;
+    entries : now.values.old ≡ specs.copy_range specs.nought now.args.values.old now.self.now.values now.start now.k;
+  };
+}
+
+abbrev pub impl-Csr-select_rows : goal.impl-Csr-select_rows-given {0}
+impl-Csr-select_rows = record {
+  loop-i = λ now. record {
+    inside : now.i ≤ length now.rows.now;
+    size : length now.offsets ≡ now.i + 1;
+    paired : length now.columns ≡ length now.values;
+    count : length now.columns ≡ specs.selected_size now.self.now now.rows.now now.i;
+    pointers : now.offsets ≡ specs.selected_offsets now.self.now now.rows.now now.i;
+    indices : now.columns ≡ specs.gather 0 now.self.now.columns now.self.now now.rows.now now.i;
+    entries : now.values ≡ specs.gather specs.nought now.self.now.values now.self.now now.rows.now now.i;
+    final : get_or now.offsets now.i 0 ≡ length now.columns;
+    bounds : (j : ℕ) → j < now.i → (get_or now.offsets j 0 ≤ get_or now.offsets (j + 1) 0)
+      × (get_or now.offsets (j + 1) 0 ≤ length now.columns);
+    checked : specs.Valid now.self.now.width now.columns;
+  };
+}

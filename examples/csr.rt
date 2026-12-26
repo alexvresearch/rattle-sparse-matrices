@@ -15,6 +15,11 @@ fn main() {
     assert_eq!(totals, vec![3.5, 0.0, 5.25]);
     println!("Order totals {:?}", totals);
 
+    // Prepare invoices in delivery order, including a repeat of order 0.
+    let route = orders.select_rows(&[2, 0, 1, 0]).unwrap();
+    assert_eq!(route.offsets(), &[0, 3, 5, 5, 7][..]);
+    assert_eq!(route.apply(&prices).unwrap(), vec![5.25, 3.5, 0., 3.5]);
+
     // Pack two copies of the first order and one of each remaining order.
     let items = orders.apply_transpose(&[2.0, 1.0, 1.0]).unwrap();
     assert_eq!(items, vec![8.0, 4.0, 2.0, 1.0]);

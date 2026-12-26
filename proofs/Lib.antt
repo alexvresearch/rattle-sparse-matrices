@@ -2,18 +2,48 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.sparse.crate.needs {𝓁} as goal
 use Rattle.sparse.specs as specs
-from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌<◌
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, drop_next
 from RattleGenerated.Prelude use None, Some
+from RattleIeee.Arithmetic use add, mul
+from RattleIeee.Float use Float, binary64
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
 from native.List use drop_of_length-le, get_elem?, get_elem?-eq-get_or, get_or, length, length-append
-from std.Bool use Bool, cond, false, ◌&&◌
+from std.Bool use Bool, cond, false, true, ◌&&◌
 from std.List use List, [], ◌∷◌, ◌++◌
 from std.Logic use inl, inr, ◌⊎◌
-from std.Path use ◌≡◌, ◌∙◌, ap, ap₂, refl, sym
+from std.Path use ◌≡◌, ◌∙◌, ap, ap₂, refl, subst, sym
 
-pub ruleset default_tactic = (auto, drop_next, drop_of_length-le)
+pub ordered-last : (xs : List ℕ) (start n : ℕ) → 1 < n →
+    specs.ordered xs start n ≡
+      cond (ltb (get_or xs (start + (n - 1) - 1) 0) (get_or xs (start + (n - 1)) 0))
+        (specs.ordered xs start (n - 1)) false
+ordered-last xs start zero many = absurd (omega only many)
+ordered-last xs start (suc zero) many = absurd (omega only many)
+ordered-last xs start (suc (suc k)) many =
+    let same : suc k ≡ suc (suc k) - 1 = omega in
+    ap (λ j. cond (ltb (get_or xs (start + j - 1) 0) (get_or xs (start + j) 0))
+        (specs.ordered xs start j) false) same
+
+pub ordered-short : (xs : List ℕ) (start n : ℕ) → n ≤ 1 → specs.ordered xs start n ≡ true
+ordered-short xs start zero short = refl
+ordered-short xs start (suc zero) short = refl
+ordered-short xs start (suc (suc k)) short = absurd (omega only short)
+
+pub layout-last : (offsets indices : List ℕ) (n : ℕ) → 0 < n →
+    specs.layout offsets indices n ≡
+      let start = get_or offsets (n - 1) 0 in
+      let end = get_or offsets ((n - 1) + 1) 0 in
+      cond (ltb end start) false
+        (cond (ltb (length indices) end) false
+          (cond (specs.ordered indices start (end - start)) (specs.layout offsets indices (n - 1)) false))
+layout-last offsets indices zero many = absurd (omega only many)
+layout-last offsets indices (suc i) many =
+    let same : i ≡ suc i - 1 = omega in
+    ap (λ j. specs.layout offsets indices (suc j)) same
+
+pub ruleset default_tactic = (auto, length-append, drop_next, drop_of_length-le, ordered-last, ordered-short, layout-last)
 
 pub impl-OneHot-get-returns : goal.impl-OneHot-get-returns-goal
 impl-OneHot-get-returns known =
@@ -84,5 +114,72 @@ impl-OneHot-apply-loop-i-preserved known =
                 let same : known.element-value.value ≡ col = grind only (here, at, active) in
                 ap (get_elem? (out ++ [ weight ])) (here ∙ sym old.long)
                   ∙ last out weight ∙ sym known.element-weights.is ∙ ap (get_elem? known.args.weights.now) same
+            ];
+    }
+
+
+read : {A : Type 0} (xs : List A) (i : ℕ) (d : A) {x : A} → get_elem? xs i ≡ Some x → get_or xs i d ≡ x
+read xs i d at =
+    let same = get_elem?-eq-get_or xs d (at_bound xs i at) in grind only (same, at)
+
+pub at-returns : goal.at-returns-goal
+at-returns known = sym (read known.args.xs.now known.args.i 0 known.element-xs.is)
+
+pub impl-Csr-dot-loop-k-preserved : goal.impl-Csr-dot-loop-k-preserved-goal
+impl-Csr-dot-loop-k-preserved known =
+    let old = known.loop-k.invariant in
+    let k = known.loop-k.k in
+    let self = known.args.self.now in
+    let weights = known.args.weights.now in
+    let start = known.args.start in
+    let j = known.j.result in
+    let next : known.k.result ≡ suc k = omega only known.k.is in
+    let col = read self.columns j 0
+      (ap (λ xs. get_elem? xs j) (sym known.deref-2.ensures.value) ∙ known.element-value-2.is) in
+    let value = read self.values j specs.nought
+      (ap (λ xs. get_elem? xs j) (sym known.deref.ensures.value) ∙ known.element-value.is) in
+    let weight = read weights known.element-value-2.value specs.nought known.element-weights.is in
+    let term = λ (i : ℕ). mul binary64 (specs.number (specs.item self.values i))
+      (specs.number (specs.item weights (get_or self.columns i 0))) in
+    record {
+      inside = omega only (known.loop-k-test.is, known.k.is);
+      done = known.sum.is
+        ∙ ap₂ (add binary64) old.done
+            (ap₂ (mul binary64) (known.new.ensures.value ∙ ap specs.number (sym value))
+              (known.new-2.ensures.value ∙ ap specs.number (sym (ap (specs.item weights) col ∙ weight)))
+              ∙ ap term known.j.is)
+        ∙ sym (ap (specs.dot self weights start) next);
+    }
+
+pub impl-Csr-apply-loop-i-preserved : goal.impl-Csr-apply-loop-i-preserved-goal
+impl-Csr-apply-loop-i-preserved known =
+    let old = known.loop-i.invariant in
+    let i = known.loop-i.i in
+    let self = known.args.self.now in
+    let weights = known.args.weights.now in
+    let out = known.loop-i.out in
+    let next = known.i.is in
+    let pushed = known.push.ensures.value in
+    let value = known.plain.result in
+    let start = known.at-start.ensures.value ∙ ap (λ xs. get_or xs i 0) known.deref.ensures.value in
+    let end = known.at-end.ensures.value ∙ ap (λ xs. get_or xs (i + 1) 0) known.deref-2.ensures.value in
+    let gives : specs.number value ≡ specs.score self weights i =
+      known.plain.ensures.value ∙ known.dot-sum.ensures.value
+        ∙ ap₂ (λ a b. specs.dot self weights a (b - a)) start end in
+    record {
+      inside = omega only (known.loop-i-test.is, known.rows-rows.ensures.value, next);
+      long = ap length pushed ∙ length-append out [ value ] ∙ ap (λ n. n + 1) old.long ∙ sym next;
+      done = λ j less.
+        let cases : (j < i) ⊎ (j ≡ i) = omega only (less, next) in
+        ap (λ xs. specs.number (specs.item xs j)) pushed ∙
+          elim cases [
+            | inl prior ↦
+                let under : j < length out = omega only (prior, old.long) in
+                let same = before out value j under ∙ get_elem?-eq-get_or out specs.nought under in
+                ap specs.number (read (out ++ [ value ]) j specs.nought same) ∙ old.done j prior
+            | inr here ↦
+                ap (λ it. specs.number (specs.item (out ++ [ value ]) it)) (here ∙ sym old.long)
+                  ∙ ap specs.number (read (out ++ [ value ]) (length out) specs.nought (last out value))
+                  ∙ gives ∙ ap (specs.score self weights) (sym here)
             ];
     }

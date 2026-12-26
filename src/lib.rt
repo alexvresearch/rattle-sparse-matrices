@@ -1,18 +1,20 @@
-//! One-hot matrices with one stored column index per row.
+//! One-hot and compressed sparse row matrices.
 
 #![targets("x86_64-linux")]
 #![never_panics]
 
-ghost { from Prim.Native.Nat use ℕ, ◌<◌ };
+use std::num::MaybeNan;
+
+ghost { from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌ };
 ghost { from RattleGenerated.Prelude use Err, None, Ok, Some };
-ghost { from native.List use get_elem?, length };
+ghost { from native.List use get_elem?, get_or, length };
 ghost { from std.Path use ◌≡◌ };
 
 #[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
 pub enum Error {
     /// A column index is outside the matrix.
     Index,
-    /// The number of weights differs from the number of columns.
+    /// The weights do not fit, or the compressed row layout is invalid.
     Shape,
 }
 
@@ -92,3 +94,138 @@ impl OneHot {
         Ok(out)
     }
 }
+
+/// Compressed sparse rows with strictly increasing column indices within each row.
+#[derive(Clone, Debug, Drop, PartialEq)]
+pub struct Csr {
+    width: usize,
+    offsets: Vec<usize>,
+    columns: Vec<usize>,
+    values: Vec<f64>,
+    ghost nonempty: { 0 < length offsets },
+    ghost paired: { length values ≡ length columns },
+    ghost bounds: {
+        (i : ℕ) → i < length offsets - 1 →
+            (get_or offsets i 0 ≤ get_or offsets (i + 1) 0) × (get_or offsets (i + 1) 0 ≤ length columns)
+    },
+    ghost valid: { (i col : ℕ) → i < length columns → get_elem? columns i ≡ Some col → col < width },
+}
+
+fn at(xs: &[usize], i: usize) -> usize
+    requires inside { i < length xs.now }
+    ensures { result ≡ get_or xs.now i 0 }
+{ xs[i] }
+
+fn ordered(indices: &[usize], start: usize, end: usize) -> bool
+    requires range { (start ≤ end) × (end ≤ length indices.now) }
+    ensures { result ≡ specs.ordered indices.now start (end - start) }
+{
+    let mut k = end - start;
+    while k > 1 {
+        k -= 1;
+        if at(indices, start + k - 1) >= at(indices, start + k) { return false; }
+    }
+    true
+}
+
+impl Csr {
+    /// Take ownership of the three CSR arrays. Equal offsets encode empty rows.
+    pub fn new(cols: usize, offsets: Vec<usize>, indices: Vec<usize>, values: Vec<f64>) -> Result<Self, Error>
+        ensures kept {
+            (it : _) → result ≡ Ok it → (it.width ≡ cols) × (it.offsets ≡ offsets)
+              × (it.columns ≡ indices) × (it.values ≡ values)
+        }
+        ensures told {
+            elim result [
+              | Err error ↦ specs.csr_fault cols offsets indices (length values) ≡ Some error
+              | Ok _ ↦ specs.csr_fault cols offsets indices (length values) ≡ None
+              ]
+        }
+    {
+        if values.len() != indices.len() { return Err(Error::Shape); }
+        if offsets.len() == 0 { return Err(Error::Shape); }
+        if at(&offsets, 0) != 0 { return Err(Error::Shape); }
+        let mut row = offsets.len() - 1;
+        if at(&offsets, row) != indices.len() { return Err(Error::Shape); }
+        while row > 0 {
+            row -= 1;
+            let start = at(&offsets, row);
+            let end = at(&offsets, row + 1);
+            if start > end { return Err(Error::Shape); }
+            if end > indices.len() { return Err(Error::Shape); }
+            if !ordered(&indices, start, end) { return Err(Error::Shape); }
+        }
+        let mut i = 0usize;
+        while i < indices.len() {
+            if indices[i] >= cols { return Err(Error::Index); }
+            i += 1;
+        }
+        Ok(Self { width: cols, offsets, columns: indices, values })
+    }
+
+    pub fn rows(&self) -> usize
+        ensures { result ≡ length self.now.offsets - 1 }
+    { self.offsets.len() - 1 }
+
+    pub fn cols(&self) -> usize
+        ensures { result ≡ self.now.width }
+    { self.width }
+
+    pub fn offsets(&self) -> &[usize]
+        ensures { result.now ≡ self.now.offsets }
+    { &self.offsets }
+
+    pub fn indices(&self) -> &[usize]
+        ensures { result.now ≡ self.now.columns }
+    { &self.columns }
+
+    pub fn values(&self) -> &[f64]
+        ensures { result.now ≡ self.now.values }
+    { &self.values }
+
+    fn dot(&self, weights: &[f64], start: usize, end: usize) -> MaybeNan<f64>
+        requires range { (start ≤ end) × (end ≤ length self.now.columns) }
+        requires fit { length weights.now ≡ self.now.width }
+        ensures { result ≡ specs.dot self.now weights.now start (end - start) }
+    {
+        let mut sum = MaybeNan::new(0.0);
+        let mut k = 0usize;
+        while k < end - start {
+            let j = start + k;
+            sum = sum + MaybeNan::new(self.values[j]) * MaybeNan::new(weights[self.columns[j]]);
+            k += 1;
+        }
+        sum
+    }
+
+    /// Multiply by a column of weights. Only stored entries contribute.
+    pub fn apply(&self, weights: &[f64]) -> Result<Vec<f64>, Error>
+        ensures scores {
+            (it : _) → result ≡ Ok it → (length it ≡ length self.now.offsets - 1) ×
+            ((i : ℕ) → i < length it → specs.number (specs.item it i) ≡ specs.score self.now weights.now i)
+        }
+        ensures told {
+            elim result [
+              | Err error ↦ specs.weight_fault self.now.width (length weights.now) ≡ Some error
+              | Ok _ ↦ specs.weight_fault self.now.width (length weights.now) ≡ None
+              ]
+        }
+    {
+        if weights.len() != self.width { return Err(Error::Shape); }
+        let rows = self.rows();
+        let mut out = Vec::with_capacity(rows);
+        let mut i = 0usize;
+        while i < rows {
+            let start = at(&self.offsets, i);
+            let end = at(&self.offsets, i + 1);
+            let sum = self.dot(weights, start, end);
+            out.push(plain(sum));
+            i += 1;
+        }
+        Ok(out)
+    }
+}
+
+fn plain(value: MaybeNan<f64>) -> f64
+    ensures { specs.number result ≡ value }
+{ f64::from_bits(value.to_bits()) }

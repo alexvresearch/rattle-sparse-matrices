@@ -1,13 +1,14 @@
-from Prim.Native.Nat use ℕ
-from Rattle.sparse.types use Error, OneHot
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌
+from Rattle.sparse.types use Error, OneHot, Csr
 from Rattle.sparse.types.Error use Index, Shape
 from RattleGenerated.Prelude use None, Option, Some
 from RattleIeee.Convert use of_int
-from RattleIeee.Float use Float, binary64, fin
+from RattleIeee.Float use Float, binary64, fin, canonicalize
 from RattleIntegers.Integer use pos
+from RattleIeee.Arithmetic use add, mul
 from native.Bool use eqb, ltb
 from native.List use get_or, length
-from std.Bool use Bool, cond, false, ◌&&◌
+from std.Bool use Bool, cond, true, false, ◌&&◌
 from std.List use List, [], ◌∷◌
 
 abbrev pub index_fault : ℕ → List ℕ → Option Error
@@ -25,3 +26,53 @@ cell_at matrix row col =
     cond (ltb row (length matrix.columns) && ltb col matrix.width)
       (indicator (eqb (get_or matrix.columns row 0) col))
       None
+
+
+-- Compare adjacent indices inside one row. The first column can be zero.
+abbrev pub ordered : List ℕ → ℕ → ℕ → Bool
+ordered indices start zero = true
+ordered indices start (suc zero) = true
+ordered indices start (suc (suc k)) =
+    cond (ltb (get_or indices (start + suc k - 1) 0) (get_or indices (start + suc k) 0))
+        (ordered indices start (suc k)) false
+
+abbrev pub layout : List ℕ → List ℕ → ℕ → Bool
+layout offsets indices zero = true
+layout offsets indices (suc i) =
+    let start = get_or offsets i 0 in
+    let end = get_or offsets (i + 1) 0 in
+    cond (ltb end start) false
+        (cond (ltb (length indices) end) false
+            (cond (ordered indices start (end - start)) (layout offsets indices i) false))
+
+abbrev pub csr_fault : ℕ → List ℕ → List ℕ → ℕ → Option Error
+csr_fault width offsets indices size =
+    let rows = length offsets - 1 in
+    let bad = Some Shape in
+    cond (eqb size (length indices))
+        (cond (eqb (length offsets) 0) bad
+            (cond (eqb (get_or offsets 0 0) 0)
+                (cond (eqb (get_or offsets rows 0) (length indices))
+                    (cond (layout offsets indices rows) (index_fault width indices) bad) bad) bad)) bad
+
+abbrev pub number : Float → Float
+number = canonicalize
+
+abbrev pub nought : Float
+nought = fin false 0 (pos 0)
+
+abbrev pub item : List Float → ℕ → Float
+item xs i = get_or xs i nought
+
+-- The first count terms of a row, multiplied and added from left to right.
+abbrev pub dot : Csr → List Float → ℕ → ℕ → Float
+dot matrix weights start zero = fin false 0 (pos 0)
+dot matrix weights start (suc k) =
+    let j = start + k in
+    add binary64 (dot matrix weights start k)
+      (mul binary64 (number (item matrix.values j)) (number (item weights (get_or matrix.columns j 0))))
+
+abbrev pub score : Csr → List Float → ℕ → Float
+score matrix weights i =
+    let start = get_or matrix.offsets i 0 in
+    dot matrix weights start (get_or matrix.offsets (i + 1) 0 - start)

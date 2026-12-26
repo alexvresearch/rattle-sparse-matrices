@@ -2,9 +2,9 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.sparse.crate.given {𝓁} as goal
 use Rattle.sparse.specs as specs
-from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from RattleGenerated.Prelude use Some
-from native.List use drop, get_elem?, length
+from native.List use drop, get_elem?, get_or, length
 from std.Path use ◌≡◌
 
 abbrev pub impl-OneHot-new : goal.impl-OneHot-new-given {0}
@@ -23,5 +23,45 @@ impl-OneHot-apply = record {
     long : length now.out ≡ now.i;
     scores : (j col : ℕ) → j < now.i → get_elem? now.self.now.columns j ≡ Some col
       → get_elem? now.out j ≡ get_elem? now.weights.now col;
+  };
+}
+
+abbrev pub ordered : goal.ordered-given {0}
+ordered = record {
+  loop-k = λ now. record {
+    inside : now.k ≤ now.end - now.start;
+    remaining : specs.ordered now.indices.now now.start now.k ≡ specs.ordered now.indices.now now.start (now.end - now.start);
+  };
+}
+
+abbrev pub impl-Csr-new : goal.impl-Csr-new-given {0}
+impl-Csr-new = record {
+  loop-row = λ now. record {
+    inside : now.row ≤ length now.offsets - 1;
+    bounds : (i : ℕ) → now.row ≤ i → i < length now.offsets - 1 →
+        (get_or now.offsets i 0 ≤ get_or now.offsets (i + 1) 0) × (get_or now.offsets (i + 1) 0 ≤ length now.indices);
+    remaining : specs.layout now.offsets now.indices now.row ≡ specs.layout now.offsets now.indices (length now.offsets - 1);
+  };
+  loop-i = λ now. record {
+    inside : now.i ≤ length now.indices;
+    checked : (j col : ℕ) → j < now.i → get_elem? now.indices j ≡ Some col → col < now.cols;
+    remaining : specs.index_fault now.cols (drop now.i now.indices) ≡ specs.index_fault now.cols now.indices;
+  };
+}
+
+abbrev pub impl-Csr-dot : goal.impl-Csr-dot-given {0}
+impl-Csr-dot = record {
+  loop-k = λ now. record {
+    inside : now.k ≤ now.end - now.start;
+    done : now.sum ≡ specs.dot now.self.now now.weights.now now.start now.k;
+  };
+}
+
+abbrev pub impl-Csr-apply : goal.impl-Csr-apply-given {0}
+impl-Csr-apply = record {
+  loop-i = λ now. record {
+    inside : now.i ≤ length now.self.now.offsets - 1;
+    long : length now.out ≡ now.i;
+    done : (i : ℕ) → i < now.i → specs.number (specs.item now.out i) ≡ specs.score now.self.now now.weights.now i;
   };
 }

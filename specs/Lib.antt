@@ -2,7 +2,9 @@ pub mod Numbers
 pub mod Rows
 pub mod Shapes
 pub mod Vectors
+pub mod Moving
 pub from Rattle.sparse.specs.Numbers use *
 pub from Rattle.sparse.specs.Rows use *
 pub from Rattle.sparse.specs.Shapes use *
 pub from Rattle.sparse.specs.Vectors use *
+pub from Rattle.sparse.specs.Moving use *

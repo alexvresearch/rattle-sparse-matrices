@@ -1,0 +1,189 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Building {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.sparse.crate.needs {𝓁} as needs
+use Rattle.sparse.specs as specs
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.sparse.crate.proofs.Columns use added-rises, column-rises, half-keys, merged-added, picked-column, swapped-keys, unrolled, unrolled-keys
+from Rattle.sparse.crate.proofs.Placing use Placed, before-size, count-fits, count-step, later-same, next-before, nothing-placed, place, placed-all, room, spot-inside, start-fits, start-step
+from Rattle.sparse.crate.proofs.Rising use same-width
+from Rattle.sparse.crate.proofs.Tables use close, rising
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌, ◌<◌, ◌^◌
+from native.List use get_elem?-eq-get_or, get_or-replicate, length, length-set, set
+from std.Bool use true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌≡◌, ◌∙◌
+
+ruleset making = (auto, append-nil, append_assoc, get_elem?-eq-get_or)
+
+pub build-scatter-loop-key-init : needs.build-scatter-loop-key-init-goal
+build-scatter-loop-key-init known = record {
+  size = grind auto;
+  inside = grind auto;
+  counts = λ i less.
+    let zeros = known.vec!from_zero-places.ensures.elements in
+    let nothing = ap (λ l. specs.at l i) zeros ∙ get_or-replicate 0 0 known.args.height less in grind (auto, nothing);
+}
+
+pub build-scatter-overflow_add-deref_mut : needs.build-scatter-overflow_add-deref_mut-goal
+build-scatter-overflow_add-deref_mut known =
+  let x = known.in-Some.field-0.now in
+  let old = known.loop-key.invariant in
+  let less : x.0 < known.args.height = grind auto in
+  let here = old.counts x.0 less in
+  let fits = count-fits known.args.items.now known.borrow-next.new x known.element-value.value (grind (making, here)) in
+  grind (auto, fits)
+
+pub build-scatter-loop-key-preserved : needs.build-scatter-loop-key-preserved-goal
+build-scatter-loop-key-preserved known =
+  let x = known.in-Some.field-0.now in
+  let old = known.loop-key.invariant in
+  let less : x.0 < known.args.height = grind auto in
+  record {
+    size = grind auto;
+    inside = grind auto;
+    counts = λ i inside.
+      let step = count-step known.args.height known.args.items.now known.borrow-next.new x known.loop-key.places known.element-value.value old.size less (grind making)
+        (λ j within. let here = old.counts j within in grind (auto, here)) i inside in
+      grind (auto, step);
+  }
+
+pub build-scatter-overflow_add-total : needs.build-scatter-overflow_add-total-goal
+build-scatter-overflow_add-total known =
+  let i = known.loop-i.i in
+  let old = known.loop-i.invariant in
+  let here = old.counts i (omega) known.loop-i-test.is in
+  let fits = start-fits known.args.items.now i known.loop-i.total (specs.at known.loop-i.places i) old.total here in
+  grind (making, fits)
+
+pub build-scatter-loop-i-preserved : needs.build-scatter-loop-i-preserved-goal
+build-scatter-loop-i-preserved known =
+  let i = known.loop-i.i in
+  let items = known.args.items.now in
+  let old = known.loop-i.invariant in
+  let here = old.counts i (omega) known.loop-i-test.is in
+  let within : i < length known.loop-i.places = grind auto in
+  record {
+    inside = grind auto;
+    size = grind auto;
+    total = let next = next-before i items in grind (making, next, here, old.total);
+    done = λ j less.
+      let step = start-step items known.loop-i.places i known.loop-i.total within old.total old.done j (grind (auto, less)) in grind (auto, step);
+    counts = λ j from less.
+      let same = later-same known.loop-i.places i j known.loop-i.total (grind (auto, from)) in
+      let was = old.counts j (grind (auto, from)) less in grind (auto, same, was);
+  }
+
+pub build-scatter-loop-key-2-init : needs.build-scatter-loop-key-2-init-goal
+build-scatter-loop-key-2-init known =
+  let old = known.loop-i.invariant in
+  record {
+    inside = grind auto;
+    placed = ([], grind auto, nothing-placed known.args.height known.args.items.now known.loop-i.places known.vec!from_elem-output.result old.size (grind auto)
+      (λ i less. old.done i (grind (auto, less))));
+  }
+
+pub build-scatter-in_bounds-value-5 : needs.build-scatter-in_bounds-value-5-goal
+build-scatter-in_bounds-value-5 known =
+  let x = known.in-Some-next.field-0.now in
+  let old = known.loop-key-2.invariant.placed in
+  let all : old.0 ++ (x ∷ known.borrow-next-2.new) ≡ known.args.items.now = grind auto in
+  let inside = spot-inside known.args.height known.args.items.now old.0 known.borrow-next-2.new x known.loop-key-2.places known.loop-key-2.output known.element-value.value
+    all (grind auto) old.2 (grind making) in
+  grind (auto, inside)
+
+pub build-scatter-overflow_add-deref_mut-2 : needs.build-scatter-overflow_add-deref_mut-2-goal
+build-scatter-overflow_add-deref_mut-2 known =
+  let x = known.in-Some-next.field-0.now in
+  let old = known.loop-key-2.invariant.placed in
+  let all : old.0 ++ (x ∷ known.borrow-next-2.new) ≡ known.args.items.now = grind auto in
+  let inside = spot-inside known.args.height known.args.items.now old.0 known.borrow-next-2.new x known.loop-key-2.places known.loop-key-2.output known.element-value.value
+    all (grind auto) old.2 (grind making) in
+  let long = old.2.1 in
+  grind (auto, inside, long)
+
+pub build-scatter-loop-key-2-preserved : needs.build-scatter-loop-key-2-preserved-goal
+build-scatter-loop-key-2-preserved known =
+  let x = known.in-Some-next.field-0.now in
+  let old = known.loop-key-2.invariant.placed in
+  let all : old.0 ++ (x ∷ known.borrow-next-2.new) ≡ known.args.items.now = grind auto in
+  let step = place known.args.height known.args.items.now old.0 known.borrow-next-2.new x known.loop-key-2.places known.loop-key-2.output known.element-value.value
+    all (grind auto) old.2 (grind making) in
+  record {
+    inside = grind auto;
+    placed = (old.0 ++ [ x ], grind (making, all),
+      subst (λ p. Placed known.args.height known.args.items.now (old.0 ++ [ x ]) p known.borrow-deref_mut-3.new) (grind auto)
+        (subst (λ o. Placed known.args.height known.args.items.now (old.0 ++ [ x ]) (set known.loop-key-2.places x.0 (known.element-value.value + 1)) o) (grind auto) step));
+  }
+
+pub build-scatter-returns : needs.build-scatter-returns-goal
+build-scatter-returns known =
+  let old = known.loop-key-2.invariant.placed in
+  let all : old.0 ≡ known.args.items.now = grind making in
+  placed-all known.args.height known.args.items.now known.loop-key-2.places known.loop-key-2.output (grind auto)
+    (subst (λ d. Placed known.args.height known.args.items.now d known.loop-key-2.places known.loop-key-2.output) all old.2)
+
+pub build-impl-Sparse-transpose-scatter-ends-requires-clause-inside : needs.build-impl-Sparse-transpose-scatter-ends-requires-clause-inside-goal
+build-impl-Sparse-transpose-scatter-ends-requires-clause-inside known =
+  let inside = unrolled-keys known.args.self.now known.ranges.self-invariant.rises in grind (auto, inside)
+
+pub build-impl-Sparse-transpose-invariant_of-result : needs.build-impl-Sparse-transpose-invariant_of-result-goal
+build-impl-Sparse-transpose-invariant_of-result known =
+  let self = known.args.self.now in
+  let built = known.scatter-ends.ensures.value in
+  let items : known.deref-3.result.now ≡ unrolled self = grind auto in
+  let up = known.ranges.self-invariant.rises in
+  record {
+    steps = built.1;
+    rises = rising known.rows.result (λ c. specs.picked c known.deref-3.result.now) built (λ c less.
+      same-width (length self.ends) known.rows.result (specs.picked c known.deref-3.result.now) (grind auto)
+        (ap (specs.rises 0 (length self.ends)) (ap (specs.picked c) items ∙ picked-column self c up) ∙ column-rises self c));
+  }
+
+pub build-impl-Sparse-transpose-returns : needs.build-impl-Sparse-transpose-returns-goal
+build-impl-Sparse-transpose-returns known =
+  let self = known.args.self.now in
+  let built = known.scatter-ends.ensures.value in
+  let items : known.deref-3.result.now ≡ unrolled self = grind auto in
+  let up = known.ranges.self-invariant.rises in
+  (grind auto, built.0, λ c less. built.2 c less ∙ ap (specs.picked c) items ∙ picked-column self c up)
+
+pub build-impl-Sparse-from_triplets-scatter-turned_ends-requires-clause-inside : needs.build-impl-Sparse-from_triplets-scatter-turned_ends-requires-clause-inside-goal
+build-impl-Sparse-from_triplets-scatter-turned_ends-requires-clause-inside known =
+  let inside = swapped-keys known.args.rows known.args.cols known.args.items.now (grind auto) in grind (auto, inside)
+
+pub build-impl-Sparse-from_triplets-scatter-all_ends-requires-clause-inside : needs.build-impl-Sparse-from_triplets-scatter-all_ends-requires-clause-inside-goal
+build-impl-Sparse-from_triplets-scatter-all_ends-requires-clause-inside known =
+  let rows = known.args.rows in
+  let cols = known.args.cols in
+  let items = known.args.items.now in
+  let ends = known.scatter-turned_ends.result.0 in
+  let half = known.scatter-turned_ends.result.1 in
+  let one = subst (λ l. specs.Built ends half (λ c. specs.picked c l) cols) (known.deref.ensures.value ∙ known.swap.ensures.value) known.scatter-turned_ends.ensures.value in
+  let inside = half-keys rows cols items ends half (grind auto) one in grind (auto, inside)
+
+pub build-impl-Sparse-from_triplets-loop-i-preserved : needs.build-impl-Sparse-from_triplets-loop-i-preserved-goal
+build-impl-Sparse-from_triplets-loop-i-preserved known =
+  let rows = known.args.rows in
+  let cols = known.args.cols in
+  let items = known.args.items.now in
+  let ends = known.scatter-turned_ends.result.0 in
+  let half = known.scatter-turned_ends.result.1 in
+  let one = subst (λ l. specs.Built ends half (λ c. specs.picked c l) cols) (known.deref.ensures.value ∙ known.swap.ensures.value) known.scatter-turned_ends.ensures.value in
+  let all_ends = known.scatter-all_ends.result.0 in
+  let all = known.scatter-all_ends.result.1 in
+  let i = known.loop-i.i in
+  let turned = λ (e : List ℕ) (h : specs.Row). specs.flat (length e) (λ c. specs.turned c (specs.row_in e h c)) in
+  let other = subst (λ l. specs.Built all_ends all (λ i. specs.picked i l) rows)
+    (known.deref-4.ensures.value ∙ known.unroll.ensures.value ∙ ap₂ turned known.deref-2.ensures.value known.deref-3.ensures.value) known.scatter-all_ends.ensures.value in
+  let row = merged-added rows cols i items ends all_ends half all one other known.loop-i-test.is in
+  record {
+    inside = grind auto;
+    built = close (λ i. specs.added cols i items) i known.loop-i.invariant.built known.i.is (grind (making, row)) (grind making);
+  }
+
+pub build-impl-Sparse-from_triplets-invariant_of-result : needs.build-impl-Sparse-from_triplets-invariant_of-result-goal
+build-impl-Sparse-from_triplets-invariant_of-result known = record {
+  steps = known.loop-i.invariant.built.1;
+  rises = rising known.args.cols (λ i. specs.added known.args.cols i known.args.items.now) known.loop-i.invariant.built
+    (λ i less. added-rises known.args.cols i known.args.items.now);
+}

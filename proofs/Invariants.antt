@@ -2,10 +2,11 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.sparse.crate.given {𝓁} as goal
 use Rattle.sparse.specs as specs
+from Rattle.sparse.crate.proofs.Placing use Placed
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
 from native.List use drop, length, take
 from std.Bool use true
-from std.List use [], ◌∷◌, ◌++◌
+from std.List use List, [], ◌∷◌, ◌++◌
 from std.Path use ◌≡◌
 
 -- ---- Rows
@@ -312,4 +313,54 @@ vectors-impl-Sparse-to_dense = record {
 
 abbrev pub vectors-impl-Sparse-is_finite : goal.vectors-impl-Sparse-is_finite-given {0}
 vectors-impl-Sparse-is_finite = record { loop-value = λ now. specs.all_finite now.value-iterator ≡ specs.all_finite now.self.now.entries; }
+
+-- ---- Moving entries
+
+abbrev pub build-scatter : goal.build-scatter-given {0}
+build-scatter = record {
+  loop-key = λ now. record {
+    size : length now.places ≡ now.height;
+    inside : specs.keys now.height now.key-iterator ≡ true;
+    counts : (i : ℕ) → i < now.height → specs.at now.places i + length (specs.picked i now.key-iterator) ≡ length (specs.picked i now.items.now);
+  };
+  loop-i = λ now. record {
+    inside : now.i ≤ now.height;
+    size : length now.places ≡ now.height;
+    total : now.total ≡ specs.before now.i now.items.now;
+    done : (i : ℕ) → i < now.i → specs.at now.places i ≡ specs.before i now.items.now;
+    counts : (i : ℕ) → now.i ≤ i → i < now.height → specs.at now.places i ≡ length (specs.picked i now.items.now);
+  };
+  loop-key-2 = λ now. record {
+    inside : specs.keys now.height now.key-iterator ≡ true;
+    placed : (done : List specs.Triple) × (done ++ now.key-iterator ≡ now.items.now) × Placed now.height now.items.now done now.places now.output;
+  };
+}
+
+abbrev pub build-turn : goal.build-turn-given {0}
+build-turn = record { loop-at = λ now. now.output.old ++ specs.turned now.i now.at-iterator ≡ now.args.output.old ++ specs.turned now.i now.row.now; }
+
+abbrev pub build-unroll : goal.build-unroll-given {0}
+build-unroll = record {
+  loop-i = λ now. record {
+    inside : now.i ≤ length now.ends.now;
+    built : now.output ≡ specs.flat now.i (λ i. specs.turned i (specs.row_in now.ends.now now.entries.now i));
+  };
+}
+
+abbrev pub build-fits : goal.build-fits-given {0}
+build-fits = record { loop-row = λ now. specs.fits now.rows now.cols now.row-iterator ≡ specs.fits now.rows now.cols now.items.now; }
+
+abbrev pub build-swap : goal.build-swap-given {0}
+build-swap = record { loop-row = λ now. now.output ++ specs.swapped now.row-iterator ≡ specs.swapped now.items.now; }
+
+abbrev pub build-merge : goal.build-merge-given {0}
+build-merge = record { loop-next = λ now. now.output.old ++ specs.joined now.at now.sum now.next-iterator ≡ now.args.output.old ++ specs.merged now.row.now; }
+
+abbrev pub build-impl-Sparse-from_triplets : goal.build-impl-Sparse-from_triplets-given {0}
+build-impl-Sparse-from_triplets = record {
+  loop-i = λ now. record {
+    inside : now.i ≤ now.rows;
+    built : specs.Built now.ends now.entries (λ i. specs.added now.cols i now.items.now) now.i;
+  };
+}
 

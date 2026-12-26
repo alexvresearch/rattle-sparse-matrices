@@ -9,6 +9,7 @@
 #![never_panics]
 
 mod arithmetic;
+mod build;
 mod matrix;
 mod number;
 mod rows;

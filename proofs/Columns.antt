@@ -1,0 +1,186 @@
+from Rattle.core.specs.Lemmas.Auto use auto
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌≤◌, ◌<◌
+from Rattle.sparse.crate.proofs.Placing use picked-append
+from Rattle.sparse.crate.proofs.Rising use all-below, from-less
+from Rattle.sparse.specs use Built, Row, Steps, Triple, added, below, column, find, fits, flat, hit, joined, keys, merged, picked, plus, plus_all, rises, row, row_in, swapped, total, turned, values_at
+from Rattle.sparse.types use matrix-Sparse
+from RattleGenerated.Prelude use None, Option, Some
+from RattleIeee.Float use Float
+from native.Bool use eqb
+from native.List use length
+from std.Bool use Bool, false, true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌≡◌, ◌∙◌
+
+-- ---- One list after the other
+
+mod _ {A : Type 0} where
+  pub flat-same : (n : ℕ) (f g : ℕ → List A) → ((i : ℕ) → i < n → f i ≡ g i) → flat n f ≡ flat n g
+  flat-same zero f g same = refl
+  flat-same (suc n) f g same = ap₂ (λ a b. a ++ b) (flat-same n f g (λ i less. same i (omega only less))) (same n (omega))
+
+pub picked-flat : (c n : ℕ) (lists : ℕ → List Triple) → picked c (flat n lists) ≡ flat n (λ i. picked c (lists i))
+picked-flat c zero lists = refl
+picked-flat c (suc n) lists = picked-append c (flat n lists) (lists n) ∙ ap (λ l. l ++ picked c (lists n)) (picked-flat c n lists)
+
+keys-append : (w : ℕ) (a b : List Triple) → keys w a ≡ true → keys w b ≡ true → keys w (a ++ b) ≡ true
+keys-append w [] b left right = right
+keys-append w (x ∷ a) b left right = let rest = keys-append w a b (grind only left) right in grind only (rest, left)
+
+pub keys-flat : (w n : ℕ) (lists : ℕ → List Triple) → ((i : ℕ) → i < n → keys w (lists i) ≡ true) → keys w (flat n lists) ≡ true
+keys-flat w zero lists each = refl
+keys-flat w (suc n) lists each = keys-append w (flat n lists) (lists n) (keys-flat w n lists (λ i less. each i (omega only less))) (each n (omega))
+
+pub keys-turned : (w i : ℕ) (row : Row) → below w row ≡ true → keys w (turned i row) ≡ true
+keys-turned w i [] inside = refl
+keys-turned w i (e ∷ row) inside = let rest = keys-turned w i row (grind only inside) in grind only (rest, inside)
+
+rises-append : (low a b : ℕ) (left right : Row) → low ≤ a → a ≤ b → rises low a left ≡ true → rises a b right ≡ true → rises low b (left ++ right) ≡ true
+rises-append low a b [] right first less one other = from-less low a b right first other
+rises-append low a b (e ∷ left) right first less one other =
+  let rest = rises-append (e.0 + 1) a b left right (grind only one) less (grind only one) other in grind only (rest, one, less)
+
+pub flat-rises : (n : ℕ) (rows : ℕ → Row) → ((i : ℕ) → rises i (i + 1) (rows i) ≡ true) → rises 0 n (flat n rows) ≡ true
+flat-rises zero rows each = refl
+flat-rises (suc n) rows each =
+  subst (λ m. rises 0 m (flat (suc n) rows) ≡ true) same (rises-append 0 n (n + 1) (flat n rows) (rows n) (omega) (omega) (flat-rises n rows each) (each n))
+  where
+    same : n + 1 ≡ suc n
+    same = omega
+
+-- ---- A column, as what each row has in it
+
+picked-early : (low w c i : ℕ) (row : Row) → c < low → rises low w row ≡ true → picked c (turned i row) ≡ []
+picked-early low w c i [] less up = refl
+picked-early low w c i (e ∷ row) less up =
+  let rest = picked-early (e.0 + 1) w c i row (grind only (less, up)) (grind only up) in grind only (rest, less, up)
+
+pub picked-turned : (low w c i : ℕ) (row : Row) → rises low w row ≡ true → picked c (turned i row) ≡ hit i (find row c)
+picked-turned low w c i [] up = refl
+picked-turned low w c i (e ∷ row) up = decide (picked-turned (e.0 + 1) w c i row (grind only up)) (eqb e.0 c) refl
+  where
+    decide : picked c (turned i row) ≡ hit i (find row c) → (same : Bool) → eqb e.0 c ≡ same → picked c (turned i (e ∷ row)) ≡ hit i (find (e ∷ row) c)
+    decide rest true equal =
+      let none = picked-early (e.0 + 1) w c i row (grind only equal) (grind only up) in grind only (none, equal)
+    decide rest false differs = grind only (rest, differs)
+
+hit-rises : (i : ℕ) (found : Option Float) → rises i (i + 1) (hit i found) ≡ true
+hit-rises i None = refl
+hit-rises i (Some value) = grind only
+
+pub column-rises : (matrix : matrix-Sparse) (c : ℕ) → rises 0 (length matrix.ends) (column matrix c) ≡ true
+column-rises matrix c = flat-rises (length matrix.ends) (λ i. hit i (find (row matrix i) c)) (λ i. hit-rises i (find (row matrix i) c))
+
+abbrev pub unrolled : matrix-Sparse → List Triple
+unrolled matrix = flat (length matrix.ends) (λ i. turned i (row matrix i))
+
+abbrev pub AllRise : matrix-Sparse → Type 0
+AllRise matrix = (i : ℕ) → i < length matrix.ends → rises 0 matrix.width (row matrix i) ≡ true
+
+pub unrolled-keys : (matrix : matrix-Sparse) → AllRise matrix → keys matrix.width (unrolled matrix) ≡ true
+unrolled-keys matrix up = keys-flat matrix.width (length matrix.ends) (λ i. turned i (row matrix i))
+  (λ i less. keys-turned matrix.width i (row matrix i) (all-below 0 matrix.width matrix.width (row matrix i) (omega) (up i less)))
+
+pub picked-column : (matrix : matrix-Sparse) (c : ℕ) → AllRise matrix → picked c (unrolled matrix) ≡ column matrix c
+picked-column matrix c up = picked-flat c (length matrix.ends) (λ i. turned i (row matrix i))
+  ∙ flat-same (length matrix.ends) (λ i. picked c (turned i (row matrix i))) (λ i. hit i (find (row matrix i) c))
+    (λ i less. picked-turned 0 matrix.width c i (row matrix i) (up i less))
+
+-- ---- Rows from triplets
+
+abbrev tagged : ℕ → List Float → Row
+tagged c [] = []
+tagged c (value ∷ rest) = (c, value) ∷ tagged c rest
+
+picked-values : (i c : ℕ) (items : List Triple) → picked i (turned c (picked c (swapped items))) ≡ tagged c (values_at i c items)
+picked-values i c [] = refl
+picked-values i c (x ∷ items) = decide (picked-values i c items) (eqb x.1 c) (eqb x.0 i) refl refl
+  where
+    decide : picked i (turned c (picked c (swapped items))) ≡ tagged c (values_at i c items)
+      → (one other : Bool) → eqb x.1 c ≡ one → eqb x.0 i ≡ other
+      → picked i (turned c (picked c (swapped (x ∷ items)))) ≡ tagged c (values_at i c (x ∷ items))
+    decide rest true true a b = grind (rest, a, b)
+    decide rest true false a b = grind (rest, a, b)
+    decide rest false other a b = grind (rest, a, b)
+
+pub swapped-keys : (rows cols : ℕ) (items : List Triple) → fits rows cols items ≡ true → keys cols (swapped items) ≡ true
+swapped-keys rows cols [] inside = refl
+swapped-keys rows cols (x ∷ items) inside = let rest = swapped-keys rows cols items (grind only inside) in grind only (rest, inside)
+
+pub swapped-below : (rows cols c : ℕ) (items : List Triple) → fits rows cols items ≡ true → below rows (picked c (swapped items)) ≡ true
+swapped-below rows cols c [] inside = refl
+swapped-below rows cols c (x ∷ items) inside = decide (swapped-below rows cols c items (grind only inside)) (eqb x.1 c) refl
+  where
+    decide : below rows (picked c (swapped items)) ≡ true → (same : Bool) → eqb x.1 c ≡ same → below rows (picked c (swapped (x ∷ items))) ≡ true
+    decide rest true equal = grind only (rest, equal, inside)
+    decide rest false differs = grind only (rest, differs)
+
+joined-tagged : (c : ℕ) (sum : Float) (values : List Float) → joined c sum (tagged c values) ≡ [ (c, plus_all sum values) ]
+joined-tagged c sum [] = refl
+joined-tagged c sum (value ∷ values) = let rest = joined-tagged c (plus sum value) values in grind (rest)
+
+joined-append : (at c : ℕ) (sum : Float) (row : Row) (values : List Float) → at < c → below c row ≡ true
+  → joined at sum (row ++ tagged c values) ≡ joined at sum row ++ total c values
+joined-append at c sum [] [] less inside = refl
+joined-append at c sum [] (value ∷ values) less inside = let rest = joined-tagged c value values in grind (rest, less)
+joined-append at c sum (e ∷ row) values less inside =
+  decide (joined-append at c (plus sum e.1) row values less (grind only inside)) (joined-append e.0 c e.1 row values (grind only inside) (grind only inside)) (eqb e.0 at) refl
+  where
+    decide : joined at (plus sum e.1) (row ++ tagged c values) ≡ joined at (plus sum e.1) row ++ total c values
+      → joined e.0 e.1 (row ++ tagged c values) ≡ joined e.0 e.1 row ++ total c values
+      → (same : Bool) → eqb e.0 at ≡ same → joined at sum ((e ∷ row) ++ tagged c values) ≡ joined at sum (e ∷ row) ++ total c values
+    decide one other true equal = grind only (one, equal)
+    decide one other false differs = grind only (other, differs)
+
+merged-append : (c : ℕ) (row : Row) (values : List Float) → below c row ≡ true → merged (row ++ tagged c values) ≡ merged row ++ total c values
+merged-append c [] [] inside = refl
+merged-append c [] (value ∷ values) inside = joined-tagged c value values
+merged-append c (e ∷ row) values inside = joined-append e.0 c e.1 row values (grind only inside) (grind only inside)
+
+below-append : (w : ℕ) (a b : Row) → below w a ≡ true → below w b ≡ true → below w (a ++ b) ≡ true
+below-append w [] b left right = right
+below-append w (x ∷ a) b left right = let rest = below-append w a b (grind only left) right in grind only (rest, left)
+
+below-more : (w wide : ℕ) (row : Row) → w ≤ wide → below w row ≡ true → below wide row ≡ true
+below-more w wide [] less inside = refl
+below-more w wide (x ∷ row) less inside = let rest = below-more w wide row less (grind only inside) in grind only (rest, less, inside)
+
+below-tagged : (c w : ℕ) (values : List Float) → c < w → below w (tagged c values) ≡ true
+below-tagged c w [] less = refl
+below-tagged c w (value ∷ values) less = let rest = below-tagged c w values less in grind (rest, less)
+
+flat-below : (n : ℕ) (values : ℕ → List Float) → below n (flat n (λ c. tagged c (values c))) ≡ true
+flat-below zero values = refl
+flat-below (suc n) values = below-append (suc n) (flat n (λ c. tagged c (values c))) (tagged n (values n))
+  (below-more n (suc n) (flat n (λ c. tagged c (values c))) (omega) (flat-below n values)) (below-tagged n (suc n) (values n) (omega))
+
+merged-flat : (n : ℕ) (values : ℕ → List Float) → merged (flat n (λ c. tagged c (values c))) ≡ flat n (λ c. total c (values c))
+merged-flat zero values = refl
+merged-flat (suc n) values = merged-append n (flat n (λ c. tagged c (values c))) (values n) (flat-below n values)
+  ∙ ap (λ l. l ++ total n (values n)) (merged-flat n values)
+
+total-rises : (c : ℕ) (values : List Float) → rises c (c + 1) (total c values) ≡ true
+total-rises c [] = refl
+total-rises c (value ∷ values) = grind only
+
+pub added-rises : (cols i : ℕ) (items : List Triple) → rises 0 cols (added cols i items) ≡ true
+added-rises cols i items = flat-rises cols (λ c. total c (values_at i c items)) (λ c. total-rises c (values_at i c items))
+
+-- What two passes of `scatter` and one of `merge` give.
+pub merged-added : (rows cols i : ℕ) (items : List Triple) (ends all_ends : List ℕ) (half all : Row)
+  → Built ends half (λ c. picked c (swapped items)) cols
+  → Built all_ends all (λ i. picked i (flat (length ends) (λ c. turned c (row_in ends half c)))) rows
+  → i < rows → merged (row_in all_ends all i) ≡ added cols i items
+merged-added rows cols i items ends all_ends half all one other less =
+  ap merged (other.2 i less
+    ∙ ap (λ n. picked i (flat n (λ c. turned c (row_in ends half c)))) one.0
+    ∙ picked-flat i cols (λ c. turned c (row_in ends half c))
+    ∙ flat-same cols (λ c. picked i (turned c (row_in ends half c))) (λ c. tagged c (values_at i c items))
+      (λ c inside. ap (λ r. picked i (turned c r)) (one.2 c inside) ∙ picked-values i c items))
+  ∙ merged-flat cols (λ c. values_at i c items)
+
+pub half-keys : (rows cols : ℕ) (items : List Triple) (ends : List ℕ) (half : Row)
+  → fits rows cols items ≡ true → Built ends half (λ c. picked c (swapped items)) cols
+  → keys rows (flat (length ends) (λ c. turned c (row_in ends half c))) ≡ true
+half-keys rows cols items ends half inside one = keys-flat rows (length ends) (λ c. turned c (row_in ends half c)) (λ c less.
+  keys-turned rows c (row_in ends half c) (ap (below rows) (one.2 c (subst (λ n. c < n) one.0 less)) ∙ swapped-below rows cols c items inside))

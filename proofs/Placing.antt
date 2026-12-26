@@ -1,0 +1,228 @@
+from Rattle.core.specs.Lemmas.Auto use auto
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from Rattle.sparse.specs use Built, Entry, Row, Steps, Triple, at, before, end_of, keys, picked, row_in, start_of
+from native.Bool use eqb, ltb
+from native.List use drop, drop-set-add, drop-set_of_lt, get_or-set-ne, get_or-set_same, length, length-append, length-set, set, take, take-set_of_le
+from std.Bool use Bool, false, true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌≡◌, ◌∙◌
+
+pub picked-append : (i : ℕ) (a b : List Triple) → picked i (a ++ b) ≡ picked i a ++ picked i b
+picked-append i [] b = refl
+picked-append i (x ∷ a) b = decide (picked-append i a b) (eqb x.0 i) refl
+  where
+    decide : picked i (a ++ b) ≡ picked i a ++ picked i b → (same : Bool) → eqb x.0 i ≡ same → picked i ((x ∷ a) ++ b) ≡ picked i (x ∷ a) ++ picked i b
+    decide rest true equal = grind only (rest, equal)
+    decide rest false differs = grind only (rest, differs)
+
+-- One item more counts once, for its own row.
+before-more : (height : ℕ) (x : Triple) (items : List Triple) → (ltb x.0 height ≡ true → before height (x ∷ items) ≡ before height items + 1) × (ltb x.0 height ≡ false → before height (x ∷ items) ≡ before height items)
+before-more zero x items = (λ less. absurd (grind only less), λ late. refl)
+before-more (suc i) x items = decide (before-more i x items) (eqb x.0 i) refl
+  where
+    decide : (ltb x.0 i ≡ true → before i (x ∷ items) ≡ before i items + 1) × (ltb x.0 i ≡ false → before i (x ∷ items) ≡ before i items)
+      → (same : Bool) → eqb x.0 i ≡ same
+      → (ltb x.0 (suc i) ≡ true → before (suc i) (x ∷ items) ≡ before (suc i) items + 1) × (ltb x.0 (suc i) ≡ false → before (suc i) (x ∷ items) ≡ before (suc i) items)
+    decide old true equal = let rest = old.1 (grind only equal) in (λ less. grind only (rest, equal), λ late. absurd (grind only (late, equal)))
+    decide old false differs =
+      (λ less. let rest = old.0 (grind only (less, differs)) in grind only (rest, differs),
+        λ late. let rest = old.1 (grind only (late, differs)) in grind only (rest, differs))
+
+pub before-size : (height : ℕ) (items : List Triple) → before height items ≤ length items
+before-size zero [] = omega
+before-size (suc i) [] = let rest = before-size i [] in grind only rest
+before-size height (x ∷ items) = decide (before-size height items) (before-more height x items) (ltb x.0 height) refl
+  where
+    decide : before height items ≤ length items
+      → (ltb x.0 height ≡ true → before height (x ∷ items) ≡ before height items + 1) × (ltb x.0 height ≡ false → before height (x ∷ items) ≡ before height items)
+      → (inside : Bool) → ltb x.0 height ≡ inside → before height (x ∷ items) ≤ length (x ∷ items)
+    decide rest one true less = let more = one.0 less in grind only (rest, more)
+    decide rest one false late = let more = one.1 late in grind only (rest, more)
+
+none-before : (height : ℕ) → before height [] ≡ 0
+none-before zero = refl
+none-before (suc i) = let rest = none-before i in grind only rest
+
+pub before-all : (height : ℕ) (items : List Triple) → keys height items ≡ true → before height items ≡ length items
+before-all height [] inside = none-before height
+before-all height (x ∷ items) inside =
+  let rest = before-all height items (grind only inside) in
+  let more = (before-more height x items).0 (grind only inside) in grind only (rest, more)
+
+pub before-next : (i j : ℕ) (items : List Triple) → i < j → before i items + length (picked i items) ≤ before j items
+before-next i zero items less = absurd (omega only less)
+before-next i (suc j) items less = elim (earlier (omega only less)) [
+    | inl old ↦ let rest = before-next i j items old in grind only rest
+    | inr last ↦ grind only last
+  ]
+  where
+    earlier : i < j + 1 → (i < j) ⊎ (i ≡ j)
+    earlier less = omega only less
+
+pub picked-size : (i : ℕ) (items : List Triple) → length (picked i items) ≤ length items
+picked-size i items = let all = before-size (suc i) items in grind only all
+
+-- ---- Where each item goes
+
+abbrev pub Placed : ℕ → List Triple → List Triple → List ℕ → Row → Type 0
+Placed height items done places output = (length places ≡ height) × (length output ≡ length items)
+  × ((i : ℕ) → i < height → (at places i ≡ before i items + length (picked i done))
+      × (take (length (picked i done)) (drop (before i items) output) ≡ picked i done))
+
+take-one-more : (n : ℕ) (list : Row) (x : Entry) → n < length list → take (n + 1) (set list n x) ≡ take n list ++ [ x ]
+take-one-more n [] x inside = absurd (grind only inside)
+take-one-more zero (y ∷ list) x inside = refl
+take-one-more (suc n) (y ∷ list) x inside = let rest = take-one-more n list x (grind only inside) in grind only rest
+
+pub room : (height : ℕ) (items done rest : List Triple) (x : Triple) → done ++ (x ∷ rest) ≡ items
+  → length (picked x.0 done) < length (picked x.0 items)
+room height items done rest x all =
+  let parts = picked-append x.0 done (x ∷ rest) in
+  let sizes = length-append (picked x.0 done) (picked x.0 (x ∷ rest)) in
+  let same = ap (λ l. length (picked x.0 l)) all in
+  grind only (parts, sizes, same)
+
+pub place : (height : ℕ) (items done rest : List Triple) (x : Triple) (places : List ℕ) (output : Row) (spot : ℕ)
+  → done ++ (x ∷ rest) ≡ items → x.0 < height → Placed height items done places output → spot ≡ at places x.0
+  → Placed height items (done ++ [ x ]) (set places x.0 (spot + 1)) (set output spot (x.1, x.2))
+place height items done rest x places output spot all inside old is =
+  (length-set places x.0 (spot + 1) ∙ old.0, length-set output spot (x.1, x.2) ∙ old.1, λ i less. decide i less (eqb x.0 i) refl)
+  where
+    here : spot ≡ before x.0 items + length (picked x.0 done)
+    here = is ∙ (old.2 x.0 inside).0
+    space : length (picked x.0 done) < length (picked x.0 items)
+    space = room height items done rest x all
+    end : before x.0 items + length (picked x.0 items) ≤ length items
+    end = before-size (suc x.0) items
+    decide : (i : ℕ) → i < height → (same : Bool) → eqb x.0 i ≡ same
+      → (at (set places x.0 (spot + 1)) i ≡ before i items + length (picked i (done ++ [ x ])))
+        × (take (length (picked i (done ++ [ x ]))) (drop (before i items) (set output spot (x.1, x.2))) ≡ picked i (done ++ [ x ]))
+    decide i less true equal = subst (λ i. (at (set places x.0 (spot + 1)) i ≡ before i items + length (picked i (done ++ [ x ])))
+        × (take (length (picked i (done ++ [ x ]))) (drop (before i items) (set output spot (x.1, x.2))) ≡ picked i (done ++ [ x ]))) same (count , cells)
+      where
+        same : x.0 ≡ i
+        same = grind only equal
+        more : picked x.0 (done ++ [ x ]) ≡ picked x.0 done ++ [ (x.1, x.2) ]
+        more = picked-append x.0 done [ x ] ∙ grind only
+        size : length (picked x.0 (done ++ [ x ])) ≡ length (picked x.0 done) + 1
+        size = ap length more ∙ length-append (picked x.0 done) [ (x.1, x.2) ]
+        count : at (set places x.0 (spot + 1)) x.0 ≡ before x.0 items + length (picked x.0 (done ++ [ x ]))
+        count = get_or-set_same places x.0 (spot + 1) 0 (subst (λ n. x.0 < n) (sym old.0) inside) ∙ omega only (here, size)
+        n : ℕ
+        n = length (picked x.0 done)
+        cells : take (length (picked x.0 (done ++ [ x ]))) (drop (before x.0 items) (set output spot (x.1, x.2))) ≡ picked x.0 (done ++ [ x ])
+        cells = ap₂ (λ k s. take k (drop (before x.0 items) (set output s (x.1, x.2)))) size here
+          ∙ ap (take (n + 1)) (drop-set-add (before x.0 items) output n (x.1, x.2))
+          ∙ take-one-more n (drop (before x.0 items) output) (x.1, x.2) (let long = old.1 in grind (auto, long, space, end))
+          ∙ ap (λ l. l ++ [ (x.1, x.2) ]) (old.2 x.0 inside).1 ∙ sym more
+    decide i less false differs = (count , cells)
+      where
+        same : picked i (done ++ [ x ]) ≡ picked i done
+        same = picked-append i done [ x ] ∙ (let nil = append-nil (picked i done) in grind only (nil, differs))
+        count : at (set places x.0 (spot + 1)) i ≡ before i items + length (picked i (done ++ [ x ]))
+        count = get_or-set-ne places x.0 i (spot + 1) 0 (λ equal. grind only (differs, equal)) ∙ (old.2 i less).0 ∙ ap (λ l. before i items + length l) (sym same)
+        fewer : length (picked i done) ≤ length (picked i items)
+        fewer =
+          let parts = picked-append i done (x ∷ rest) in
+          let sizes = length-append (picked i done) (picked i (x ∷ rest)) in
+          let whole = ap (λ l. length (picked i l)) all in grind only (parts, sizes, whole)
+        side : (x.0 < i) ⊎ (i < x.0)
+        side = let apart : x.0 ≢ i = λ equal. grind only (differs, equal) in omega only apart
+        far : take (length (picked i done)) (drop (before i items) (set output spot (x.1, x.2))) ≡ take (length (picked i done)) (drop (before i items) output)
+        far = elim side [
+          | inl earlier ↦
+              let gap = before-next x.0 i items earlier in
+              ap (take (length (picked i done))) (drop-set_of_lt (before i items) output spot (x.1, x.2) (omega only (gap, here, space)))
+          | inr later ↦
+              let gap = before-next i x.0 items later in
+              let k = spot - before i items in
+              let split : spot ≡ before i items + k = omega only (gap, here) in
+              ap (λ s. take (length (picked i done)) (drop (before i items) (set output s (x.1, x.2)))) split
+                ∙ ap (take (length (picked i done))) (drop-set-add (before i items) output k (x.1, x.2))
+                ∙ take-set_of_le (length (picked i done)) (drop (before i items) output) k (x.1, x.2) (omega only (gap, here, fewer))
+          ]
+        cells : take (length (picked i (done ++ [ x ]))) (drop (before i items) (set output spot (x.1, x.2))) ≡ picked i (done ++ [ x ])
+        cells = ap (λ l. take (length l) (drop (before i items) (set output spot (x.1, x.2)))) same ∙ far ∙ (old.2 i less).1 ∙ sym same
+
+-- When all are placed, each place is where its row ends.
+pub placed-all : (height : ℕ) (items : List Triple) (places : List ℕ) (output : Row)
+  → keys height items ≡ true → Placed height items items places output → Built places output (λ i. picked i items) height
+placed-all height items places output inside placed = (placed.0, (ends, λ i less. bounds i (subst (λ n. i < n) placed.0 less)), λ i less. rows i less)
+  where
+    start : (i : ℕ) → i ≤ height → start_of places i ≡ before i items
+    start zero less = refl
+    start (suc i) less = (placed.2 i (omega only less)).0
+    stop : (i : ℕ) → i < height → end_of places i ≡ before i items + length (picked i items)
+    stop i less = (placed.2 i less).0
+    ends : start_of places (length places) ≡ length output
+    ends = ap (start_of places) placed.0 ∙ start height (omega) ∙ before-all height items inside ∙ sym placed.1
+    bounds : (i : ℕ) → i < height → (start_of places i ≤ end_of places i) × (end_of places i ≤ length output)
+    bounds i less =
+      let a = start i (omega only less) in
+      let b = stop i less in
+      let c = before-size (suc i) items in
+      let d = placed.1 in (omega only (a, b), grind only (b, c, d))
+    rows : (i : ℕ) → i < height → row_in places output i ≡ picked i items
+    rows i less =
+      let a = start i (omega only less) in
+      let b = stop i less in
+      ap₂ (λ e s. take (e - s) (drop s output)) b a
+        ∙ ap (λ n. take n (drop (before i items) output)) (omega) ∙ (placed.2 i less).1
+
+-- ---- Counting, and where each row starts
+
+pub count-step : (height : ℕ) (items rest : List Triple) (x : Triple) (places : List ℕ) (count : ℕ)
+  → length places ≡ height → x.0 < height → count ≡ at places x.0
+  → ((i : ℕ) → i < height → at places i + length (picked i (x ∷ rest)) ≡ length (picked i items))
+  → (i : ℕ) → i < height → at (set places x.0 (count + 1)) i + length (picked i rest) ≡ length (picked i items)
+count-step height items rest x places count size inside is old i less = decide (eqb x.0 i) refl
+  where
+    here : at places i + length (picked i (x ∷ rest)) ≡ length (picked i items)
+    here = old i less
+    decide : (same : Bool) → eqb x.0 i ≡ same → at (set places x.0 (count + 1)) i + length (picked i rest) ≡ length (picked i items)
+    decide true equal =
+      let same : x.0 ≡ i = grind only equal in
+      let new = get_or-set_same places x.0 (count + 1) 0 (subst (λ n. x.0 < n) (sym size) inside) in
+      let moved = ap (at (set places x.0 (count + 1))) (sym same) ∙ new in
+      let was = is ∙ ap (at places) same in grind only (moved, was, here, equal)
+    decide false differs =
+      let new = get_or-set-ne places x.0 i (count + 1) 0 (λ equal. grind only (differs, equal)) in grind only (new, here, differs)
+
+pub count-fits : (items rest : List Triple) (x : Triple) (count : ℕ)
+  → count + length (picked x.0 (x ∷ rest)) ≡ length (picked x.0 items) → count + 1 ≤ length items
+count-fits items rest x count is = let most = picked-size x.0 items in grind only (is, most)
+
+pub start-fits : (items : List Triple) (i total count : ℕ) → total ≡ before i items → count ≡ length (picked i items) → total + count ≤ length items
+start-fits items i total count one other = let most = before-size (suc i) items in grind only (most, one, other)
+
+pub start-step : (items : List Triple) (places : List ℕ) (i total : ℕ) → i < length places → total ≡ before i items
+  → ((j : ℕ) → j < i → at places j ≡ before j items) → (j : ℕ) → j < i + 1 → at (set places i total) j ≡ before j items
+start-step items places i total inside is old j less = elim (earlier less) [
+    | inl before ↦ get_or-set-ne places i j total 0 (λ same. absurd (omega only (same, before))) ∙ old j before
+    | inr last ↦ ap (at (set places i total)) last ∙ get_or-set_same places i total 0 inside ∙ is ∙ ap (λ k. before k items) (sym last)
+  ]
+  where
+    earlier : j < i + 1 → (j < i) ⊎ (j ≡ i)
+    earlier less = omega only less
+
+pub later-same : (places : List ℕ) (i j total : ℕ) → i < j → at (set places i total) j ≡ at places j
+later-same places i j total less = get_or-set-ne places i j total 0 (λ same. absurd (omega only (same, less)))
+
+pub nothing-placed : (height : ℕ) (items : List Triple) (places : List ℕ) (output : Row) → length places ≡ height → length output ≡ length items
+  → ((i : ℕ) → i < height → at places i ≡ before i items) → Placed height items [] places output
+nothing-placed height items places output size long starts = (size, long, λ i less. (let is = starts i less in grind only is, refl))
+
+pub next-before : (i : ℕ) (items : List Triple) → before (i + 1) items ≡ before i items + length (picked i items)
+next-before i items = ap (λ n. before n items) same
+  where
+    same : i + 1 ≡ suc i
+    same = omega
+
+pub spot-inside : (height : ℕ) (items done rest : List Triple) (x : Triple) (places : List ℕ) (output : Row) (spot : ℕ)
+  → done ++ (x ∷ rest) ≡ items → x.0 < height → Placed height items done places output → spot ≡ at places x.0 → spot < length output
+spot-inside height items done rest x places output spot all inside old is =
+  let here = (old.2 x.0 inside).0 in
+  let space = room height items done rest x all in
+  let end = before-size (suc x.0) items in
+  let long = old.1 in grind only (here, space, end, long, is)

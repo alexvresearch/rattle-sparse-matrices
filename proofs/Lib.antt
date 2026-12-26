@@ -2,10 +2,13 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
 pub mod Tables
 pub mod Lists
+pub mod Placing
+pub mod Columns
 pub mod Rising
 pub mod Making
 pub mod Finding
 pub mod Vectors
+pub mod Building
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Traits.Clone use all_equal
 use Rattle.sparse.crate.needs as needs

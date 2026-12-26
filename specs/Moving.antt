@@ -1,0 +1,83 @@
+-- Entries that move to another row, and triplets.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌
+from Rattle.sparse.specs.Numbers use plus
+from Rattle.sparse.specs.Rows use Row, find, row
+from Rattle.sparse.specs.Shapes use needs
+from Rattle.sparse.specs.Vectors use flat
+from Rattle.sparse.types use matrix-Error, matrix-Sparse
+from RattleGenerated.Prelude use None, Option, Some
+from RattleIeee.Float use Float
+from native.Bool use eqb, ltb
+from native.List use length
+from std.Bool use Bool, cond, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+
+-- Two numbers and a value.
+abbrev pub Triple : Type 0
+Triple = ℕ × ℕ × Float
+
+-- Every first number is below the height.
+abbrev pub keys : ℕ → List Triple → Bool
+keys height [] = true
+keys height (it ∷ rest) = ltb it.0 height && keys height rest
+
+-- What goes to row `i`, in order.
+abbrev pub picked : ℕ → List Triple → Row
+picked i [] = []
+picked i (it ∷ rest) = cond (eqb it.0 i) ((it.1, it.2) ∷ picked i rest) (picked i rest)
+
+-- How much goes to the rows before row `i`.
+abbrev pub before : ℕ → List Triple → ℕ
+before zero items = 0
+before (suc i) items = before i items + length (picked i items)
+
+abbrev pub turned : ℕ → Row → List Triple
+turned i [] = []
+turned i (entry ∷ rest) = (entry.0, i, entry.1) ∷ turned i rest
+
+abbrev pub swapped : List Triple → List Triple
+swapped [] = []
+swapped (it ∷ rest) = (it.1, it.0, it.2) ∷ swapped rest
+
+abbrev pub hit : ℕ → Option Float → Row
+hit i None = []
+hit i (Some value) = [ (i, value) ]
+
+-- A column from top to bottom: a row and a value for each entry.
+abbrev pub column : matrix-Sparse → ℕ → Row
+column matrix col = flat (length matrix.ends) (λ i. hit i (find (row matrix i) col))
+
+abbrev pub triplets : matrix-Sparse → List Triple
+triplets matrix = swapped (flat (length matrix.ends) (λ i. turned i (row matrix i)))
+
+abbrev pub fits : ℕ → ℕ → List Triple → Bool
+fits rows cols [] = true
+fits rows cols (it ∷ rest) = ltb it.0 rows && ltb it.1 cols && fits rows cols rest
+
+abbrev pub triplet_fault : ℕ → ℕ → List Triple → Option matrix-Error
+triplet_fault rows cols items = needs matrix-Error.Index (fits rows cols items)
+
+-- The values for one cell, in order.
+abbrev pub values_at : ℕ → ℕ → List Triple → List Float
+values_at i col [] = []
+values_at i col (it ∷ rest) = cond (eqb it.1 col && eqb it.0 i) (it.2 ∷ values_at i col rest) (values_at i col rest)
+
+abbrev pub plus_all : Float → List Float → Float
+plus_all sum [] = sum
+plus_all sum (value ∷ rest) = plus_all (plus sum value) rest
+
+abbrev pub total : ℕ → List Float → Row
+total col [] = []
+total col (value ∷ rest) = [ (col, plus_all value rest) ]
+
+-- A row from triplets: each column that has values, with their sum.
+abbrev pub added : ℕ → ℕ → List Triple → Row
+added cols i items = flat cols (λ col. total col (values_at i col items))
+
+abbrev pub joined : ℕ → Float → Row → Row
+joined at sum [] = [ (at, sum) ]
+joined at sum (entry ∷ rest) = cond (eqb entry.0 at) (joined at (plus sum entry.1) rest) ((at, sum) ∷ joined entry.0 entry.1 rest)
+
+abbrev pub merged : Row → Row
+merged [] = []
+merged (entry ∷ rest) = joined entry.0 entry.1 rest

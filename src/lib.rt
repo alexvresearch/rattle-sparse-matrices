@@ -13,5 +13,6 @@ mod matrix;
 mod number;
 mod rows;
 mod shape;
+mod vectors;
 
 pub use matrix::{Error, Sparse};

@@ -1,0 +1,85 @@
+-- Sums over rows, and lists of numbers by place.
+from Prim.Native.Nat use ℕ, suc, zero, ◌*◌, ◌+◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.core.specs.Numbers.F64.Plain use is_finite
+from Rattle.sparse.specs.Numbers use item, nought, number
+from Rattle.sparse.specs.Rows use Row, find, row
+from Rattle.sparse.types use matrix-Error, matrix-Sparse
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
+from RattleIeee.Arithmetic use add, mul, sqrt
+from RattleIeee.Float use Float, binary64
+from native.Bool use eqb, leb, ltb
+from native.List use length
+from std.Bool use Bool, cond, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+-- A list of this size with these numbers.
+abbrev pub Lists : ℕ → (ℕ → Float) → List Float → Type 0
+Lists size numbers list = (length list ≡ size) × ((i : ℕ) → i < size → item list i ≡ numbers i)
+
+abbrev pub Answers : Option matrix-Error → ℕ → (ℕ → Float) → Result (List Float) matrix-Error → Type 0
+Answers (Some error) size numbers (Ok _) = ⊥
+Answers (Some error) size numbers (Err other) = other ≡ error
+Answers None size numbers (Ok list) = Lists size numbers list
+Answers None size numbers (Err _) = ⊥
+
+-- The sum so far plus each value times the number of its column.
+abbrev pub dot : Row → (ℕ → Float) → Float → Float
+dot [] numbers sum = sum
+dot (entry ∷ rest) numbers sum = dot rest numbers (add binary64 sum (mul binary64 (number entry.1) (number (numbers entry.0))))
+
+-- What a column's sum becomes after a row that is times `by`.
+abbrev pub spread : Row → Float → ℕ → Float → Float
+spread [] by col sum = sum
+spread (entry ∷ rest) by col sum = spread rest by col (cond (eqb entry.0 col) (add binary64 sum (mul binary64 (number entry.1) by)) sum)
+
+-- The sum of a column over the first rows, each times its number.
+abbrev pub spreads : matrix-Sparse → (ℕ → Float) → ℕ → ℕ → Float
+spreads matrix numbers col zero = nought
+spreads matrix numbers col (suc i) = spread (row matrix i) (number (numbers i)) col (spreads matrix numbers col i)
+
+abbrev pub summed : Row → Float → Float
+summed [] sum = sum
+summed (entry ∷ rest) sum = summed rest (add binary64 sum (number entry.1))
+
+abbrev pub squares : Row → Float → Float
+squares [] sum = sum
+squares (entry ∷ rest) sum = squares rest (add binary64 sum (mul binary64 (number entry.1) (number entry.1)))
+
+abbrev pub root : Float → Float
+root = sqrt binary64
+
+abbrev pub lesser : ℕ → ℕ → ℕ
+lesser a b = cond (ltb a b) a b
+
+abbrev pub or_nought : Option Float → Float
+or_nought (Some value) = value
+or_nought None = nought
+
+-- A cell without an entry is zero.
+abbrev pub cell : matrix-Sparse → ℕ → ℕ → Float
+cell matrix i j = or_nought (find (row matrix i) j)
+
+abbrev pub cell_at : matrix-Sparse → ℕ → ℕ → Option Float
+cell_at matrix i j = cond (ltb i (length matrix.ends) && ltb j matrix.width) (Some (cell matrix i j)) None
+
+-- The cells of a row from a column on.
+abbrev pub filled : ℕ → ℕ → Row → List Float
+filled at zero row = []
+filled at (suc count) [] = nought ∷ filled (at + 1) count []
+filled at (suc count) (entry ∷ rest) =
+  cond (leb entry.0 at) (entry.1 ∷ filled (at + 1) count rest) (nought ∷ filled (at + 1) count (entry ∷ rest))
+
+mod _ {A : Type 0} where
+  -- One list after the other.
+  abbrev pub flat : ℕ → (ℕ → List A) → List A
+  flat zero lists = []
+  flat (suc count) lists = flat count lists ++ lists count
+
+abbrev pub to_dense : matrix-Sparse → Result (List Float) matrix-Error
+to_dense matrix = cond (ltb (length matrix.ends * matrix.width) (2 ^ 64))
+  (Ok (flat (length matrix.ends) (λ i. filled 0 matrix.width (row matrix i)))) (Err matrix-Error.Shape)
+
+abbrev pub all_finite : Row → Bool
+all_finite [] = true
+all_finite (entry ∷ rest) = is_finite entry.1 && all_finite rest

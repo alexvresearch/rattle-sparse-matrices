@@ -2,7 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.sparse.crate.given {𝓁} as goal
 use Rattle.sparse.specs as specs
-from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌≤◌, ◌^◌
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
 from native.List use drop, length, take
 from std.Bool use true
 from std.List use [], ◌∷◌, ◌++◌
@@ -12,7 +12,10 @@ from std.Path use ◌≡◌
 
 abbrev pub rows-find : goal.rows-find-given {0}
 rows-find = record {
-  loop-at = λ now. specs.find now.at-iterator now.col ≡ specs.find now.row.now now.col;
+  loop-row = λ now. record {
+    rising : (low width : ℕ) × (specs.rises low width now.row.now ≡ true);
+    same : specs.find now.row.now now.col ≡ specs.find now.args.row.now now.col;
+  };
 }
 
 abbrev pub rows-copy : goal.rows-copy-given {0}
@@ -218,4 +221,95 @@ shape-impl-Sparse-beside = record {
     built : specs.Built now.ends now.entries (λ i. specs.row now.self.now i ++ specs.shifted now.self.now.width (specs.row now.other.now i)) now.i;
   };
 }
+
+-- ---- Vectors
+
+abbrev pub vectors-dot : goal.vectors-dot-given {0}
+vectors-dot = record {
+  loop-at = λ now. record {
+    inside : specs.below (length now.values.now) now.at-iterator ≡ true;
+    same : specs.dot now.at-iterator (specs.item now.values.now) now.sum ≡ specs.dot now.row.now (specs.item now.values.now) specs.nought;
+  };
+}
+
+abbrev pub vectors-spread : goal.vectors-spread-given {0}
+vectors-spread = record {
+  loop-at = λ now. record {
+    inside : specs.below (length now.output.old) now.at-iterator ≡ true;
+    size : length now.output.old ≡ length now.args.output.old;
+    cells : (col : ℕ) → col < length now.args.output.old
+      → specs.spread now.at-iterator now.by col (specs.item now.output.old col) ≡ specs.spread now.row.now now.by col (specs.item now.args.output.old col);
+  };
+}
+
+abbrev pub vectors-zeros : goal.vectors-zeros-given {0}
+vectors-zeros = record { loop-i = λ now. record { inside : now.i ≤ now.size; built : specs.Lists now.i (λ i. specs.nought) now.output; }; }
+
+abbrev pub vectors-plain : goal.vectors-plain-given {0}
+vectors-plain = record { loop-value = λ now. now.output ++ now.value-iterator ≡ now.values.now; }
+
+abbrev pub vectors-total : goal.vectors-total-given {0}
+vectors-total = record { loop-value = λ now. specs.summed now.value-iterator now.sum ≡ specs.summed now.row.now specs.nought; }
+
+abbrev pub vectors-squares : goal.vectors-squares-given {0}
+vectors-squares = record { loop-value = λ now. specs.squares now.value-iterator now.sum ≡ specs.squares now.row.now specs.nought; }
+
+abbrev pub vectors-fill : goal.vectors-fill-given {0}
+vectors-fill = record {
+  loop-at = λ now. record {
+    inside : now.at ≤ now.width;
+    same : now.output.old ++ specs.filled now.at (now.width - now.at) now.row.now ≡ now.args.output.old ++ specs.filled 0 now.width now.args.row.now;
+  };
+}
+
+abbrev pub vectors-impl-Sparse-apply : goal.vectors-impl-Sparse-apply-given {0}
+vectors-impl-Sparse-apply = record {
+  loop-i = λ now. record {
+    inside : now.i ≤ length now.self.now.ends;
+    built : specs.Lists now.i (λ i. specs.dot (specs.row now.self.now i) (specs.item now.values.now) specs.nought) now.output;
+  };
+}
+
+abbrev pub vectors-impl-Sparse-apply_transpose : goal.vectors-impl-Sparse-apply_transpose-given {0}
+vectors-impl-Sparse-apply_transpose = record {
+  loop-i = λ now. record {
+    inside : now.i ≤ length now.self.now.ends;
+    built : specs.Lists now.self.now.width (λ col. specs.spreads now.self.now (specs.item now.values.now) col now.i) now.output;
+  };
+}
+
+abbrev pub vectors-impl-Sparse-row_sums : goal.vectors-impl-Sparse-row_sums-given {0}
+vectors-impl-Sparse-row_sums = record {
+  loop-i = λ now. record {
+    inside : now.i ≤ length now.self.now.ends;
+    built : specs.Lists now.i (λ i. specs.summed (specs.row now.self.now i) specs.nought) now.output;
+  };
+}
+
+abbrev pub vectors-impl-Sparse-col_sums : goal.vectors-impl-Sparse-col_sums-given {0}
+vectors-impl-Sparse-col_sums = record {
+  loop-i = λ now. record {
+    inside : now.i ≤ length now.self.now.ends;
+    built : specs.Lists now.self.now.width (λ col. specs.spreads now.self.now (λ i. specs.one) col now.i) now.output;
+  };
+}
+
+abbrev pub vectors-impl-Sparse-diagonal : goal.vectors-impl-Sparse-diagonal-given {0}
+vectors-impl-Sparse-diagonal = record {
+  loop-i = λ now. record {
+    inside : now.i ≤ specs.lesser (length now.self.now.ends) now.self.now.width;
+    built : specs.Lists now.i (λ i. specs.cell now.self.now i i) now.output;
+  };
+}
+
+abbrev pub vectors-impl-Sparse-to_dense : goal.vectors-impl-Sparse-to_dense-given {0}
+vectors-impl-Sparse-to_dense = record {
+  loop-i = λ now. record {
+    inside : now.i ≤ length now.self.now.ends;
+    built : now.output ≡ specs.flat now.i (λ i. specs.filled 0 now.self.now.width (specs.row now.self.now i));
+  };
+}
+
+abbrev pub vectors-impl-Sparse-is_finite : goal.vectors-impl-Sparse-is_finite-given {0}
+vectors-impl-Sparse-is_finite = record { loop-value = λ now. specs.all_finite now.value-iterator ≡ specs.all_finite now.self.now.entries; }
 

@@ -1,0 +1,53 @@
+from Rattle.core.specs.Lemmas.Auto use auto
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌≤◌, ◌<◌
+from Rattle.sparse.specs use Lists, Row, flat, item, nought, number, spread
+from RattleIeee.Arithmetic use add, mul
+from RattleIeee.Float use Float, binary64
+from native.Bool use eqb
+from native.List use get_or-append, get_or-set-ne, get_or-set_same, length, length-append, set
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌≡◌, ◌∙◌
+
+last-item : (list : List Float) (value : Float) → item (list ++ [ value ]) (length list) ≡ value
+last-item [] value = refl
+last-item (_ ∷ list) value = last-item list value
+
+pub push-number : (numbers : ℕ → Float) (i : ℕ) {next : ℕ} {list list' : List Float} {value : Float}
+  → Lists i numbers list → next ≡ i + 1 → list' ≡ list ++ [ value ] → value ≡ numbers i → Lists next numbers list'
+push-number numbers i {next} {list} {list'} {value} known one more same =
+  subst (λ l. Lists next numbers l) (sym more) (size , λ j less. elim (old-or-last j less) [
+      | inl old ↦ get_or-append list [ value ] nought j (subst (λ n. j < n) (sym known.0) old) ∙ known.1 j old
+      | inr last ↦ ap (item (list ++ [ value ])) (last ∙ sym known.0) ∙ last-item list value ∙ same ∙ ap numbers (sym last)
+    ])
+  where
+    size : length (list ++ [ value ]) ≡ next
+    size = length-append list [ value ] ∙ ap (λ n. n + 1) known.0 ∙ sym one
+    old-or-last : (j : ℕ) → j < next → (j < i) ⊎ (j ≡ i)
+    old-or-last j less = omega only (less, one)
+
+mod _ {A : Type 0} where
+  pub flat-next : (lists : ℕ → List A) (i : ℕ) {next : ℕ} → next ≡ i + 1 → flat next lists ≡ flat i lists ++ lists i
+  flat-next lists i {next} one = ap (λ n. flat n lists) same
+    where
+      same : next ≡ suc i
+      same = omega only one
+
+-- One entry more of a row, added to a full vector.
+pub spread-next : (row : Row) (by : Float) (at : ℕ) (value sum : Float) (out : List Float) (col : ℕ)
+  → at < length out → col < length out → item out at ≡ sum
+  → spread row by col (item (set out at (add binary64 sum (mul binary64 (number value) by))) col) ≡ spread ((at, value) ∷ row) by col (item out col)
+spread-next row by at value sum out col inside here is = decide (eqb at col) refl
+  where
+    new : Float
+    new = add binary64 sum (mul binary64 (number value) by)
+    decide : (same : Bool) → eqb at col ≡ same → spread row by col (item (set out at new) col) ≡ spread ((at, value) ∷ row) by col (item out col)
+    decide true equal =
+      let place : at ≡ col = grind only equal in
+      let written : item (set out at new) at ≡ new = get_or-set_same out at new nought inside in
+      let moved = ap (item (set out at new)) (sym place) ∙ written in
+      grind only (moved, equal, is, place)
+    decide false differs =
+      let kept : item (set out at new) col ≡ item out col = get_or-set-ne out at col new nought (λ same. grind only (differs, same)) in
+      grind only (kept, differs)

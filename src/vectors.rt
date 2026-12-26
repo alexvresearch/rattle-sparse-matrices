@@ -1,0 +1,207 @@
+//! Products with vectors, sums, and full copies.
+
+use crate::matrix::{Error, Sparse};
+use crate::number::{Number, keep, read};
+use crate::rows::find;
+
+ghost { from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌ };
+ghost { from native.List use length };
+ghost { from std.Bool use true };
+ghost { from std.List use ◌++◌ };
+ghost { from std.Path use ◌≡◌ };
+
+/// The products of a row and a vector, added from left to right.
+pub(crate) fn dot(row: &[(usize, f64)], values: &[f64]) -> Number
+    requires inside { specs.below (length values.now) row.now ≡ true }
+    ensures { result ≡ specs.dot row.now (specs.item values.now) specs.nought }
+{
+    let mut sum = read(0.0);
+    for (at, value) in row { sum = sum + read(*value) * read(values[*at]); }
+    sum
+}
+
+/// Add `by` times a row to a full vector.
+pub(crate) fn spread(row: &[(usize, f64)], by: Number, output: &mut [Number])
+    requires inside { specs.below (length output.old) row.now ≡ true }
+    ensures size { length output.new ≡ length output.old }
+    ensures cells {
+        (col : ℕ) → col < length output.old → specs.item output.new col ≡ specs.spread row.now by col (specs.item output.old col)
+    }
+{
+    for (at, value) in row { output[*at] = output[*at] + read(*value) * by; }
+}
+
+pub(crate) fn zeros(size: usize) -> Vec<Number>
+    ensures { specs.Lists size (λ i. specs.nought) result }
+{
+    let mut output = Vec::with_capacity(size);
+    let mut i = 0usize;
+    while i < size {
+        output.push(read(0.0));
+        i += 1;
+    }
+    output
+}
+
+pub(crate) fn plain(values: &[Number]) -> Vec<f64>
+    ensures { result ≡ values.now }
+{
+    let mut output = Vec::with_capacity(values.len());
+    for value in values { output.push(keep(*value)); }
+    output
+}
+
+/// The sum of the values of a row.
+fn total(row: &[(usize, f64)]) -> Number
+    ensures { result ≡ specs.summed row.now specs.nought }
+{
+    let mut sum = read(0.0);
+    for (_, value) in row { sum = sum + read(*value); }
+    sum
+}
+
+fn squares(row: &[(usize, f64)]) -> Number
+    ensures { result ≡ specs.squares row.now specs.nought }
+{
+    let mut sum = read(0.0);
+    for (_, value) in row { sum = sum + read(*value) * read(*value); }
+    sum
+}
+
+/// A row with all of its cells.
+fn fill(row: &[(usize, f64)], width: usize, output: &mut Vec<f64>)
+    ensures { output.new ≡ output.old ++ specs.filled 0 width row.now }
+{
+    let mut row = row;
+    let mut at = 0usize;
+    while at < width {
+        match row.split_first() {
+            Some((entry, more)) if entry.0 <= at => {
+                output.push(entry.1);
+                row = more;
+            }
+            _ => output.push(0.0),
+        }
+        at += 1;
+    }
+}
+
+impl Sparse {
+    /// The cell in this row and column, or `None` outside the matrix.
+    pub fn get(&self, row: usize, col: usize) -> Option<f64>
+        ensures { result ≡ specs.cell_at self.now row col }
+    {
+        if row >= self.rows() || col >= self.width { return None; }
+        match find(self.row(row), col) { Some(value) => Some(value), None => Some(0.0) }
+    }
+
+    /// The matrix times a vector. Only stored entries take part.
+    pub fn apply(&self, values: &[f64]) -> Result<Vec<f64>, Error>
+        ensures {
+            specs.Answers (specs.size_fault self.now.width (length values.now)) (length self.now.ends)
+              (λ i. specs.dot (specs.row self.now i) (specs.item values.now) specs.nought) result
+        }
+    {
+        if values.len() != self.width { return Err(Error::Shape); }
+        let mut output = Vec::with_capacity(self.rows());
+        let mut i = 0usize;
+        while i < self.rows() {
+            output.push(keep(dot(self.row(i), values)));
+            i += 1;
+        }
+        Ok(output)
+    }
+
+    /// The transposed matrix times a vector, without transposing it.
+    pub fn apply_transpose(&self, values: &[f64]) -> Result<Vec<f64>, Error>
+        ensures {
+            specs.Answers (specs.size_fault (length self.now.ends) (length values.now)) self.now.width
+              (λ col. specs.spreads self.now (specs.item values.now) col (length self.now.ends)) result
+        }
+    {
+        if values.len() != self.rows() { return Err(Error::Shape); }
+        let mut output = zeros(self.width);
+        let mut i = 0usize;
+        while i < self.rows() {
+            spread(self.row(i), read(values[i]), &mut output);
+            i += 1;
+        }
+        Ok(plain(&output))
+    }
+
+    /// The sum of each row.
+    pub fn row_sums(&self) -> Vec<f64>
+        ensures { specs.Lists (length self.now.ends) (λ i. specs.summed (specs.row self.now i) specs.nought) result }
+    {
+        let mut output = Vec::with_capacity(self.rows());
+        let mut i = 0usize;
+        while i < self.rows() {
+            output.push(keep(total(self.row(i))));
+            i += 1;
+        }
+        output
+    }
+
+    /// The sum of each column.
+    pub fn col_sums(&self) -> Vec<f64>
+        ensures { specs.Lists self.now.width (λ col. specs.spreads self.now (λ i. specs.one) col (length self.now.ends)) result }
+    {
+        let mut output = zeros(self.width);
+        let mut i = 0usize;
+        while i < self.rows() {
+            spread(self.row(i), read(1.0), &mut output);
+            i += 1;
+        }
+        plain(&output)
+    }
+
+    /// The sum of all entries, row after row.
+    pub fn sum(&self) -> f64
+        ensures { result ≡ specs.summed self.now.entries specs.nought }
+    {
+        keep(total(&self.entries))
+    }
+
+    /// The root of the sum of the squares. Very large numbers overflow it.
+    pub fn norm(&self) -> f64
+        ensures { result ≡ specs.root (specs.squares self.now.entries specs.nought) }
+    {
+        keep(squares(&self.entries).sqrt())
+    }
+
+    /// The cells on the diagonal, zeros included.
+    pub fn diagonal(&self) -> Vec<f64>
+        ensures { specs.Lists (specs.lesser (length self.now.ends) self.now.width) (λ i. specs.cell self.now i i) result }
+    {
+        let size = if self.rows() < self.width { self.rows() } else { self.width };
+        let mut output = Vec::with_capacity(size);
+        let mut i = 0usize;
+        while i < size {
+            output.push(match find(self.row(i), i) { Some(value) => value, None => 0.0 });
+            i += 1;
+        }
+        output
+    }
+
+    /// All cells, row after row. `Error::Shape` if there are too many to count.
+    pub fn to_dense(&self) -> Result<Vec<f64>, Error>
+        ensures { result ≡ specs.to_dense self.now }
+    {
+        let Some(size) = self.rows().checked_mul(self.width) else { return Err(Error::Shape); };
+        let mut output = Vec::with_capacity(size);
+        let mut i = 0usize;
+        while i < self.rows() {
+            fill(self.row(i), self.width, &mut output);
+            i += 1;
+        }
+        Ok(output)
+    }
+
+    /// Whether every entry is a finite number.
+    pub fn is_finite(&self) -> bool
+        ensures { result ≡ specs.all_finite self.now.entries }
+    {
+        for (_, value) in &self.entries { if !value.is_finite() { return false; } }
+        true
+    }
+}

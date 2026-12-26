@@ -1,0 +1,38 @@
+from Rattle.core.specs.Lemmas.Auto use auto
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌≤◌, ◌<◌
+from Rattle.sparse.specs use Entry, Row, find, rises
+from RattleGenerated.Prelude use None, Option, Some
+from native.List use drop, get_elem?, take
+from std.Bool use true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use refl, ◌≡◌
+
+-- A column before all of these has no entry.
+pub find-early : (low width col : ℕ) (row : Row) → rises low width row ≡ true → col < low → find row col ≡ None
+find-early low width col [] up early = refl
+find-early low width col (e ∷ row) up early =
+  let rest = find-early (e.0 + 1) width col row (grind only up) (grind only (up, early)) in grind only (rest, up, early)
+
+-- An entry at place `m` splits a rising row.
+abbrev pub Split : ℕ → ℕ → ℕ → ℕ → Row → Entry → Type 0
+Split low width col m row e =
+  (low ≤ e.0) × (rises low width (take m row) ≡ true) × (rises (e.0 + 1) width (drop 1 (drop m row)) ≡ true)
+    × (e.0 ≡ col → find row col ≡ Some e.1)
+    × (col < e.0 → find row col ≡ find (take m row) col)
+    × (e.0 < col → find row col ≡ find (drop 1 (drop m row)) col)
+
+pub split : (low width col m : ℕ) (row : Row) (e : Entry) → get_elem? (drop m row) 0 ≡ Some e → rises low width row ≡ true → Split low width col m row e
+split low width col zero [] e is up = grind only is
+split low width col (suc m) [] e is up = grind only is
+split low width col zero (x ∷ row) e is up =
+  (grind only (is, up), refl, grind only (is, up), λ same. grind only (is, same),
+    λ early. let rest = find-early (x.0 + 1) width col row (grind only up) (grind only (is, early)) in grind only (rest, is, early),
+    λ late. grind only (is, late))
+split low width col (suc m) (x ∷ row) e is up =
+  let deeper = split (x.0 + 1) width col m row e is (grind only up) in
+  let first : low ≤ x.0 = grind only up in
+  let inside : x.0 < width = grind only up in
+  (omega only (first, deeper.0), grind only (up, deeper.1), deeper.2,
+    λ same. let there = deeper.3 same in grind only (there, same, deeper.0),
+    λ early. let there = deeper.4 early in grind only there,
+    λ late. let there = deeper.5 late in grind only (there, late, deeper.0))

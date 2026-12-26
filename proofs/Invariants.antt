@@ -15,6 +15,7 @@ from std.Path use ◌≡◌
 
 abbrev pub rows-find : goal.rows-find-given {0}
 rows-find = record {
+  loop-row-measure = λ now. length now.row;
   loop-row = λ now. record {
     rising : (low width : ℕ) × (specs.rises low width now.row.now ≡ true);
     same : specs.find now.row.now now.col ≡ specs.find now.args.row.now now.col;
@@ -59,12 +60,14 @@ rows-weigh = record {
 
 abbrev pub rows-combine : goal.rows-combine-given {0}
 rows-combine = record {
+  loop-a-measure = λ now. length now.left + length now.right;
   loop-a = λ now. now.output.old ++ specs.combine now.by now.also now.left.now now.right.now
     ≡ now.args.output.old ++ specs.combine now.by now.also now.args.left.now now.args.right.now;
 }
 
 abbrev pub rows-cross : goal.rows-cross-given {0}
 rows-cross = record {
+  loop-a-measure = λ now. length now.left + length now.right;
   loop-a = λ now. now.output.old ++ specs.cross now.left.now now.right.now
     ≡ now.args.output.old ++ specs.cross now.args.left.now now.args.right.now;
 }
@@ -91,6 +94,7 @@ shape-all_inside = record {
 
 abbrev pub arithmetic-impl-Sparse-combine : goal.arithmetic-impl-Sparse-combine-given {0}
 arithmetic-impl-Sparse-combine = record {
+  loop-i-measure = λ now. length now.self.ends - now.i;
   loop-i = λ now. record {
     inside : now.i ≤ length now.self.now.ends;
     built : specs.Built now.ends now.entries (λ i. specs.combine now.by now.also (specs.row now.self.now i) (specs.row now.other.now i)) now.i;
@@ -99,6 +103,7 @@ arithmetic-impl-Sparse-combine = record {
 
 abbrev pub arithmetic-impl-Sparse-multiply_cells : goal.arithmetic-impl-Sparse-multiply_cells-given {0}
 arithmetic-impl-Sparse-multiply_cells = record {
+  loop-i-measure = λ now. length now.self.ends - now.i;
   loop-i = λ now. record {
     inside : now.i ≤ length now.self.now.ends;
     built : specs.Built now.ends now.entries (λ i. specs.cross (specs.row now.self.now i) (specs.row now.other.now i)) now.i;
@@ -107,6 +112,7 @@ arithmetic-impl-Sparse-multiply_cells = record {
 
 abbrev pub arithmetic-impl-Sparse-scale : goal.arithmetic-impl-Sparse-scale-given {0}
 arithmetic-impl-Sparse-scale = record {
+  loop-i-measure = λ now. length now.self.ends - now.i;
   loop-i = λ now. record {
     inside : now.i ≤ length now.self.now.ends;
     built : specs.Built now.ends now.entries (λ i. specs.scaled now.by (specs.row now.self.now i)) now.i;
@@ -115,6 +121,7 @@ arithmetic-impl-Sparse-scale = record {
 
 abbrev pub arithmetic-impl-Sparse-scale_rows : goal.arithmetic-impl-Sparse-scale_rows-given {0}
 arithmetic-impl-Sparse-scale_rows = record {
+  loop-i-measure = λ now. length now.self.ends - now.i;
   loop-i = λ now. record {
     inside : now.i ≤ length now.self.now.ends;
     built : specs.Built now.ends now.entries (λ i. specs.scaled (specs.item now.weights.now i) (specs.row now.self.now i)) now.i;
@@ -123,6 +130,7 @@ arithmetic-impl-Sparse-scale_rows = record {
 
 abbrev pub arithmetic-impl-Sparse-scale_cols : goal.arithmetic-impl-Sparse-scale_cols-given {0}
 arithmetic-impl-Sparse-scale_cols = record {
+  loop-i-measure = λ now. length now.self.ends - now.i;
   loop-i = λ now. record {
     inside : now.i ≤ length now.self.now.ends;
     built : specs.Built now.ends now.entries (λ i. specs.weighed now.weights.now (specs.row now.self.now i)) now.i;
@@ -131,6 +139,7 @@ arithmetic-impl-Sparse-scale_cols = record {
 
 abbrev pub arithmetic-impl-Sparse-prune : goal.arithmetic-impl-Sparse-prune-given {0}
 arithmetic-impl-Sparse-prune = record {
+  loop-i-measure = λ now. length now.self.ends - now.i;
   loop-i = λ now. record {
     inside : now.i ≤ length now.self.now.ends;
     built : specs.Built now.ends now.entries (λ i. specs.pruned now.least (specs.row now.self.now i)) now.i;
@@ -139,6 +148,7 @@ arithmetic-impl-Sparse-prune = record {
 
 abbrev pub shape-impl-Sparse-empty : goal.shape-impl-Sparse-empty-given {0}
 shape-impl-Sparse-empty = record {
+  loop-i-measure = λ now. now.rows - now.i;
   loop-i = λ now. record {
     inside : now.i ≤ now.rows;
     built : specs.Built now.ends now.entries (λ i. []) now.i;
@@ -147,6 +157,7 @@ shape-impl-Sparse-empty = record {
 
 abbrev pub shape-impl-Sparse-identity : goal.shape-impl-Sparse-identity-given {0}
 shape-impl-Sparse-identity = record {
+  loop-i-measure = λ now. now.size - now.i;
   loop-i = λ now. record {
     inside : now.i ≤ now.size;
     built : specs.Built now.ends now.entries (λ i. [ (i, specs.one) ]) now.i;
@@ -155,6 +166,7 @@ shape-impl-Sparse-identity = record {
 
 abbrev pub shape-impl-Sparse-from_diagonal : goal.shape-impl-Sparse-from_diagonal-given {0}
 shape-impl-Sparse-from_diagonal = record {
+  loop-i-measure = λ now. length now.values - now.i;
   loop-i = λ now. record {
     inside : now.i ≤ length now.values.now;
     built : specs.Built now.ends now.entries (λ i. [ (i, specs.item now.values.now i) ]) now.i;
@@ -163,6 +175,7 @@ shape-impl-Sparse-from_diagonal = record {
 
 abbrev pub shape-impl-Sparse-one_hot : goal.shape-impl-Sparse-one_hot-given {0}
 shape-impl-Sparse-one_hot = record {
+  loop-i-measure = λ now. length now.indices - now.i;
   loop-i = λ now. record {
     inside : now.i ≤ length now.indices.now;
     built : specs.Built now.ends now.entries (λ i. specs.hot_row (specs.hot_at now.indices.now i)) now.i;
@@ -171,6 +184,7 @@ shape-impl-Sparse-one_hot = record {
 
 abbrev pub shape-impl-Sparse-from_dense : goal.shape-impl-Sparse-from_dense-given {0}
 shape-impl-Sparse-from_dense = record {
+  loop-i-measure = λ now. now.rows - now.i;
   loop-i = λ now. record {
     inside : now.i ≤ now.rows;
     built : specs.Built now.ends now.entries (λ i. specs.gathered 0 (take now.cols (drop (i * now.cols) now.values.now))) now.i;
@@ -179,6 +193,7 @@ shape-impl-Sparse-from_dense = record {
 
 abbrev pub shape-impl-Sparse-lower : goal.shape-impl-Sparse-lower-given {0}
 shape-impl-Sparse-lower = record {
+  loop-i-measure = λ now. length now.self.ends - now.i;
   loop-i = λ now. record {
     inside : now.i ≤ length now.self.now.ends;
     built : specs.Built now.ends now.entries (λ i. specs.part 0 (i + 1) 0 (specs.row now.self.now i)) now.i;
@@ -187,6 +202,7 @@ shape-impl-Sparse-lower = record {
 
 abbrev pub shape-impl-Sparse-upper : goal.shape-impl-Sparse-upper-given {0}
 shape-impl-Sparse-upper = record {
+  loop-i-measure = λ now. length now.self.ends - now.i;
   loop-i = λ now. record {
     inside : now.i ≤ length now.self.now.ends;
     built : specs.Built now.ends now.entries (λ i. specs.part i now.self.now.width 0 (specs.row now.self.now i)) now.i;
@@ -195,6 +211,7 @@ shape-impl-Sparse-upper = record {
 
 abbrev pub shape-impl-Sparse-select_cols : goal.shape-impl-Sparse-select_cols-given {0}
 shape-impl-Sparse-select_cols = record {
+  loop-i-measure = λ now. length now.self.ends - now.i;
   loop-i = λ now. record {
     inside : now.i ≤ length now.self.now.ends;
     built : specs.Built now.ends now.entries (λ i. specs.part now.start now.end now.start (specs.row now.self.now i)) now.i;
@@ -203,6 +220,7 @@ shape-impl-Sparse-select_cols = record {
 
 abbrev pub shape-impl-Sparse-select_rows : goal.shape-impl-Sparse-select_rows-given {0}
 shape-impl-Sparse-select_rows = record {
+  loop-i-measure = λ now. length now.rows - now.i;
   loop-i = λ now. record {
     inside : now.i ≤ length now.rows.now;
     built : specs.Built now.ends now.entries (λ i. specs.row now.self.now (specs.at now.rows.now i)) now.i;
@@ -211,6 +229,7 @@ shape-impl-Sparse-select_rows = record {
 
 abbrev pub shape-impl-Sparse-stack : goal.shape-impl-Sparse-stack-given {0}
 shape-impl-Sparse-stack = record {
+  loop-i-measure = λ now. now.height - now.i;
   loop-i = λ now. record {
     inside : now.i ≤ length now.self.now.ends + length now.other.now.ends;
     built : specs.Built now.ends now.entries (λ i. specs.stacked now.self.now now.other.now i) now.i;
@@ -219,6 +238,7 @@ shape-impl-Sparse-stack = record {
 
 abbrev pub shape-impl-Sparse-beside : goal.shape-impl-Sparse-beside-given {0}
 shape-impl-Sparse-beside = record {
+  loop-i-measure = λ now. length now.self.ends - now.i;
   loop-i = λ now. record {
     inside : now.i ≤ length now.self.now.ends;
     built : specs.Built now.ends now.entries (λ i. specs.row now.self.now i ++ specs.shifted now.self.now.width (specs.row now.other.now i)) now.i;
@@ -246,7 +266,7 @@ vectors-spread = record {
 }
 
 abbrev pub vectors-zeros : goal.vectors-zeros-given {0}
-vectors-zeros = record { loop-i = λ now. record { inside : now.i ≤ now.size; built : specs.Lists now.i (λ i. specs.nought) now.output; }; }
+vectors-zeros = record { loop-i-measure = λ now. now.size - now.i; loop-i = λ now. record { inside : now.i ≤ now.size; built : specs.Lists now.i (λ i. specs.nought) now.output; }; }
 
 abbrev pub vectors-plain : goal.vectors-plain-given {0}
 vectors-plain = record { loop-value = λ now. now.output ++ now.value-iterator ≡ now.values.now; }
@@ -259,6 +279,7 @@ vectors-squares = record { loop-value = λ now. specs.squares now.value-iterator
 
 abbrev pub vectors-fill : goal.vectors-fill-given {0}
 vectors-fill = record {
+  loop-at-measure = λ now. now.width - now.at;
   loop-at = λ now. record {
     inside : now.at ≤ now.width;
     same : now.output.old ++ specs.filled now.at (now.width - now.at) now.row.now ≡ now.args.output.old ++ specs.filled 0 now.width now.args.row.now;
@@ -267,6 +288,7 @@ vectors-fill = record {
 
 abbrev pub vectors-impl-Sparse-apply : goal.vectors-impl-Sparse-apply-given {0}
 vectors-impl-Sparse-apply = record {
+  loop-i-measure = λ now. length now.self.ends - now.i;
   loop-i = λ now. record {
     inside : now.i ≤ length now.self.now.ends;
     built : specs.Lists now.i (λ i. specs.dot (specs.row now.self.now i) (specs.item now.values.now) specs.nought) now.output;
@@ -275,6 +297,7 @@ vectors-impl-Sparse-apply = record {
 
 abbrev pub vectors-impl-Sparse-apply_transpose : goal.vectors-impl-Sparse-apply_transpose-given {0}
 vectors-impl-Sparse-apply_transpose = record {
+  loop-i-measure = λ now. length now.self.ends - now.i;
   loop-i = λ now. record {
     inside : now.i ≤ length now.self.now.ends;
     built : specs.Lists now.self.now.width (λ col. specs.spreads now.self.now (specs.item now.values.now) col now.i) now.output;
@@ -283,6 +306,7 @@ vectors-impl-Sparse-apply_transpose = record {
 
 abbrev pub vectors-impl-Sparse-row_sums : goal.vectors-impl-Sparse-row_sums-given {0}
 vectors-impl-Sparse-row_sums = record {
+  loop-i-measure = λ now. length now.self.ends - now.i;
   loop-i = λ now. record {
     inside : now.i ≤ length now.self.now.ends;
     built : specs.Lists now.i (λ i. specs.summed (specs.row now.self.now i) specs.nought) now.output;
@@ -291,6 +315,7 @@ vectors-impl-Sparse-row_sums = record {
 
 abbrev pub vectors-impl-Sparse-col_sums : goal.vectors-impl-Sparse-col_sums-given {0}
 vectors-impl-Sparse-col_sums = record {
+  loop-i-measure = λ now. length now.self.ends - now.i;
   loop-i = λ now. record {
     inside : now.i ≤ length now.self.now.ends;
     built : specs.Lists now.self.now.width (λ col. specs.spreads now.self.now (λ i. specs.one) col now.i) now.output;
@@ -299,6 +324,7 @@ vectors-impl-Sparse-col_sums = record {
 
 abbrev pub vectors-impl-Sparse-diagonal : goal.vectors-impl-Sparse-diagonal-given {0}
 vectors-impl-Sparse-diagonal = record {
+  loop-i-measure = λ now. now.size - now.i;
   loop-i = λ now. record {
     inside : now.i ≤ specs.lesser (length now.self.now.ends) now.self.now.width;
     built : specs.Lists now.i (λ i. specs.cell now.self.now i i) now.output;
@@ -307,6 +333,7 @@ vectors-impl-Sparse-diagonal = record {
 
 abbrev pub vectors-impl-Sparse-to_dense : goal.vectors-impl-Sparse-to_dense-given {0}
 vectors-impl-Sparse-to_dense = record {
+  loop-i-measure = λ now. length now.self.ends - now.i;
   loop-i = λ now. record {
     inside : now.i ≤ length now.self.now.ends;
     built : now.output ≡ specs.flat now.i (λ i. specs.filled 0 now.self.now.width (specs.row now.self.now i));
@@ -325,6 +352,7 @@ build-scatter = record {
     inside : specs.keys now.height now.key-iterator ≡ true;
     counts : (i : ℕ) → i < now.height → specs.at now.places i + length (specs.picked i now.key-iterator) ≡ length (specs.picked i now.items.now);
   };
+  loop-i-measure = λ now. now.height - now.i;
   loop-i = λ now. record {
     inside : now.i ≤ now.height;
     size : length now.places ≡ now.height;
@@ -343,6 +371,7 @@ build-turn = record { loop-at = λ now. now.output.old ++ specs.turned now.i now
 
 abbrev pub build-unroll : goal.build-unroll-given {0}
 build-unroll = record {
+  loop-i-measure = λ now. length now.ends - now.i;
   loop-i = λ now. record {
     inside : now.i ≤ length now.ends.now;
     built : now.output ≡ specs.flat now.i (λ i. specs.turned i (specs.row_in now.ends.now now.entries.now i));
@@ -360,6 +389,7 @@ build-merge = record { loop-next = λ now. now.output.old ++ specs.joined now.at
 
 abbrev pub build-impl-Sparse-from_triplets : goal.build-impl-Sparse-from_triplets-given {0}
 build-impl-Sparse-from_triplets = record {
+  loop-i-measure = λ now. now.rows - now.i;
   loop-i = λ now. record {
     inside : now.i ≤ now.rows;
     built : specs.Built now.ends now.entries (λ i. specs.added now.cols i now.items.now) now.i;
@@ -390,6 +420,7 @@ product-emit = record {
 
 abbrev pub product-no_cells : goal.product-no_cells-given {0}
 product-no_cells = record {
+  loop-i-measure = λ now. now.size - now.i;
   loop-i = λ now. record {
     inside : now.i ≤ now.size;
     size : length now.output ≡ now.i;
@@ -399,6 +430,7 @@ product-no_cells = record {
 
 abbrev pub product-impl-Sparse-multiply : goal.product-impl-Sparse-multiply-given {0}
 product-impl-Sparse-multiply = record {
+  loop-i-measure = λ now. length now.self.ends - now.i;
   loop-i = λ now. record {
     inside : now.i ≤ length now.self.now.ends;
     size : length now.cells ≡ now.other.now.width;
@@ -421,16 +453,17 @@ abbrev pub raw-climbs : goal.raw-climbs-given {0}
 raw-climbs = record { loop-end = λ now. specs.climbs now.at now.end-iterator now.count ≡ specs.climbs 0 now.ends.now now.count; }
 
 abbrev pub raw-rising : goal.raw-rising-given {0}
-raw-rising = record { loop-row = λ now. specs.rises now.low now.width now.row.now ≡ specs.rises 0 now.width now.args.row.now; }
+raw-rising = record { loop-row-measure = λ now. length now.row; loop-row = λ now. specs.rises now.low now.width now.row.now ≡ specs.rises 0 now.width now.args.row.now; }
 
 abbrev pub raw-pair : goal.raw-pair-given {0}
-raw-pair = record { loop-column = λ now. now.output ++ specs.paired now.columns.now now.values.now ≡ specs.paired now.args.columns.now now.args.values.now; }
+raw-pair = record { loop-column-measure = λ now. length now.columns; loop-column = λ now. now.output ++ specs.paired now.columns.now now.values.now ≡ specs.paired now.args.columns.now now.args.values.now; }
 
 abbrev pub raw-copied : goal.raw-copied-given {0}
 raw-copied = record { loop-item = λ now. now.output ++ now.item-iterator ≡ now.items.now; }
 
 abbrev pub raw-add_times : goal.raw-add_times-given {0}
 raw-add_times = record {
+  loop-k-measure = λ now. length now.items - now.k;
   loop-k = λ now. record {
     inside : now.k ≤ length now.items.now;
     size : length now.output.old ≡ length now.args.output.old;
@@ -444,6 +477,7 @@ raw-append = record { loop-item = λ now. now.output.old ++ now.item-iterator �
 
 abbrev pub raw-impl-Sparse-new : goal.raw-impl-Sparse-new-given {0}
 raw-impl-Sparse-new = record {
+  loop-i-measure = λ now. length now.ends - now.i;
   loop-i = λ now. record {
     inside : now.i ≤ length now.ends;
     fine : specs.rows_rise now.cols now.ends now.entries now.i ≡ true;
@@ -461,6 +495,7 @@ raw-impl-Sparse-values = record { loop-value = λ now. now.output ++ specs.value
 
 abbrev pub raw-impl-Sparse-apply_block : goal.raw-impl-Sparse-apply_block-given {0}
 raw-impl-Sparse-apply_block = record {
+  loop-i-measure = λ now. length now.self.ends - now.i;
   loop-i = λ now. record {
     inside : now.i ≤ length now.self.now.ends;
     built : now.output ≡ specs.flat now.i (λ i. specs.listing now.cols (λ k. specs.block_cell (specs.row now.self.now i) now.block.now now.cols k specs.nought));
@@ -476,16 +511,16 @@ raw-impl-Sparse-apply_block = record {
 -- ---- Solvers
 
 abbrev pub solve-inner : goal.solve-inner-given {0}
-solve-inner = record { loop-x = λ now. specs.inner_from now.sum now.left.now now.right.now ≡ specs.inner now.a.now now.b.now; }
+solve-inner = record { loop-x-measure = λ now. length now.left; loop-x = λ now. specs.inner_from now.sum now.left.now now.right.now ≡ specs.inner now.a.now now.b.now; }
 
 abbrev pub solve-advanced : goal.solve-advanced-given {0}
-solve-advanced = record { loop-x = λ now. now.output ++ specs.advanced now.left.now now.by now.right.now ≡ specs.advanced now.a.now now.by now.b.now; }
+solve-advanced = record { loop-x-measure = λ now. length now.left; loop-x = λ now. now.output ++ specs.advanced now.left.now now.by now.right.now ≡ specs.advanced now.a.now now.by now.b.now; }
 
 abbrev pub solve-copied : goal.solve-copied-given {0}
 solve-copied = record { loop-item = λ now. now.output ++ now.item-iterator ≡ now.items.now; }
 
 abbrev pub solve-blank : goal.solve-blank-given {0}
-solve-blank = record { loop-left = λ now. now.output ++ specs.blank now.left ≡ specs.blank now.size; }
+solve-blank = record { loop-left-measure = λ now. now.left; loop-left = λ now. now.output ++ specs.blank now.left ≡ specs.blank now.size; }
 
 abbrev pub solve-all_finite : goal.solve-all_finite-given {0}
 solve-all_finite = record { loop-item = λ now. specs.finite now.item-iterator ≡ specs.finite now.items.now; }
@@ -495,6 +530,7 @@ solve-something = record { loop-item = λ now. specs.something now.item-iterator
 
 abbrev pub solve-impl-Sparse-conjugate_gradients : goal.solve-impl-Sparse-conjugate_gradients-given {0}
 solve-impl-Sparse-conjugate_gradients = record {
+  loop-left-measure = λ now. now.left;
   loop-left = λ now. record {
     inside : now.left ≤ now.rounds;
     square : length now.self.now.ends ≡ now.self.now.width;
@@ -508,6 +544,7 @@ solve-impl-Sparse-conjugate_gradients = record {
 
 abbrev pub solve-impl-Sparse-bicgstab : goal.solve-impl-Sparse-bicgstab-given {0}
 solve-impl-Sparse-bicgstab = record {
+  loop-left-measure = λ now. now.left;
   loop-left = λ now. record {
     inside : now.left ≤ now.rounds;
     square : length now.self.now.ends ≡ now.self.now.width;
@@ -521,6 +558,7 @@ solve-impl-Sparse-bicgstab = record {
 
 abbrev pub solve-impl-Sparse-least_squares : goal.solve-impl-Sparse-least_squares-given {0}
 solve-impl-Sparse-least_squares = record {
+  loop-left-measure = λ now. now.left;
   loop-left = λ now. record {
     inside : now.left ≤ now.rounds;
     values : length now.values ≡ now.self.now.width;
@@ -535,6 +573,7 @@ solve-impl-Sparse-least_squares = record {
 
 abbrev pub factor-no_shelves : goal.factor-no_shelves-given {0}
 factor-no_shelves = record {
+  loop-i-measure = λ now. now.size - now.i;
   loop-i = λ now. record {
     inside : now.i ≤ now.size;
     size : length now.output ≡ now.i;
@@ -579,6 +618,7 @@ factor-reduced_below = record {
 
 abbrev pub factor-reversed : goal.factor-reversed-given {0}
 factor-reversed = record {
+  loop-i-measure = λ now. length now.items - now.i;
   loop-i = λ now. record {
     inside : now.i ≤ length now.items.now;
     built : specs.Lists now.i (λ i. specs.item now.items.now (length now.items.now - (i + 1))) now.output;
@@ -587,6 +627,7 @@ factor-reversed = record {
 
 abbrev pub factor-impl-Sparse-solve_upper : goal.factor-impl-Sparse-solve_upper-given {0}
 factor-impl-Sparse-solve_upper = record {
+  loop-done-measure = λ now. now.self.width - now.done;
   loop-done = λ now. record {
     inside : now.done ≤ now.self.now.width;
     size : length now.output ≡ now.done;
@@ -597,6 +638,7 @@ factor-impl-Sparse-solve_upper = record {
 
 abbrev pub factor-impl-Sparse-solve_lower : goal.factor-impl-Sparse-solve_lower-given {0}
 factor-impl-Sparse-solve_lower = record {
+  loop-i-measure = λ now. now.self.width - now.i;
   loop-i = λ now. record {
     inside : now.i ≤ now.self.now.width;
     size : length now.output ≡ now.i;
@@ -607,11 +649,13 @@ factor-impl-Sparse-solve_lower = record {
 
 abbrev pub factor-impl-Sparse-factor : goal.factor-impl-Sparse-factor-given {0}
 factor-impl-Sparse-factor = record {
+  loop-i-measure = λ now. now.size - now.i;
   loop-i = λ now. record {
     inside : now.i ≤ now.size;
     size : length now.shelves ≡ now.size;
     shelves : (c : ℕ) → c < now.size → specs.shelf_at now.shelves c ≡ specs.first_lines now.self.now now.i c;
   };
+  loop-k-measure = λ now. now.size - now.k;
   loop-k = λ now. record {
     inside : now.k ≤ now.size;
     size : length now.shelves ≡ now.size;

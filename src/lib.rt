@@ -6,7 +6,7 @@
 //! result is to the real one.
 
 #![targets("x86_64-linux")]
-#![never_panics]
+#![total]
 
 mod arithmetic;
 mod build;

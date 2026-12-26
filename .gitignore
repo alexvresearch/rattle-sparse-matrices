@@ -1,0 +1,5 @@
+.codegraph/
+.work/
+.DS_Store
+bazel-*
+MODULE.bazel.lock

@@ -1,0 +1,3 @@
+module(name = "rattle_sparse_matrices")
+
+bazel_dep(name = "rattle")

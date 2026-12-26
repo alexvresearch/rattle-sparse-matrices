@@ -1,0 +1,27 @@
+from Prim.Native.Nat use ℕ
+from Rattle.sparse.types use Error, OneHot
+from Rattle.sparse.types.Error use Index, Shape
+from RattleGenerated.Prelude use None, Option, Some
+from RattleIeee.Convert use of_int
+from RattleIeee.Float use Float, binary64, fin
+from RattleIntegers.Integer use pos
+from native.Bool use eqb, ltb
+from native.List use get_or, length
+from std.Bool use Bool, cond, false, ◌&&◌
+from std.List use List, [], ◌∷◌
+
+abbrev pub index_fault : ℕ → List ℕ → Option Error
+index_fault width [] = None
+index_fault width (col ∷ tail) = cond (ltb col width) (index_fault width tail) (Some Index)
+
+abbrev pub weight_fault : ℕ → ℕ → Option Error
+weight_fault width size = cond (eqb width size) None (Some Shape)
+
+abbrev pub indicator : Bool → Option Float
+indicator active = Some (cond active (of_int binary64 (pos 1)) (fin false 0 (pos 0)))
+
+abbrev pub cell_at : OneHot → ℕ → ℕ → Option Float
+cell_at matrix row col =
+    cond (ltb row (length matrix.columns) && ltb col matrix.width)
+      (indicator (eqb (get_or matrix.columns row 0) col))
+      None

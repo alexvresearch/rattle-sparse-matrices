@@ -1,0 +1,94 @@
+//! One-hot matrices with one stored column index per row.
+
+#![targets("x86_64-linux")]
+#![never_panics]
+
+ghost { from Prim.Native.Nat use ℕ, ◌<◌ };
+ghost { from RattleGenerated.Prelude use Err, None, Ok, Some };
+ghost { from native.List use get_elem?, length };
+ghost { from std.Path use ◌≡◌ };
+
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum Error {
+    /// A column index is outside the matrix.
+    Index,
+    /// The number of weights differs from the number of columns.
+    Shape,
+}
+
+/// The only nonzero in row `i` is a one at `columns[i]`.
+#[derive(Clone, Debug, Drop, PartialEq, Eq)]
+pub struct OneHot {
+    width: usize,
+    columns: Vec<usize>,
+    ghost valid: { (i col : ℕ) → i < length columns → get_elem? columns i ≡ Some col → col < width },
+}
+
+impl OneHot {
+    /// Take ownership of the zero-based indices. An empty batch can have any width.
+    pub fn new(cols: usize, indices: Vec<usize>) -> Result<Self, Error>
+        ensures kept { (it : _) → result ≡ Ok it → (it.width ≡ cols) × (it.columns ≡ indices) }
+        ensures told {
+            elim result [
+              | Err error ↦ specs.index_fault cols indices ≡ Some error
+              | Ok _ ↦ specs.index_fault cols indices ≡ None
+              ]
+        }
+    {
+        let mut i = 0usize;
+        while i < indices.len() {
+            if indices[i] >= cols { return Err(Error::Index); }
+            i += 1;
+        }
+        Ok(Self { width: cols, columns: indices })
+    }
+
+    pub fn rows(&self) -> usize
+        ensures { result ≡ length self.now.columns }
+    { self.columns.len() }
+
+    pub fn cols(&self) -> usize
+        ensures { result ≡ self.now.width }
+    { self.width }
+
+    /// One zero-based column index per row, in input order.
+    pub fn indices(&self) -> &[usize]
+        ensures { result.now ≡ self.now.columns }
+    { &self.columns }
+
+    /// The indicator at (row, col), or None if either coordinate is outside the shape.
+    pub fn get(&self, row: usize, col: usize) -> Option<f64>
+        ensures { result ≡ specs.cell_at self.now row col }
+    {
+        if row < self.columns.len() && col < self.width {
+            if self.columns[row] == col { Some(1.0) } else { Some(0.0) }
+        } else {
+            None
+        }
+    }
+
+    /// Multiply by a column of weights, reading only the active weight in each row.
+    pub fn apply(&self, weights: &[f64]) -> Result<Vec<f64>, Error>
+        ensures scores {
+            (it : _) → result ≡ Ok it →
+            (length it ≡ length self.now.columns) ×
+            ((i col : ℕ) → i < length self.now.columns → get_elem? self.now.columns i ≡ Some col
+                → get_elem? it i ≡ get_elem? weights.now col)
+        }
+        ensures told {
+            elim result [
+              | Err error ↦ specs.weight_fault self.now.width (length weights.now) ≡ Some error
+              | Ok _ ↦ specs.weight_fault self.now.width (length weights.now) ≡ None
+              ]
+        }
+    {
+        if weights.len() != self.width { return Err(Error::Shape); }
+        let mut out = Vec::with_capacity(self.columns.len());
+        let mut i = 0usize;
+        while i < self.columns.len() {
+            out.push(weights[self.columns[i]]);
+            i += 1;
+        }
+        Ok(out)
+    }
+}

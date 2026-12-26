@@ -1,0 +1,19 @@
+//! Keep the fitted category order and store one column number per new row.
+use learning::OneHotEncoder;
+use sparse::OneHot;
+
+fn main() {
+    let encoder = OneHotEncoder::fit(&["west", "south", "north", "west"]).unwrap();
+    let categories = encoder.categories();
+    let labels = ["south", "west", "south", "north"];
+    let mut indices = Vec::new();
+    for label in labels {
+        let id = categories.iter().position(|name| name.as_str() == label).unwrap();
+        indices.push(id);
+    }
+    let rows = OneHot::new(categories.len(), indices).unwrap();
+    let weights = [-3., 2.5, 7.];
+    let contributions = rows.apply(&weights).unwrap();
+    assert_eq!(contributions, vec![2.5, 7., 2.5, -3.]);
+    println!("category contributions  {:?}", contributions);
+}

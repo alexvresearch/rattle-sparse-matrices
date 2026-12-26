@@ -1,0 +1,25 @@
+use sparse::{Error, OneHot};
+
+fn main() {
+    let batch = OneHot::new(4, vec![3, 0, 3, 2]).unwrap();
+    assert_eq!(batch.get(0, 3), Some(1.0));
+    assert_eq!(batch.get(1, 3), Some(0.0));
+    assert_eq!(batch.get(2, 4), None);
+    assert_eq!(batch.get(4, 1), None);
+    let huge = OneHot::new(usize::MAX, vec![0, usize::MAX - 1]).unwrap();
+    assert_eq!(huge.get(1, usize::MAX - 1), Some(1.0));
+    assert_eq!(huge.get(1, usize::MAX), None);
+    let scores = batch.apply(&[4.0, f64::NAN, -2.0, 1.25]).unwrap();
+    assert_eq!(scores, vec![1.25, 4.0, 1.25, -2.0]);
+    assert_eq!(batch.apply(&[0.0; 3]).unwrap_err(), Error::Shape);
+    assert_eq!(batch.apply(&[0.0; 5]).unwrap_err(), Error::Shape);
+    let none = OneHot::new(0, vec![]).unwrap();
+    assert!(none.apply(&[]).unwrap().is_empty());
+    let empty = OneHot::new(1, vec![]).unwrap();
+    assert_eq!(empty.apply(&[]).unwrap_err(), Error::Shape);
+    assert!(empty.apply(&[1.0]).unwrap().is_empty());
+    let single = OneHot::new(1, vec![0]).unwrap();
+    assert!(single.apply(&[f64::NAN]).unwrap()[0].is_nan());
+    assert_eq!(single.apply(&[-0.0]).unwrap()[0].to_bits(), (-0.0f64).to_bits());
+    println!("one-hot scores and weight checks ok");
+}

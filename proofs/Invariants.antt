@@ -1,0 +1,27 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.sparse.crate.given {𝓁} as goal
+use Rattle.sparse.specs as specs
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use Some
+from native.List use drop, get_elem?, length
+from std.Path use ◌≡◌
+
+abbrev pub impl-OneHot-new : goal.impl-OneHot-new-given {0}
+impl-OneHot-new = record {
+  loop-i = λ now. record {
+    inside : now.i ≤ length now.indices;
+    checked : (j col : ℕ) → j < now.i → get_elem? now.indices j ≡ Some col → col < now.cols;
+    remaining : specs.index_fault now.cols (drop now.i now.indices) ≡ specs.index_fault now.cols now.indices;
+  };
+}
+
+abbrev pub impl-OneHot-apply : goal.impl-OneHot-apply-given {0}
+impl-OneHot-apply = record {
+  loop-i = λ now. record {
+    inside : now.i ≤ length now.self.now.columns;
+    long : length now.out ≡ now.i;
+    scores : (j col : ℕ) → j < now.i → get_elem? now.self.now.columns j ≡ Some col
+      → get_elem? now.out j ≡ get_elem? now.weights.now col;
+  };
+}

@@ -1,0 +1,88 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.sparse.crate.needs {𝓁} as goal
+use Rattle.sparse.specs as specs
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌<◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, drop_next
+from RattleGenerated.Prelude use None, Some
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from native.List use drop_of_length-le, get_elem?, get_elem?-eq-get_or, get_or, length, length-append
+from std.Bool use Bool, cond, false, ◌&&◌
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ◌≡◌, ◌∙◌, ap, ap₂, refl, sym
+
+pub ruleset default_tactic = (auto, drop_next, drop_of_length-le)
+
+pub impl-OneHot-get-returns : goal.impl-OneHot-get-returns-goal
+impl-OneHot-get-returns known =
+    let columns = known.args.self.now.columns in
+    let width = known.args.self.now.width in
+    let row = known.args.row in
+    let col = known.args.col in
+    let count = known.len.ensures.value in
+    let mark = specs.indicator (eqb (get_or columns row 0) col) in
+    let show = λ (inside : Bool). cond inside mark None in
+    elim known.after-if-row-len.branch [
+      | inl way ↦
+          let below = way.if-row-len.is in
+          let good = ap₂ (λ a b. a && b)
+            ((ltb-eq-true_iff row (length columns)).1 (omega only (count, below)))
+            ((ltb-eq-true_iff col width).1 way.if-col-width.is) in
+          let at = ap (λ xs. get_elem? xs row) (sym way.deref.ensures.value) ∙ way.element-value.is in
+          let same = get_elem?-eq-get_or columns 0 (at_bound columns row at) in
+          let active : get_or columns row 0 ≡ way.element-value.value = grind only (same, at) in
+          let index = way.element-value.value in
+          let unit : way.if-deref-col.value ≡ specs.indicator (eqb index col) = elim way.if-deref-col.branch [
+            | inl hit ↦ hit.value-is ∙ sym (ap specs.indicator ((eqb-eq-true_iff index col).1 hit.if-deref-col.is))
+            | inr miss ↦ miss.value-is ∙ sym (ap specs.indicator ((eqb-eq-false_iff index col).1 miss.if-deref-col.is))
+            ] in
+          way.value-is ∙ unit ∙ ap (λ k. specs.indicator (eqb k col)) (sym active) ∙ sym (ap show good)
+      | inr way ↦
+          let outside : (ltb row (length columns) && ltb col width) ≡ false = elim way.not-then-row-len.branch [
+            | inl past ↦
+                let high = past.if-row-len.is in
+                ap (λ b. b && ltb col width) ((ltb-eq-false_iff row (length columns)).1 (omega only (high, count)))
+            | inr past ↦
+                let below = past.if-row-len.is in
+                ap₂ (λ a b. a && b)
+                  ((ltb-eq-true_iff row (length columns)).1 (omega only (below, count)))
+                  ((ltb-eq-false_iff col width).1 past.if-col-width.is)
+            ] in
+          way.value-is ∙ sym (ap show outside)
+      ]
+
+-- All earlier scores survive a push. The new score occupies the last slot.
+before : {A : Type 0} (xs : List A) (x : A) (i : ℕ) → i < length xs → get_elem? (xs ++ [ x ]) i ≡ get_elem? xs i
+before [] x i less = absurd (omega only less)
+before (_ ∷ _) x zero less = refl
+before (_ ∷ tail) x (suc i) less = before tail x i (omega only less)
+
+last : {A : Type 0} (xs : List A) (x : A) → get_elem? (xs ++ [ x ]) (length xs) ≡ Some x
+last [] x = refl
+last (_ ∷ tail) x = last tail x
+
+pub impl-OneHot-apply-loop-i-preserved : goal.impl-OneHot-apply-loop-i-preserved-goal
+impl-OneHot-apply-loop-i-preserved known =
+    let old = known.loop-i.invariant in
+    let i = known.loop-i.i in
+    let out = known.loop-i.out in
+    let next = known.i.is in
+    let pushed = known.push.ensures.value in
+    let active = ap (λ xs. get_elem? xs i) (sym known.deref.ensures.value) ∙ known.element-value.is in
+    let weight = known.element-weights.value in
+    record {
+      inside = omega only (at_bound known.args.self.now.columns i active, next);
+      long = ap length pushed ∙ length-append out [ weight ] ∙ ap (λ n. n + 1) old.long ∙ sym next;
+      scores = λ j col less at.
+        let cases : (j < i) ⊎ (j ≡ i) = omega only (less, next) in
+        ap (λ xs. get_elem? xs j) pushed ∙
+          elim cases [
+            | inl prior ↦ before out weight j (omega only (prior, old.long)) ∙ old.scores j col prior at
+            | inr here ↦
+                let same : known.element-value.value ≡ col = grind only (here, at, active) in
+                ap (get_elem? (out ++ [ weight ])) (here ∙ sym old.long)
+                  ∙ last out weight ∙ sym known.element-weights.is ∙ ap (get_elem? known.args.weights.now) same
+            ];
+    }

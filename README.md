@@ -4,6 +4,7 @@
   <a href="#quick-start">Quick start</a> ·
   <a href="#one-hot-matrices">One-hot matrices</a> ·
   <a href="#compressed-sparse-rows">Compressed rows</a> ·
+  <a href="#assemble-unsorted-triples">Triples</a> ·
   <a href="#score-an-encoded-category">Learning</a> ·
   <a href="#verification">Verification</a> ·
   <a href="LICENSE">Apache 2.0</a>
@@ -122,6 +123,38 @@ separately in binary64. An explicit zero times NaN gives NaN while an
 omitted entry contributes nothing. The arithmetic contracts leave NaN
 payloads unspecified.
 
+## Assemble unsorted triples
+
+On `main`, use `Csr::from_triplets(rows, cols, &entries)` when observations
+arrive out of order. Each entry gives a zero-based row, a zero-based column
+and a binary64 value. The [checkout example](examples/triplets.rt) builds
+the same orders as above from scans across several lanes.
+
+```rust
+let scans = [
+    (2, 3, 1.), (0, 2, 1.), (2, 0, 2.), (0, 0, 1.),
+    (2, 1, 4.), (0, 0, 2.),
+];
+let orders = Csr::from_triplets(3, 4, &scans).unwrap();
+assert_eq!(orders.offsets(), &[0, 2, 2, 5][..]);
+assert_eq!(orders.indices(), &[0, 2, 0, 1, 3][..]);
+assert_eq!(orders.values(), &[3., 1., 2., 4., 1.][..]);
+```
+
+Run `./run examples/triplets.rt`. Two scans of apples for order 0 give
+one stored quantity of three. Order 1 stays empty. Each row stores its
+columns in increasing order. At each coordinate the first value starts
+the sum. Each later value adds to it in input order with one binary64
+rounding. Cancellation leaves an explicit zero. NaN payloads are unspecified.
+
+The temporary table uses 24 bytes per row on x86-64. More than
+384,307,168,202,282,325 rows gives `Error::Shape` before allocation.
+Otherwise a row or column outside the declared shape gives `Error::Index`.
+Storage scales with rows and distinct coordinates, independently of width.
+Inserting a new largest column in its row takes amortized constant time.
+Out-of-order entries can scan and shift earlier entries in that row.
+A single long row in reverse order takes quadratic time.
+
 ## Score an encoded category
 
 On `main`, `Csr::from_optional(cols, &indices)` accepts a slice of
@@ -165,13 +198,9 @@ indicator matrix.
 Run `./run test` for the [runtime tests](tests) and `./run prove` for
 the AnTT checks on `//:sparse`. The [contracts](src/lib.rt) cover index
 validation, layout, shape, lookup, each selected weight, the arrays built
-from optional indices, the operation order in both products and the
-returned errors.
+from optional indices and unsorted triples, the operation order in both
+products and duplicate sums, and the returned errors.
 Storage and runtime bounds follow from the implementation and sit outside
 the contracts.
 The runner compiles examples and tests with `--unproved`.
 `./run check` runs the tests, examples and proofs.
-
-## Next steps
-
-Support building compressed rows from unsorted feature pairs.

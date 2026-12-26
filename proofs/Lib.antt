@@ -10,9 +10,9 @@ from Rattle.sparse.types.Error use Index
 from RattleIeee.Arithmetic use add, mul
 from RattleIeee.Float use Float, binary64
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
-from native.List use drop, drop_of_length-le, get_elem?, get_elem?-eq-get_or, get_or, get_or-append, get_or-replicate, get_or-set-ne, get_or-set_same, length, length-append, length-set, set
+from native.List use drop, drop_of_length-le, get_elem?, get_elem?-eq-get_or, get_or, get_or-append, get_or-replicate, get_or-set-ne, get_or-set_same, length, length-append, length-set, set, take
 from std.Bool use Bool, cond, false, true, ◌&&◌
-from std.List use List, [], ◌∷◌, ◌++◌
+from std.List use List, map-append, [], ◌∷◌, ◌++◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ◌≡◌, ◌∙◌, ap, ap₂, refl, subst, sym
 
@@ -44,7 +44,20 @@ layout-last offsets indices (suc i) many =
     let same : i ≡ suc i - 1 = omega in
     ap (λ j. specs.layout offsets indices (suc j)) same
 
-pub ruleset default_tactic = (auto, length-append, drop_next, drop_of_length-le, ordered-last, ordered-short, layout-last)
+pub merge-last : (xs : specs.Row) (col : ℕ) (x : Float) (k : ℕ) → 0 < k →
+    specs.merge xs col x k ≡
+      let old = get_or xs (k - 1) (0, specs.nought) in
+      cond (eqb old.0 col) (set xs (k - 1) (col, add binary64 old.1 x))
+        (cond (ltb old.0 col) (take k xs ++ (col, x) ∷ drop k xs) (specs.merge xs col x (k - 1)))
+merge-last xs col x zero positive = absurd (omega only positive)
+merge-last xs col x (suc i) positive =
+    let same : i ≡ suc i - 1 = omega in
+    ap (λ j. let old = get_or xs j (0, specs.nought) in
+      cond (eqb old.0 col) (set xs j (col, add binary64 old.1 x))
+        (cond (ltb old.0 col) (take (suc i) xs ++ (col, x) ∷ drop (suc i) xs) (specs.merge xs col x j))) same
+
+pub ruleset default_tactic = (auto, length-append, drop_next, drop_of_length-le,
+    ordered-last, ordered-short, layout-last, merge-last, get_elem?-eq-get_or)
 
 pub impl-OneHot-get-returns : goal.impl-OneHot-get-returns-goal
 impl-OneHot-get-returns known =
@@ -338,3 +351,194 @@ impl-Csr-from_optional-loop-i-preserved known =
         (ap (λ xs. get_elem? xs j) (sym kept) ∙ found);
       remaining = ap (λ k. specs.optional_fault width (drop k indices)) known.i.is ∙ sym step ∙ old.remaining;
     }
+
+-- Each insertion or update uses a checked column. This property also
+-- holds for the partial row while the insertion point moves left.
+bounded-cons : (w : ℕ) (x : ℕ × Float) (xs : specs.Row) → x.0 < w → specs.Bounded w xs → specs.Bounded w (x ∷ xs)
+bounded-cons w x xs ok old zero y less at =
+    let same : y ≡ x = grind only at in subst (λ it. it.0 < w) (sym same) ok
+bounded-cons w x xs ok old (suc j) y less at = old j y (omega only less) at
+
+bounded-tail : (w : ℕ) (x : ℕ × Float) (xs : specs.Row) → specs.Bounded w (x ∷ xs) → specs.Bounded w xs
+bounded-tail w x xs old j y less at = old (suc j) y (omega only less) at
+
+bounded-insert : (w : ℕ) (xs : specs.Row) (i : ℕ) (x : ℕ × Float) → specs.Bounded w xs → x.0 < w →
+    specs.Bounded w (take i xs ++ x ∷ drop i xs)
+bounded-insert w xs zero x old ok = bounded-cons w x xs ok old
+bounded-insert w [] (suc i) x old ok = bounded-cons w x [] ok old
+bounded-insert w (y ∷ ys) (suc i) x old ok =
+    bounded-cons w y (take i ys ++ x ∷ drop i ys) (old 0 y omega refl)
+      (bounded-insert w ys i x (bounded-tail w y ys old) ok)
+
+bounded-set : (w : ℕ) (xs : specs.Row) (i : ℕ) (x : ℕ × Float) → specs.Bounded w xs → x.0 < w →
+    specs.Bounded w (set xs i x)
+bounded-set w [] i x old ok = old
+bounded-set w (y ∷ ys) zero x old ok = bounded-cons w x ys ok (bounded-tail w y ys old)
+bounded-set w (y ∷ ys) (suc i) x old ok =
+    bounded-cons w y (set ys i x) (old 0 y omega refl)
+      (bounded-set w ys i x (bounded-tail w y ys old) ok)
+
+bounded-choice : (w : ℕ) (b : Bool) (xs ys : specs.Row) → specs.Bounded w xs → specs.Bounded w ys →
+    specs.Bounded w (cond b xs ys)
+bounded-choice w true xs ys left right = left
+bounded-choice w false xs ys left right = right
+
+bounded-merge : (w : ℕ) (xs : specs.Row) (col : ℕ) (x : Float) (k : ℕ) → specs.Bounded w xs → col < w →
+    specs.Bounded w (specs.merge xs col x k)
+bounded-merge w xs col x zero old ok = bounded-cons w (col, x) xs ok old
+bounded-merge w xs col x (suc i) old ok =
+    let prior = get_or xs i (0, specs.nought) in
+    let sum : ℕ × Float = (col, add binary64 prior.1 x) in
+    let added = take (suc i) xs ++ (col, x) ∷ drop (suc i) xs in
+    let tail = specs.merge xs col x i in
+    bounded-choice w (eqb prior.0 col) (set xs i sum) (cond (ltb prior.0 col) added tail)
+      (bounded-set w xs i sum old ok)
+      (bounded-choice w (ltb prior.0 col) added tail (bounded-insert w xs (suc i) (col, x) old ok)
+        (bounded-merge w xs col x i old ok))
+
+good-more : (width : ℕ) (table : specs.Table) → specs.Good width table → specs.Good width (table ++ [ [] ])
+good-more width table old r inside =
+    let cases : (r < length table) ⊎ (r ≡ length table) = omega only (inside, length-append table [ [] ]) in
+    elim cases [
+      | inl before ↦ subst (specs.Bounded width) (sym (get_or-append table [ [] ] [] r before)) (old r before)
+      | inr here ↦
+          let same = ap (λ k. get_or (table ++ [ [] ]) k []) here
+            ∙ read (table ++ [ [] ]) (length table) [] (last table []) in
+          subst (specs.Bounded width) (sym same) (λ j x less at. absurd (omega only less))
+      ]
+
+good-place : (width : ℕ) (table : specs.Table) (t : specs.Triple) → specs.Good width table →
+    t.0 < length table → t.1 < width → specs.Good width (specs.place table t)
+good-place width table t old inside ok r less =
+    let xs = get_or table t.0 [] in
+    let row = specs.merge xs t.1 (specs.number t.2) (length xs) in
+    let result = set table t.0 row in
+    elim (same_or_not t.0 r) [
+      | inl same ↦
+          let here = ap (λ j. get_or result j []) (sym same) ∙ get_or-set_same table t.0 row [] inside in
+          subst (specs.Bounded width) (sym here)
+            (bounded-merge width xs t.1 (specs.number t.2) (length xs) (old t.0 inside) ok)
+      | inr other ↦
+          subst (specs.Bounded width) (sym (get_or-set-ne table t.0 r row [] other))
+            (old r (omega only (less, length-set table t.0 row)))
+      ]
+
+pub write_row-loop-j-preserved : goal.write_row-loop-j-preserved-goal
+write_row-loop-j-preserved known =
+    let old = known.loop-j.invariant in
+    let j = known.loop-j.j in
+    let row = known.args.row.now in
+    let cols = known.loop-j.columns in
+    let vals = known.loop-j.values in
+    let pair = known.element-row.value in
+    let entry = read row j (0, specs.nought) known.element-row.is in
+    let val = known.plain.result in
+    let next : known.j.result ≡ suc j = omega only known.j.is in
+    let pushed = known.push.ensures.value in
+    let stored = known.push-2.ensures.value in
+    let size = ap length pushed ∙ length-append cols [ pair.0 ] in
+    let count = ap length stored ∙ length-append vals [ val ] in
+    record {
+      inside = omega only (at_bound row j known.element-row.is, known.j.is);
+      paired = omega only (size, count, old.paired);
+      grew = omega only (size, old.grew);
+      indices = pushed ∙ ap₂ (λ xs p. xs ++ [ p.0 ]) old.indices (sym entry)
+        ∙ sym (ap (specs.write_cols known.args.columns.old row) next);
+      entries = ap specs.numbers stored ∙ map-append specs.number vals [ val ]
+        ∙ ap₂ (λ xs x. xs ++ [ x ]) old.entries (known.plain.ensures.value ∙ ap (λ p. p.1) (sym entry))
+        ∙ sym (ap (specs.write_vals (specs.numbers known.args.values.old) row) next);
+      valid = λ width ok valid.
+        let bound = ok j pair (at_bound row j known.element-row.is) known.element-row.is in
+        let check = (ltb-eq-true_iff pair.0 width).1 bound in
+        subst (specs.Valid width) (sym pushed)
+          (extend-columns cols width (Some pair.0) check (old.valid width ok valid)).1;
+    }
+
+pub impl-Csr-2-from_triplets-loop-n-preserved : goal.impl-Csr-2-from_triplets-loop-n-preserved-goal
+impl-Csr-2-from_triplets-loop-n-preserved known =
+    let table = known.loop-n.table in
+    let old = known.loop-n.invariant in
+    let n = known.loop-n.n in
+    let next : known.n.result ≡ suc n = omega only known.n.is in
+    let more : known.borrow-push.new ≡ table ++ [ [] ] =
+      known.push.ensures.value ∙ ap (λ xs. table ++ [ xs ]) known.new.ensures.value in
+    record {
+      inside = omega only (known.loop-n-test.is, known.n.is);
+      size = ap length more ∙ length-append table [ [] ] ∙ ap (λ k. k + 1) old.size ∙ sym known.n.is;
+      empty = more ∙ ap (λ xs. xs ++ [ [] ]) old.empty ∙ sym (ap specs.empty_rows next);
+      good = subst (specs.Good known.args.cols) (sym more) (good-more known.args.cols table old.good);
+    }
+
+pub impl-Csr-2-from_triplets-loop-i-preserved : goal.impl-Csr-2-from_triplets-loop-i-preserved-goal
+impl-Csr-2-from_triplets-loop-i-preserved known =
+    let table = known.loop-i.table in
+    let old = known.loop-i.invariant in
+    let i = known.loop-i.i in
+    let ts = known.args.triples.now in
+    let t = known.element-triples.value in
+    let at = known.element-triples.is in
+    let inside = at_bound ts i at in
+    let ok = known.coordinates_ok.ensures.checked known.if-not-coordinates_ok.is i t inside at in
+    let next : known.i.result ≡ suc i = omega only known.i.is in
+    let xs = get_or table t.0 [] in
+    let row = specs.merge xs t.1 (specs.number t.2) (length xs) in
+    let prior = read table t.0 []
+      (ap (λ ys. get_elem? ys t.0) (sym known.deref_mut.ensures.before) ∙ known.element-value.is) in
+    let merged = known.accumulate.ensures.value
+      ∙ ap (λ ys. specs.merge ys t.1 (specs.number t.2) (length ys)) (sym prior) in
+    let changed : known.borrow-deref_mut.new ≡ specs.place table t =
+      sym known.deref_mut.ensures.after ∙ known.end-value ∙
+        ap₂ (λ ys x. set ys t.0 x) known.deref_mut.ensures.before merged in
+    record {
+      inside = omega only (inside, known.i.is);
+      size = ap length changed ∙ length-set table t.0 row ∙ old.size;
+      done = changed ∙ ap₂ specs.place old.done (sym (read ts i (0, 0, specs.nought) at))
+        ∙ sym (ap (specs.buckets known.args.rows ts) next);
+      good = subst (specs.Good known.args.cols) (sym changed)
+        (good-place known.args.cols table t old.good (omega only (ok.0, old.size)) ok.1);
+    }
+
+pub impl-Csr-2-from_triplets-loop-r-preserved : goal.impl-Csr-2-from_triplets-loop-r-preserved-goal
+impl-Csr-2-from_triplets-loop-r-preserved known =
+    let table = known.loop-i.table in
+    let old = known.loop-r.invariant in
+    let r = known.loop-r.r in
+    let offsets = known.loop-r.offsets in
+    let columns = known.loop-r.columns in
+    let result = known.write_row.ensures in
+    let row = read table r [] (ap (λ xs. get_elem? xs r) (sym known.deref.ensures.value) ∙ known.element-value.is)
+      ∙ sym known.deref-2.ensures.value in
+    let added = known.borrow-write_row.new in
+    let n = length added in
+    let next : known.r.result ≡ suc r = omega only known.r.is in
+    let indices : added ≡ specs.row_cols table (suc r) = result.indices
+      ∙ ap₂ (λ xs ys. specs.write_cols xs ys (length ys)) old.indices (sym row) in
+    let pushed : known.borrow-push-3.new ≡ offsets ++ [ n ] =
+      known.push-3.ensures.value ∙ ap (λ k. offsets ++ [ k ]) known.len-count.ensures.value in
+    let end : known.r.result ≡ length offsets = known.r.is ∙ sym old.size in
+    let bounds = extend-bounds offsets r n old.size (omega only (old.final, result.grew))
+      (λ j less. ((old.bounds j less).0, omega only ((old.bounds j less).1, result.grew))) in
+    let ok = known.loop-i.invariant.good r (omega only (known.loop-i.invariant.size, known.loop-r-test.is)) in
+    record {
+      inside = omega only (known.loop-r-test.is, known.r.is);
+      size = ap length pushed ∙ length-append offsets [ n ] ∙ ap (λ k. k + 1) (sym end);
+      paired = result.paired;
+      pointers = pushed ∙ ap₂ (λ xs k. xs ++ [ k ]) old.pointers (ap length indices)
+        ∙ sym (ap (specs.row_starts table) next);
+      indices = indices ∙ sym (ap (specs.row_cols table) next);
+      entries = result.entries ∙ ap₂ (λ xs ys. specs.write_vals xs ys (length ys)) old.entries (sym row)
+        ∙ sym (ap (specs.row_vals table) next);
+      final = ap₂ (λ xs j. get_or xs j 0) pushed end ∙ read (offsets ++ [ n ]) (length offsets) 0 (last offsets n);
+      bounds = λ j less. subst (λ xs. (get_or xs j 0 ≤ get_or xs (j + 1) 0) × (get_or xs (j + 1) 0 ≤ n))
+        (sym pushed) (bounds j (omega only (less, known.r.is)));
+      checked = result.valid known.args.cols (subst (specs.Bounded known.args.cols) row ok) old.checked;
+    }
+
+pub impl-Csr-2-from_triplets-in_bounds-value : goal.impl-Csr-2-from_triplets-in_bounds-value-goal
+impl-Csr-2-from_triplets-in_bounds-value known =
+    let i = known.loop-i.i in
+    let t = known.element-triples.value in
+    let at = known.element-triples.is in
+    let inside = at_bound known.args.triples.now i at in
+    let ok = known.coordinates_ok.ensures.checked known.if-not-coordinates_ok.is i t inside at in
+    omega only (ok.0, known.loop-i.invariant.size, ap length known.deref_mut.ensures.before)

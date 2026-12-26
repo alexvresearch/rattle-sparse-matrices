@@ -13,7 +13,7 @@ ghost { from std.Path use ◌≡◌ };
 
 #[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
 pub enum Error {
-    /// A column index is outside the matrix.
+    /// A row or column index is outside the matrix.
     Index,
     /// The dimensions do not fit, or the compressed row layout is invalid.
     Shape,
@@ -318,3 +318,105 @@ impl Csr {
 fn plain(value: MaybeNan<f64>) -> f64
     ensures { specs.number result ≡ value }
 { f64::from_bits(value.to_bits()) }
+// One Vec header per row. Each contains a pointer, a length and a capacity.
+const MAX_BUCKETS: usize = 384_307_168_202_282_325;
+
+fn coordinates_ok(rows: usize, cols: usize, triples: &[(usize, usize, f64)]) -> bool
+    ensures accepted { result ≡ specs.inside rows cols triples.now }
+    ensures checked { result ≡ true → specs.Coordinates rows cols triples.now }
+{
+    let mut i = 0usize;
+    while i < triples.len() {
+        let t = triples[i];
+        if t.0 >= rows { return false; }
+        if t.1 >= cols { return false; }
+        i += 1;
+    }
+    true
+}
+
+// Search from the end so a new high column takes just one comparison.
+fn accumulate(row: &mut Vec<(usize, MaybeNan<f64>)>, col: usize, value: f64)
+    ensures { row.new ≡ specs.merge row.old col (specs.number value) (length row.old) }
+{
+    let x = MaybeNan::new(value);
+    let mut k = row.len();
+    while k > 0 {
+        let p = k - 1;
+        let prior = row[p];
+        if prior.0 == col {
+            row[p] = (col, prior.1 + x);
+            return;
+        }
+        if prior.0 < col {
+            row.insert(k, (col, x));
+            return;
+        }
+        k = p;
+    }
+    row.insert(0, (col, x));
+}
+
+fn write_row(row: &[(usize, MaybeNan<f64>)], columns: &mut Vec<usize>, values: &mut Vec<f64>)
+    requires paired { length columns.old ≡ length values.old }
+    ensures paired { length columns.new ≡ length values.new }
+    ensures grew { length columns.old ≤ length columns.new }
+    ensures indices { columns.new ≡ specs.write_cols columns.old row.now (length row.now) }
+    ensures entries { specs.numbers values.new ≡ specs.write_vals (specs.numbers values.old) row.now (length row.now) }
+    ensures valid { (width : ℕ) → specs.Bounded width row.now → specs.Valid width columns.old → specs.Valid width columns.new }
+{
+    let mut j = 0usize;
+    while j < row.len() {
+        let entry = row[j];
+        columns.push(entry.0);
+        values.push(plain(entry.1));
+        j += 1;
+    }
+}
+
+impl Csr {
+    /// Assemble zero-based (row, column, value) triples in any order.
+    /// Add repeats to the first value in input order and keep explicit zeros.
+    /// An oversized row table gives Error::Shape before checking coordinates.
+    pub fn from_triplets(rows: usize, cols: usize, triples: &[(usize, usize, f64)]) -> Result<Self, Error>
+        ensures kept {
+            (it : _) → result ≡ Ok it → (it.width ≡ cols) × (length it.offsets ≡ rows + 1) ×
+            (it.offsets ≡ specs.row_starts (specs.buckets rows triples.now (length triples.now)) rows) ×
+            (it.columns ≡ specs.row_cols (specs.buckets rows triples.now (length triples.now)) rows) ×
+            (specs.numbers it.values ≡ specs.row_vals (specs.buckets rows triples.now (length triples.now)) rows)
+        }
+        ensures told {
+            elim result [
+              | Err error ↦ specs.triplet_fault rows cols triples.now ≡ Some error
+              | Ok _ ↦ specs.triplet_fault rows cols triples.now ≡ None
+              ]
+        }
+    {
+        if rows > MAX_BUCKETS { return Err(Error::Shape); }
+        if !coordinates_ok(rows, cols, triples) { return Err(Error::Index); }
+        let mut table = Vec::with_capacity(rows);
+        let mut n = 0usize;
+        while n < rows {
+            table.push(Vec::new());
+            n += 1;
+        }
+        let mut i = 0usize;
+        while i < triples.len() {
+            let t = triples[i];
+            accumulate(&mut table[t.0], t.1, t.2);
+            i += 1;
+        }
+        let mut offsets = Vec::with_capacity(rows + 1);
+        offsets.push(0);
+        let mut columns = Vec::new();
+        let mut values = Vec::new();
+        let mut r = 0usize;
+        while r < rows {
+            write_row(&table[r], &mut columns, &mut values);
+            let count = columns.len();
+            offsets.push(count);
+            r += 1;
+        }
+        Ok(Self { width: cols, offsets, columns, values })
+    }
+}

@@ -1,4 +1,4 @@
-from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌<◌
 from Rattle.sparse.types use Error, OneHot, Csr
 from Rattle.sparse.types.Error use Index, Shape
 from RattleGenerated.Prelude use None, Option, Some
@@ -7,9 +7,10 @@ from RattleIeee.Float use Float, binary64, fin, canonicalize
 from RattleIntegers.Integer use pos
 from RattleIeee.Arithmetic use add, mul
 from native.Bool use eqb, ltb
-from native.List use get_or, length, replicate
+from native.List use get_elem?, get_or, length, replicate, set, take, drop
 from std.Bool use Bool, cond, true, false, ◌&&◌
-from std.List use List, [], ◌∷◌, ◌++◌
+from std.Path use ◌≡◌
+from std.List use List, map, [], ◌∷◌, ◌++◌
 
 abbrev pub index_fault : ℕ → List ℕ → Option Error
 index_fault width [] = None
@@ -127,3 +128,80 @@ pointers indices (suc i) = pointers indices i ++ [ length (active indices (suc i
 
 abbrev pub ones : ℕ → List Float
 ones n = replicate n (of_int binary64 (pos 1))
+
+-- The model folds triples left to right into one sorted list per row.
+-- A pair contains a column and the accumulated binary64 value.
+abbrev pub Triple : Type 0
+Triple = ℕ × ℕ × Float
+abbrev pub Row : Type 0
+Row = List (ℕ × Float)
+abbrev pub Table : Type 0
+Table = List Row
+
+abbrev pub inside : ℕ → ℕ → List Triple → Bool
+inside rows cols [] = true
+inside rows cols (t ∷ rest) =
+    cond (ltb t.0 rows) (cond (ltb t.1 cols) (inside rows cols rest) false) false
+
+abbrev pub Coordinates : ℕ → ℕ → List Triple → Type 0
+Coordinates rows cols ts = (i : ℕ) (t : Triple) → i < length ts → get_elem? ts i ≡ Some t →
+    (t.0 < rows) × (t.1 < cols)
+
+abbrev pub triplet_fault : ℕ → ℕ → List Triple → Option Error
+triplet_fault rows cols ts =
+    cond (ltb 384307168202282325 rows) (Some Shape) (cond (inside rows cols ts) None (Some Index))
+
+abbrev pub Valid : ℕ → List ℕ → Type 0
+Valid width xs = (j col : ℕ) → j < length xs → get_elem? xs j ≡ Some col → col < width
+
+abbrev pub Bounded : ℕ → Row → Type 0
+Bounded width row = (j : ℕ) (x : ℕ × Float) → j < length row → get_elem? row j ≡ Some x → x.0 < width
+
+abbrev pub Good : ℕ → Table → Type 0
+Good width table = (r : ℕ) → r < length table → Bounded width (get_or table r [])
+
+abbrev pub empty_rows : ℕ → Table
+empty_rows zero = []
+empty_rows (suc i) = empty_rows i ++ [ [] ]
+
+abbrev pub merge : Row → ℕ → Float → ℕ → Row
+merge row col x zero = (col, x) ∷ row
+merge row col x (suc p) =
+    let old = get_or row p (0, nought) in
+    cond (eqb old.0 col) (set row p (col, add binary64 old.1 x))
+        (cond (ltb old.0 col) (take (suc p) row ++ (col, x) ∷ drop (suc p) row)
+          (merge row col x p))
+
+abbrev pub place : Table → Triple → Table
+place table t =
+    let row = get_or table t.0 [] in
+    set table t.0 (merge row t.1 (number t.2) (length row))
+
+abbrev pub buckets : ℕ → List Triple → ℕ → Table
+buckets rows ts zero = empty_rows rows
+buckets rows ts (suc i) = place (buckets rows ts i) (get_or ts i (0, 0, nought))
+
+abbrev pub numbers : List Float → List Float
+numbers = map number
+
+abbrev pub write_cols : List ℕ → Row → ℕ → List ℕ
+write_cols xs row zero = xs
+write_cols xs row (suc i) = write_cols xs row i ++ [ (get_or row i (0, nought)).0 ]
+
+abbrev pub write_vals : List Float → Row → ℕ → List Float
+write_vals xs row zero = xs
+write_vals xs row (suc i) = write_vals xs row i ++ [ (get_or row i (0, nought)).1 ]
+
+abbrev pub row_cols : Table → ℕ → List ℕ
+row_cols table zero = []
+row_cols table (suc r) =
+    let row = get_or table r [] in write_cols (row_cols table r) row (length row)
+
+abbrev pub row_vals : Table → ℕ → List Float
+row_vals table zero = []
+row_vals table (suc r) =
+    let row = get_or table r [] in write_vals (row_vals table r) row (length row)
+
+abbrev pub row_starts : Table → ℕ → List ℕ
+row_starts table zero = [ 0 ]
+row_starts table (suc r) = row_starts table r ++ [ length (row_cols table (suc r)) ]

@@ -97,3 +97,63 @@ impl-Csr-from_optional = record {
     remaining : specs.optional_fault now.cols (drop now.i now.indices.now) ≡ specs.optional_fault now.cols now.indices.now;
   };
 }
+
+abbrev pub coordinates_ok : goal.coordinates_ok-given {0}
+coordinates_ok = record {
+  loop-i = λ now. record {
+    inside : now.i ≤ length now.triples.now;
+    checked : (j : ℕ) (t : specs.Triple) → j < now.i → get_elem? now.triples.now j ≡ Some t →
+      (t.0 < now.rows) × (t.1 < now.cols);
+    remaining : specs.inside now.rows now.cols (drop now.i now.triples.now) ≡ specs.inside now.rows now.cols now.triples.now;
+  };
+}
+
+abbrev pub accumulate : goal.accumulate-given {0}
+accumulate = record {
+  loop-k = λ now. record {
+    inside : now.k ≤ length now.row.old;
+    same : now.row.old ≡ now.args.row.old;
+    pending : specs.merge now.row.old now.col now.x now.k ≡ specs.merge now.row.old now.col now.x (length now.row.old);
+  };
+}
+
+abbrev pub write_row : goal.write_row-given {0}
+write_row = record {
+  loop-j = λ now. record {
+    inside : now.j ≤ length now.row.now;
+    paired : length now.columns.old ≡ length now.values.old;
+    grew : length now.args.columns.old ≤ length now.columns.old;
+    indices : now.columns.old ≡ specs.write_cols now.args.columns.old now.row.now now.j;
+    entries : specs.numbers now.values.old ≡ specs.write_vals (specs.numbers now.args.values.old) now.row.now now.j;
+    valid : (width : ℕ) → specs.Bounded width now.row.now → specs.Valid width now.args.columns.old →
+      specs.Valid width now.columns.old;
+  };
+}
+
+abbrev pub impl-Csr-2-from_triplets : goal.impl-Csr-2-from_triplets-given {0}
+impl-Csr-2-from_triplets = record {
+  loop-n = λ now. record {
+    inside : now.n ≤ now.rows;
+    size : length now.table ≡ now.n;
+    empty : now.table ≡ specs.empty_rows now.n;
+    good : specs.Good now.cols now.table;
+  };
+  loop-i = λ now. record {
+    inside : now.i ≤ length now.triples.now;
+    size : length now.table ≡ now.rows;
+    done : now.table ≡ specs.buckets now.rows now.triples.now now.i;
+    good : specs.Good now.cols now.table;
+  };
+  loop-r = λ now. record {
+    inside : now.r ≤ now.rows;
+    size : length now.offsets ≡ now.r + 1;
+    paired : length now.columns ≡ length now.values;
+    pointers : now.offsets ≡ specs.row_starts now.table now.r;
+    indices : now.columns ≡ specs.row_cols now.table now.r;
+    entries : specs.numbers now.values ≡ specs.row_vals now.table now.r;
+    final : get_or now.offsets now.r 0 ≡ length now.columns;
+    bounds : (j : ℕ) → j < now.r → (get_or now.offsets j 0 ≤ get_or now.offsets (j + 1) 0)
+      × (get_or now.offsets (j + 1) 0 ≤ length now.columns);
+    checked : specs.Valid now.cols now.columns;
+  };
+}

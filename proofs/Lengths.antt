@@ -1,0 +1,20 @@
+from Rattle.core.specs.Lemmas.Auto use auto
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌≤◌, ◌<◌
+from Rattle.sparse.specs use advanced, blank, listing
+from RattleIeee.Float use Float
+from native.List use length, length-append
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, sym, ◌≡◌, ◌∙◌
+
+pub advanced-size : (a : List Float) (by : Float) (b : List Float) (n : ℕ) → length a ≡ n → length b ≡ n → length (advanced a by b) ≡ n
+advanced-size [] by b n one other = one
+advanced-size (x ∷ a) by [] n one other = absurd (grind only (one, other))
+advanced-size (x ∷ a) by (y ∷ b) n one other = ap suc (advanced-size a by b (length a) refl (grind only (one, other))) ∙ one
+
+pub blank-size : (n : ℕ) → length (blank n) ≡ n
+blank-size zero = refl
+blank-size (suc n) = ap suc (blank-size n)
+
+pub listing-size : (n : ℕ) (numbers : ℕ → Float) → length (listing n numbers) ≡ n
+listing-size zero numbers = refl
+listing-size (suc n) numbers = length-append (listing n numbers) [ numbers n ] ∙ (let rest = listing-size n numbers in grind only rest)

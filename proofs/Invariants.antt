@@ -473,3 +473,58 @@ raw-impl-Sparse-apply_block = record {
   };
 }
 
+-- ---- Solvers
+
+abbrev pub solve-inner : goal.solve-inner-given {0}
+solve-inner = record { loop-x = λ now. specs.inner_from now.sum now.left.now now.right.now ≡ specs.inner now.a.now now.b.now; }
+
+abbrev pub solve-advanced : goal.solve-advanced-given {0}
+solve-advanced = record { loop-x = λ now. now.output ++ specs.advanced now.left.now now.by now.right.now ≡ specs.advanced now.a.now now.by now.b.now; }
+
+abbrev pub solve-copied : goal.solve-copied-given {0}
+solve-copied = record { loop-item = λ now. now.output ++ now.item-iterator ≡ now.items.now; }
+
+abbrev pub solve-blank : goal.solve-blank-given {0}
+solve-blank = record { loop-left = λ now. now.output ++ specs.blank now.left ≡ specs.blank now.size; }
+
+abbrev pub solve-all_finite : goal.solve-all_finite-given {0}
+solve-all_finite = record { loop-item = λ now. specs.finite now.item-iterator ≡ specs.finite now.items.now; }
+
+abbrev pub solve-impl-Sparse-conjugate_gradients : goal.solve-impl-Sparse-conjugate_gradients-given {0}
+solve-impl-Sparse-conjugate_gradients = record {
+  loop-left = λ now. record {
+    inside : now.left ≤ now.rounds;
+    square : length now.self.now.ends ≡ now.self.now.width;
+    values : length now.values ≡ now.self.now.width;
+    residual : length now.residual ≡ now.self.now.width;
+    way : length now.way ≡ now.self.now.width;
+    same : specs.cg now.self.now now.rounds now.target now.left now.values now.residual now.way now.square
+      ≡ specs.conjugate_gradients now.self.now now.right.now now.tolerance now.rounds;
+  };
+}
+
+abbrev pub solve-impl-Sparse-bicgstab : goal.solve-impl-Sparse-bicgstab-given {0}
+solve-impl-Sparse-bicgstab = record {
+  loop-left = λ now. record {
+    inside : now.left ≤ now.rounds;
+    square : length now.self.now.ends ≡ now.self.now.width;
+    values : length now.values ≡ now.self.now.width;
+    residual : length now.residual ≡ now.self.now.width;
+    way : length now.way ≡ now.self.now.width;
+    same : specs.bi now.self.now now.right.now now.rounds now.target now.left now.values now.residual now.way now.square now.shadow
+      ≡ specs.bicgstab now.self.now now.right.now now.tolerance now.rounds;
+  };
+}
+
+abbrev pub solve-impl-Sparse-least_squares : goal.solve-impl-Sparse-least_squares-given {0}
+solve-impl-Sparse-least_squares = record {
+  loop-left = λ now. record {
+    inside : now.left ≤ now.rounds;
+    values : length now.values ≡ now.self.now.width;
+    residual : length now.residual ≡ length now.self.now.ends;
+    way : length now.way ≡ now.self.now.width;
+    same : specs.ls now.self.now now.penalty now.rounds now.target now.left now.values now.residual now.way now.square
+      ≡ specs.least_squares now.self.now now.right.now now.penalty now.tolerance now.rounds;
+  };
+}
+

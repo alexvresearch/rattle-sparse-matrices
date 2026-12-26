@@ -31,6 +31,12 @@ minus a b = sub binary64 (number a) (number b)
 abbrev pub times : Float → Float → Float
 times a b = mul binary64 (number a) (number b)
 
+abbrev pub over : Float → Float → Float
+over a b = div binary64 (number a) (number b)
+
+abbrev pub root_of : Float → Float
+root_of value = sqrt binary64 (number value)
+
 abbrev pub exceeds : Float → Float → Bool
 exceeds value least = lt least (abs value) || is_nan value
 

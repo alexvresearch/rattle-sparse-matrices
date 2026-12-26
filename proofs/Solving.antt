@@ -1,0 +1,374 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Solving {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.sparse.crate.needs {𝓁} as needs
+use Rattle.sparse.specs as specs
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.sparse.crate.proofs.Layouts use as-listing
+from Rattle.sparse.crate.proofs.Lengths use advanced-size, blank-size, listing-size
+from Rattle.sparse.types use matrix-Error, matrix-Sparse
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from RattleGenerated.Prelude use Err, Ok
+from RattleIeee.Compare use le
+from RattleIeee.Float use Float
+from native.List use get_elem?-eq-get_or, length
+from std.Bool use cond, true
+from std.List use List, append-nil, append_assoc
+from std.Logic use inl, inr
+from std.Path use refl, subst, sym, ◌≡◌, ◌∙◌
+
+ruleset making = (auto, append-nil, append_assoc, get_elem?-eq-get_or)
+
+one-less : (n : ℕ) → n ≡ suc n - 1
+one-less n = omega
+
+-- One round, for a count of rounds that isn't zero.
+
+cg-step : (matrix : matrix-Sparse) (rounds : ℕ) (target : Float) (left : ℕ) (v r p : List Float) (s : Float) → 0 < left
+  → specs.cg matrix rounds target left v r p s ≡ cond (le s target) (Ok (specs.answer v (rounds - left) s target))
+      (specs.cg_round (specs.cg matrix rounds target (left - 1)) v r p s (specs.applied matrix p))
+cg-step matrix rounds target zero v r p s more = absurd (omega only more)
+cg-step matrix rounds target (suc left) v r p s more =
+  subst (λ n. specs.cg matrix rounds target (suc left) v r p s ≡ cond (le s target) (Ok (specs.answer v (rounds - suc left) s target))
+      (specs.cg_round (specs.cg matrix rounds target n) v r p s (specs.applied matrix p))) (one-less left) refl
+
+bi-step : (matrix : matrix-Sparse) (right : List Float) (rounds : ℕ) (target : Float) (left : ℕ) (v r p : List Float) (s h : Float) → 0 < left
+  → specs.bi matrix right rounds target left v r p s h ≡ cond (le s target) (Ok (specs.answer v (rounds - left) s target))
+      (specs.bi_bend matrix right (specs.bi matrix right rounds target (left - 1)) (specs.answer v (rounds - left) s target)
+        v r p h (specs.applied matrix p) (specs.inner right (specs.applied matrix p)))
+bi-step matrix right rounds target zero v r p s h more = absurd (omega only more)
+bi-step matrix right rounds target (suc left) v r p s h more =
+  subst (λ n. specs.bi matrix right rounds target (suc left) v r p s h ≡ cond (le s target) (Ok (specs.answer v (rounds - suc left) s target))
+      (specs.bi_bend matrix right (specs.bi matrix right rounds target n) (specs.answer v (rounds - suc left) s target)
+        v r p h (specs.applied matrix p) (specs.inner right (specs.applied matrix p)))) (one-less left) refl
+
+ls-step : (matrix : matrix-Sparse) (penalty : Float) (rounds : ℕ) (target : Float) (left : ℕ) (v r p : List Float) (s : Float) → 0 < left
+  → specs.ls matrix penalty rounds target left v r p s ≡ cond (le s target) (Ok (specs.answer v (rounds - left) s target))
+      (specs.ls_round matrix penalty (specs.ls matrix penalty rounds target (left - 1)) v r p s (specs.applied matrix p))
+ls-step matrix penalty rounds target zero v r p s more = absurd (omega only more)
+ls-step matrix penalty rounds target (suc left) v r p s more =
+  subst (λ n. specs.ls matrix penalty rounds target (suc left) v r p s ≡ cond (le s target) (Ok (specs.answer v (rounds - suc left) s target))
+      (specs.ls_round matrix penalty (specs.ls matrix penalty rounds target n) v r p s (specs.applied matrix p))) (one-less left) refl
+
+pub solve-direct-returns : needs.solve-direct-returns-goal
+solve-direct-returns known =
+  let matrix = known.args.matrix.now in
+  let values = known.args.values.now in
+  elim known.match-apply.branch [
+    | inl way ↦
+        let list = as-listing (length matrix.ends) (λ i. specs.dot (specs.row matrix i) (specs.item values) specs.nought) known.match-apply.value (grind auto) in grind (auto, list)
+    | inr way ↦ grind auto
+    ]
+
+pub solve-turned-returns : needs.solve-turned-returns-goal
+solve-turned-returns known =
+  let matrix = known.args.matrix.now in
+  let values = known.args.values.now in
+  elim known.match-apply_transpose.branch [
+    | inl way ↦
+        let list = as-listing (matrix.width) (λ col. specs.spreads matrix (specs.item values) col (length matrix.ends)) known.match-apply_transpose.value (grind auto) in grind (auto, list)
+    | inr way ↦ grind auto
+    ]
+
+pub solve-impl-Sparse-conjugate_gradients-loop-left-init : needs.solve-impl-Sparse-conjugate_gradients-loop-left-init-goal
+solve-impl-Sparse-conjugate_gradients-loop-left-init known =
+  let self = known.args.self.now in
+  let right = known.args.right.now in
+  let rounds = known.args.rounds in
+  let zeros = blank-size self.width in
+  record { inside = grind (auto, zeros); square = grind (auto, zeros); values = grind (auto, zeros); residual = grind (auto, zeros); way = grind (auto, zeros); same = grind (auto, zeros); }
+
+pub solve-impl-Sparse-conjugate_gradients-returns-then-square-target : needs.solve-impl-Sparse-conjugate_gradients-returns-then-square-target-goal
+solve-impl-Sparse-conjugate_gradients-returns-then-square-target known =
+  let self = known.args.self.now in
+  let right = known.args.right.now in
+  let rounds = known.args.rounds in
+  let target = known.times-target.result in
+  let left = known.loop-left.left in
+  let v = known.loop-left.values in
+  let r = known.loop-left.residual in
+  let p = known.loop-left.way in
+  let s = known.loop-left.square in
+  let old = known.loop-left.invariant in
+  let step = cg-step self rounds target left v r p s (grind auto) in
+  let same = old.same in
+  grind (auto, step, same)
+
+pub solve-impl-Sparse-conjugate_gradients-returns-then-not-is_finite : needs.solve-impl-Sparse-conjugate_gradients-returns-then-not-is_finite-goal
+solve-impl-Sparse-conjugate_gradients-returns-then-not-is_finite known =
+  let self = known.args.self.now in
+  let right = known.args.right.now in
+  let rounds = known.args.rounds in
+  let target = known.times-target.result in
+  let left = known.loop-left.left in
+  let v = known.loop-left.values in
+  let r = known.loop-left.residual in
+  let p = known.loop-left.way in
+  let s = known.loop-left.square in
+  let old = known.loop-left.invariant in
+  let step = cg-step self rounds target left v r p s (grind auto) in
+  let same = old.same in
+  grind (auto, step, same)
+
+pub solve-impl-Sparse-conjugate_gradients-returns-then-bend-le0 : needs.solve-impl-Sparse-conjugate_gradients-returns-then-bend-le0-goal
+solve-impl-Sparse-conjugate_gradients-returns-then-bend-le0 known =
+  let self = known.args.self.now in
+  let right = known.args.right.now in
+  let rounds = known.args.rounds in
+  let target = known.times-target.result in
+  let left = known.loop-left.left in
+  let v = known.loop-left.values in
+  let r = known.loop-left.residual in
+  let p = known.loop-left.way in
+  let s = known.loop-left.square in
+  let old = known.loop-left.invariant in
+  let step = cg-step self rounds target left v r p s (grind auto) in
+  let same = old.same in
+  grind (auto, step, same)
+
+pub solve-impl-Sparse-conjugate_gradients-loop-left-preserved : needs.solve-impl-Sparse-conjugate_gradients-loop-left-preserved-goal
+solve-impl-Sparse-conjugate_gradients-loop-left-preserved known =
+  let self = known.args.self.now in
+  let right = known.args.right.now in
+  let rounds = known.args.rounds in
+  let target = known.times-target.result in
+  let left = known.loop-left.left in
+  let v = known.loop-left.values in
+  let r = known.loop-left.residual in
+  let p = known.loop-left.way in
+  let s = known.loop-left.square in
+  let old = known.loop-left.invariant in
+  let step = cg-step self rounds target left v r p s (grind auto) in
+  let same = old.same in
+  let image = specs.applied self p in
+  let image-size = listing-size (length self.ends) (λ i. specs.dot (specs.row self i) (specs.item p) specs.nought) in
+  let far = known.over-far.result in
+  let new-values = advanced-size v far p self.width old.values old.way in
+  let new-residual = advanced-size r (specs.minus specs.nought far) image (length self.ends) (grind (auto, old.residual)) image-size in
+  let next = specs.advanced r (specs.minus specs.nought far) image in
+  let new-way = advanced-size next (specs.over (specs.inner next next) s) p self.width (grind (auto, new-residual)) old.way in
+  record {
+    inside = grind auto;
+    square = old.square;
+    values = grind (auto, new-values);
+    residual = grind (auto, new-residual);
+    way = grind (auto, new-way);
+    same = grind (auto, step, same);
+  }
+
+pub solve-impl-Sparse-bicgstab-loop-left-init : needs.solve-impl-Sparse-bicgstab-loop-left-init-goal
+solve-impl-Sparse-bicgstab-loop-left-init known =
+  let self = known.args.self.now in
+  let right = known.args.right.now in
+  let rounds = known.args.rounds in
+  let zeros = blank-size self.width in
+  record { inside = grind (auto, zeros); square = grind (auto, zeros); values = grind (auto, zeros); residual = grind (auto, zeros); way = grind (auto, zeros); same = grind (auto, zeros); }
+
+pub solve-impl-Sparse-bicgstab-returns-then-square-target : needs.solve-impl-Sparse-bicgstab-returns-then-square-target-goal
+solve-impl-Sparse-bicgstab-returns-then-square-target known =
+  let self = known.args.self.now in
+  let right = known.args.right.now in
+  let rounds = known.args.rounds in
+  let target = known.times-target.result in
+  let left = known.loop-left.left in
+  let v = known.loop-left.values in
+  let r = known.loop-left.residual in
+  let p = known.loop-left.way in
+  let s = known.loop-left.square in
+  let old = known.loop-left.invariant in
+  let step = bi-step self right rounds target left v r p s known.loop-left.shadow (grind auto) in
+  let same = old.same in
+  grind (auto, step, same)
+
+pub solve-impl-Sparse-bicgstab-returns-then-bend-eq0 : needs.solve-impl-Sparse-bicgstab-returns-then-bend-eq0-goal
+solve-impl-Sparse-bicgstab-returns-then-bend-eq0 known =
+  let self = known.args.self.now in
+  let right = known.args.right.now in
+  let rounds = known.args.rounds in
+  let target = known.times-target.result in
+  let left = known.loop-left.left in
+  let v = known.loop-left.values in
+  let r = known.loop-left.residual in
+  let p = known.loop-left.way in
+  let s = known.loop-left.square in
+  let old = known.loop-left.invariant in
+  let step = bi-step self right rounds target left v r p s known.loop-left.shadow (grind auto) in
+  let same = old.same in
+  grind (auto, step, same)
+
+pub solve-impl-Sparse-bicgstab-direct-other-requires-clause-size : needs.solve-impl-Sparse-bicgstab-direct-other-requires-clause-size-goal
+solve-impl-Sparse-bicgstab-direct-other-requires-clause-size known =
+  let self = known.args.self.now in
+  let right = known.args.right.now in
+  let rounds = known.args.rounds in
+  let target = known.times-target.result in
+  let left = known.loop-left.left in
+  let v = known.loop-left.values in
+  let r = known.loop-left.residual in
+  let p = known.loop-left.way in
+  let s = known.loop-left.square in
+  let old = known.loop-left.invariant in
+  let step = bi-step self right rounds target left v r p s known.loop-left.shadow (grind auto) in
+  let same = old.same in
+  let image = specs.applied self p in
+  let image-size = listing-size (length self.ends) (λ i. specs.dot (specs.row self i) (specs.item p) specs.nought) in
+  let far = known.over-far.result in
+  let half = specs.advanced r (specs.minus specs.nought far) image in
+  let half-size = advanced-size r (specs.minus specs.nought far) image self.width old.residual (image-size ∙ old.square) in
+  grind (auto, half-size)
+
+pub solve-impl-Sparse-bicgstab-loop-left-preserved : needs.solve-impl-Sparse-bicgstab-loop-left-preserved-goal
+solve-impl-Sparse-bicgstab-loop-left-preserved known =
+  let self = known.args.self.now in
+  let right = known.args.right.now in
+  let rounds = known.args.rounds in
+  let target = known.times-target.result in
+  let left = known.loop-left.left in
+  let v = known.loop-left.values in
+  let r = known.loop-left.residual in
+  let p = known.loop-left.way in
+  let s = known.loop-left.square in
+  let old = known.loop-left.invariant in
+  let step = bi-step self right rounds target left v r p s known.loop-left.shadow (grind auto) in
+  let same = old.same in
+  let image = specs.applied self p in
+  let image-size = listing-size (length self.ends) (λ i. specs.dot (specs.row self i) (specs.item p) specs.nought) in
+  let far = known.over-far.result in
+  let half = specs.advanced r (specs.minus specs.nought far) image in
+  let half-size = advanced-size r (specs.minus specs.nought far) image self.width old.residual (image-size ∙ old.square) in
+  let other = specs.applied self half in
+  let other-size = listing-size (length self.ends) (λ i. specs.dot (specs.row self i) (specs.item half) specs.nought) ∙ old.square in
+  let turn = specs.bi_step other half in
+  let first-size = advanced-size v far p self.width old.values old.way in
+  let new-values = advanced-size (specs.advanced v far p) turn half self.width first-size half-size in
+  let next = specs.advanced half (specs.minus specs.nought turn) other in
+  let new-residual = advanced-size half (specs.minus specs.nought turn) other self.width half-size other-size in
+  let back = specs.advanced p (specs.minus specs.nought turn) image in
+  let back-size = advanced-size p (specs.minus specs.nought turn) image self.width old.way (image-size ∙ old.square) in
+  let new-way = advanced-size next (specs.times (specs.over (specs.inner right next) known.loop-left.shadow) (specs.over far turn)) back self.width new-residual back-size in
+  record {
+    inside = grind auto;
+    square = old.square;
+    values = grind (auto, new-values);
+    residual = grind (auto, new-residual);
+    way = grind (auto, new-way);
+    same = grind (auto, step, same);
+  }
+
+pub solve-impl-Sparse-least_squares-loop-left-init : needs.solve-impl-Sparse-least_squares-loop-left-init-goal
+solve-impl-Sparse-least_squares-loop-left-init known =
+  let self = known.args.self.now in
+  let right = known.args.right.now in
+  let rounds = known.args.rounds in
+  let penalty = known.args.penalty in
+  let zeros = blank-size self.width in
+  let long = listing-size self.width (λ col. specs.spreads self (specs.item right) col (length self.ends)) in
+  record { inside = grind (auto, zeros, long); values = grind (auto, zeros, long); residual = grind (auto, zeros, long); way = grind (auto, zeros, long); same = grind (auto, zeros, long); }
+
+pub solve-impl-Sparse-least_squares-returns-then-square-target : needs.solve-impl-Sparse-least_squares-returns-then-square-target-goal
+solve-impl-Sparse-least_squares-returns-then-square-target known =
+  let self = known.args.self.now in
+  let right = known.args.right.now in
+  let rounds = known.args.rounds in
+  let penalty = known.args.penalty in
+  let target = known.times-target.result in
+  let left = known.loop-left.left in
+  let v = known.loop-left.values in
+  let r = known.loop-left.residual in
+  let p = known.loop-left.way in
+  let s = known.loop-left.square in
+  let old = known.loop-left.invariant in
+  let step = ls-step self penalty rounds target left v r p s (grind auto) in
+  let same = old.same in
+  grind (auto, step, same)
+
+pub solve-impl-Sparse-least_squares-returns-then-not-is_finite : needs.solve-impl-Sparse-least_squares-returns-then-not-is_finite-goal
+solve-impl-Sparse-least_squares-returns-then-not-is_finite known =
+  let self = known.args.self.now in
+  let right = known.args.right.now in
+  let rounds = known.args.rounds in
+  let penalty = known.args.penalty in
+  let target = known.times-target.result in
+  let left = known.loop-left.left in
+  let v = known.loop-left.values in
+  let r = known.loop-left.residual in
+  let p = known.loop-left.way in
+  let s = known.loop-left.square in
+  let old = known.loop-left.invariant in
+  let step = ls-step self penalty rounds target left v r p s (grind auto) in
+  let same = old.same in
+  grind (auto, step, same)
+
+pub solve-impl-Sparse-least_squares-returns-then-bend-le0 : needs.solve-impl-Sparse-least_squares-returns-then-bend-le0-goal
+solve-impl-Sparse-least_squares-returns-then-bend-le0 known =
+  let self = known.args.self.now in
+  let right = known.args.right.now in
+  let rounds = known.args.rounds in
+  let penalty = known.args.penalty in
+  let target = known.times-target.result in
+  let left = known.loop-left.left in
+  let v = known.loop-left.values in
+  let r = known.loop-left.residual in
+  let p = known.loop-left.way in
+  let s = known.loop-left.square in
+  let old = known.loop-left.invariant in
+  let step = ls-step self penalty rounds target left v r p s (grind auto) in
+  let same = old.same in
+  grind (auto, step, same)
+
+pub solve-impl-Sparse-least_squares-turned-requires-clause-size : needs.solve-impl-Sparse-least_squares-turned-requires-clause-size-goal
+solve-impl-Sparse-least_squares-turned-requires-clause-size known =
+  let self = known.args.self.now in
+  let right = known.args.right.now in
+  let rounds = known.args.rounds in
+  let penalty = known.args.penalty in
+  let target = known.times-target.result in
+  let left = known.loop-left.left in
+  let v = known.loop-left.values in
+  let r = known.loop-left.residual in
+  let p = known.loop-left.way in
+  let s = known.loop-left.square in
+  let old = known.loop-left.invariant in
+  let step = ls-step self penalty rounds target left v r p s (grind auto) in
+  let same = old.same in
+  let image = specs.applied self p in
+  let image-size = listing-size (length self.ends) (λ i. specs.dot (specs.row self i) (specs.item p) specs.nought) in
+  let far = known.over-far.result in
+  let new-values = advanced-size v far p self.width old.values old.way in
+  let new-residual = advanced-size r (specs.minus specs.nought far) image (length self.ends) (grind (auto, old.residual)) image-size in
+  grind (auto, new-residual)
+
+pub solve-impl-Sparse-least_squares-loop-left-preserved : needs.solve-impl-Sparse-least_squares-loop-left-preserved-goal
+solve-impl-Sparse-least_squares-loop-left-preserved known =
+  let self = known.args.self.now in
+  let right = known.args.right.now in
+  let rounds = known.args.rounds in
+  let penalty = known.args.penalty in
+  let target = known.times-target.result in
+  let left = known.loop-left.left in
+  let v = known.loop-left.values in
+  let r = known.loop-left.residual in
+  let p = known.loop-left.way in
+  let s = known.loop-left.square in
+  let old = known.loop-left.invariant in
+  let step = ls-step self penalty rounds target left v r p s (grind auto) in
+  let same = old.same in
+  let image = specs.applied self p in
+  let image-size = listing-size (length self.ends) (λ i. specs.dot (specs.row self i) (specs.item p) specs.nought) in
+  let far = known.over-far.result in
+  let new-values = advanced-size v far p self.width old.values old.way in
+  let new-residual = advanced-size r (specs.minus specs.nought far) image (length self.ends) (grind (auto, old.residual)) image-size in
+  let next = specs.advanced r (specs.minus specs.nought far) image in
+  let back = specs.applied_back self next in
+  let back-size = listing-size self.width (λ col. specs.spreads self (specs.item next) col (length self.ends)) in
+  let values = specs.advanced v far p in
+  let gradient = specs.advanced back (specs.minus specs.nought penalty) values in
+  let gradient-size = advanced-size back (specs.minus specs.nought penalty) values self.width back-size new-values in
+  let new-way = advanced-size gradient (specs.over (specs.inner gradient gradient) s) p self.width gradient-size old.way in
+  record {
+    inside = grind auto;
+    values = grind (auto, new-values);
+    residual = grind (auto, new-residual);
+    way = grind (auto, new-way);
+    same = grind (auto, step, same);
+  }
+

@@ -1,0 +1,215 @@
+//! Solvers that only multiply by the matrix, round after round.
+
+use crate::matrix::{Error, Sparse};
+use crate::number::{Number, keep, minus, over, plus, read, root, times};
+
+ghost { from Prim.Native.Nat use ◌-◌ };
+ghost { from native.List use length };
+ghost { from std.Path use ◌≡◌ };
+
+/// What a solver found. Look at `settled` before you use the values.
+#[derive(Clone, Debug, Drop, PartialEq)]
+pub struct Answer {
+    pub values: Vec<f64>,
+    /// How many rounds it took.
+    pub rounds: usize,
+    /// How far off it still is: the length of the residual, as the solver
+    /// follows it. For least squares it is the length of the gradient.
+    pub error: f64,
+    /// Whether the error is as small as asked.
+    pub settled: bool,
+}
+
+/// The sum of the products of two lists.
+fn inner(a: &[f64], b: &[f64]) -> f64
+    ensures { result ≡ specs.inner a.now b.now }
+{
+    let mut sum: Number = read(0.0);
+    let mut left = a;
+    let mut right = b;
+    while let (Some((x, more)), Some((y, others))) = (left.split_first(), right.split_first()) {
+        sum = sum + read(*x) * read(*y);
+        left = more;
+        right = others;
+    }
+    keep(sum)
+}
+
+/// A list plus `by` times another.
+fn advanced(a: &[f64], by: f64, b: &[f64]) -> Vec<f64>
+    ensures { result ≡ specs.advanced a.now by b.now }
+{
+    let mut output = Vec::with_capacity(a.len());
+    let mut left = a;
+    let mut right = b;
+    while let (Some((x, more)), Some((y, others))) = (left.split_first(), right.split_first()) {
+        output.push(plus(*x, times(by, *y)));
+        left = more;
+        right = others;
+    }
+    output
+}
+
+fn copied(items: &[f64]) -> Vec<f64>
+    ensures { result ≡ items.now }
+{
+    let mut output = Vec::with_capacity(items.len());
+    for item in items { output.push(*item); }
+    output
+}
+
+fn blank(size: usize) -> Vec<f64>
+    ensures { result ≡ specs.blank size }
+{
+    let mut output = Vec::with_capacity(size);
+    let mut left = size;
+    while left > 0 {
+        output.push(0.0);
+        left -= 1;
+    }
+    output
+}
+
+fn all_finite(items: &[f64]) -> bool
+    ensures { result ≡ specs.finite items.now }
+{
+    for item in items { if !item.is_finite() { return false; } }
+    true
+}
+
+fn direct(matrix: &Sparse, values: &[f64]) -> Vec<f64>
+    requires size { length values.now ≡ matrix.now.width }
+    ensures { result ≡ specs.applied matrix.now values.now }
+{
+    match matrix.apply(values) { Ok(output) => output, Err(_) => Vec::new() }
+}
+
+fn turned(matrix: &Sparse, values: &[f64]) -> Vec<f64>
+    requires size { length values.now ≡ length matrix.now.ends }
+    ensures { result ≡ specs.applied_back matrix.now values.now }
+{
+    match matrix.apply_transpose(values) { Ok(output) => output, Err(_) => Vec::new() }
+}
+
+fn answer(values: Vec<f64>, rounds: usize, square: f64, target: f64) -> Answer
+    ensures { result ≡ specs.answer values rounds square target }
+{
+    Answer { values, rounds, error: root(square), settled: square <= target }
+}
+
+/// What is wrong before the first round, if anything.
+fn check(sizes_fit: bool, options_fit: bool, values: &[f64]) -> Result<(), Error>
+    ensures { result ≡ specs.check sizes_fit options_fit values.now }
+{
+    if !sizes_fit { return Err(Error::Shape); }
+    if !options_fit { return Err(Error::Option); }
+    if !all_finite(values) { return Err(Error::NonFinite); }
+    Ok(())
+}
+
+/// Whether an option is a finite number and not negative.
+fn fits(option: f64) -> bool
+    ensures { result ≡ specs.option_fits option }
+{
+    option.is_finite() && option >= 0.0
+}
+
+impl Sparse {
+    /// Solve for a symmetric matrix whose eigenvalues are all positive, with
+    /// conjugate gradients. It stops when the residual is `tolerance` times as
+    /// long as the right side, or after so many rounds. It doesn't check that
+    /// the matrix is symmetric.
+    pub fn conjugate_gradients(&self, right: &[f64], tolerance: f64, rounds: usize) -> Result<Answer, Error>
+        ensures { result ≡ specs.conjugate_gradients self.now right.now tolerance rounds }
+    {
+        check(self.rows() == self.width && right.len() == self.width, fits(tolerance), right)?;
+        let mut values = blank(self.width);
+        let mut residual = copied(right);
+        let mut way = copied(right);
+        let mut square = inner(right, right);
+        let target = times(times(tolerance, tolerance), square);
+        let mut left = rounds;
+        while left > 0 {
+            if square <= target { return Ok(answer(values, rounds - left, square, target)); }
+            let image = direct(self, &way);
+            let bend = inner(&way, &image);
+            if !bend.is_finite() { return Err(Error::NonFinite); }
+            if bend <= 0.0 { return Err(Error::Indefinite); }
+            let far = over(square, bend);
+            values = advanced(&values, far, &way);
+            residual = advanced(&residual, minus(0.0, far), &image);
+            let next = inner(&residual, &residual);
+            way = advanced(&residual, over(next, square), &way);
+            square = next;
+            left -= 1;
+        }
+        Ok(answer(values, rounds, square, target))
+    }
+
+    /// Solve for any square matrix with the stabilized biconjugate gradient
+    /// method. It can break down: then the answer isn't settled.
+    pub fn bicgstab(&self, right: &[f64], tolerance: f64, rounds: usize) -> Result<Answer, Error>
+        ensures { result ≡ specs.bicgstab self.now right.now tolerance rounds }
+    {
+        check(self.rows() == self.width && right.len() == self.width, fits(tolerance), right)?;
+        let mut values = blank(self.width);
+        let mut residual = copied(right);
+        let mut way = copied(right);
+        let mut square = inner(right, right);
+        let mut shadow = square;
+        let target = times(times(tolerance, tolerance), square);
+        let mut left = rounds;
+        while left > 0 {
+            if square <= target { return Ok(answer(values, rounds - left, square, target)); }
+            let image = direct(self, &way);
+            let bend = inner(right, &image);
+            if !bend.is_finite() || bend == 0.0 { return Ok(answer(values, rounds - left, square, target)); }
+            let far = over(shadow, bend);
+            let half = advanced(&residual, minus(0.0, far), &image);
+            let other = direct(self, &half);
+            let size = inner(&other, &other);
+            let step = if size > 0.0 { over(inner(&other, &half), size) } else { 0.0 };
+            values = advanced(&advanced(&values, far, &way), step, &half);
+            residual = advanced(&half, minus(0.0, step), &other);
+            let next = inner(right, &residual);
+            let turn = times(over(next, shadow), over(far, step));
+            way = advanced(&residual, turn, &advanced(&way, minus(0.0, step), &image));
+            shadow = next;
+            square = inner(&residual, &residual);
+            left -= 1;
+        }
+        Ok(answer(values, rounds, square, target))
+    }
+
+    /// The values whose product is nearest to the right side, by the sum of
+    /// the squares, plus `penalty` times the sum of the values' squares. The
+    /// matrix can have any shape. It stops when the gradient is `tolerance`
+    /// times as long as at the start.
+    pub fn least_squares(&self, right: &[f64], penalty: f64, tolerance: f64, rounds: usize) -> Result<Answer, Error>
+        ensures { result ≡ specs.least_squares self.now right.now penalty tolerance rounds }
+    {
+        check(right.len() == self.rows(), fits(penalty) && fits(tolerance), right)?;
+        let mut values = blank(self.width);
+        let mut residual = copied(right);
+        let mut way = turned(self, right);
+        let mut square = inner(&way, &way);
+        let target = times(times(tolerance, tolerance), square);
+        let mut left = rounds;
+        while left > 0 {
+            if square <= target { return Ok(answer(values, rounds - left, square, target)); }
+            let image = direct(self, &way);
+            let bend = plus(inner(&image, &image), times(penalty, inner(&way, &way)));
+            if !bend.is_finite() { return Err(Error::NonFinite); }
+            if bend <= 0.0 { return Err(Error::Singular); }
+            let far = over(square, bend);
+            values = advanced(&values, far, &way);
+            residual = advanced(&residual, minus(0.0, far), &image);
+            let gradient = advanced(&turned(self, &residual), minus(0.0, penalty), &values);
+            let next = inner(&gradient, &gradient);
+            way = advanced(&gradient, over(next, square), &way);
+            square = next;
+            left -= 1;
+        }
+        Ok(answer(values, rounds, square, target))
+    }
+}

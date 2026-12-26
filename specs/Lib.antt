@@ -5,6 +5,7 @@ pub mod Vectors
 pub mod Moving
 pub mod Products
 pub mod Raw
+pub mod Solving
 pub from Rattle.sparse.specs.Numbers use *
 pub from Rattle.sparse.specs.Rows use *
 pub from Rattle.sparse.specs.Shapes use *
@@ -12,3 +13,4 @@ pub from Rattle.sparse.specs.Vectors use *
 pub from Rattle.sparse.specs.Moving use *
 pub from Rattle.sparse.specs.Products use *
 pub from Rattle.sparse.specs.Raw use *
+pub from Rattle.sparse.specs.Solving use *

@@ -16,6 +16,8 @@ mod product;
 mod raw;
 mod rows;
 mod shape;
+mod solve;
 mod vectors;
 
 pub use matrix::{Error, Sparse};
+pub use solve::Answer;

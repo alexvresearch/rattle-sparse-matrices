@@ -37,6 +37,27 @@ pub(crate) fn times(a: f64, b: f64) -> f64
     keep(read(a) * read(b))
 }
 
+#[inline(always)]
+pub(crate) fn minus(a: f64, b: f64) -> f64
+    ensures { result ≡ specs.minus a b }
+{
+    keep(read(a) - read(b))
+}
+
+#[inline(always)]
+pub(crate) fn over(a: f64, b: f64) -> f64
+    ensures { result ≡ specs.over a b }
+{
+    keep(read(a) / read(b))
+}
+
+#[inline(always)]
+pub(crate) fn root(value: f64) -> f64
+    ensures { result ≡ specs.root_of value }
+{
+    keep(read(value).sqrt())
+}
+
 /// Whether a number is farther from zero than `least`. A NaN is.
 #[inline(always)]
 pub(crate) fn exceeds(value: f64, least: f64) -> bool

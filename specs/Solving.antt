@@ -1,0 +1,169 @@
+-- Solvers that go round after round: each step, with its rounding.
+from Prim.Native.Nat use ℕ, suc, zero, ◌-◌
+from Rattle.core.specs.Numbers.F64.Plain use is_finite
+from Rattle.sparse.specs.Numbers use item, minus, nought, number, over, plus, root_of, times
+from Rattle.sparse.specs.Raw use listing
+from Rattle.sparse.specs.Rows use row
+from Rattle.sparse.specs.Vectors use dot, spreads
+from Rattle.sparse.types use matrix-Error, matrix-Sparse, solve-Answer
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some, ⊤
+from RattleIeee.Arithmetic use add, mul
+from RattleIeee.Compare use eq, le, lt
+from RattleIeee.Float use Float, binary64
+from native.Bool use eqb
+from native.List use length
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+
+abbrev pub inner_from : Float → List Float → List Float → Float
+inner_from sum [] b = sum
+inner_from sum (x ∷ a) [] = sum
+inner_from sum (x ∷ a) (y ∷ b) = inner_from (add binary64 sum (mul binary64 (number x) (number y))) a b
+
+abbrev pub inner : List Float → List Float → Float
+inner a b = inner_from nought a b
+
+abbrev pub advanced : List Float → Float → List Float → List Float
+advanced [] by b = []
+advanced (x ∷ a) by [] = []
+advanced (x ∷ a) by (y ∷ b) = plus x (times by y) ∷ advanced a by b
+
+abbrev pub blank : ℕ → List Float
+blank zero = []
+blank (suc n) = nought ∷ blank n
+
+abbrev pub finite : List Float → Bool
+finite [] = true
+finite (it ∷ rest) = is_finite it && finite rest
+
+abbrev pub applied : matrix-Sparse → List Float → List Float
+applied matrix values = listing (length matrix.ends) (λ i. dot (row matrix i) (item values) nought)
+
+abbrev pub applied_back : matrix-Sparse → List Float → List Float
+applied_back matrix values = listing matrix.width (λ col. spreads matrix (item values) col (length matrix.ends))
+
+abbrev pub answer : List Float → ℕ → Float → Float → solve-Answer
+answer values rounds square target = record { values = values; rounds = rounds; error = root_of square; settled = le square target }
+
+abbrev pub option_fits : Float → Bool
+option_fits option = is_finite option && le nought option
+
+abbrev pub check : Bool → Bool → List Float → Result ⊤ matrix-Error
+check sizes options values =
+  cond sizes (cond options (cond (finite values) (Ok tt) (Err matrix-Error.NonFinite)) (Err matrix-Error.Option)) (Err matrix-Error.Shape)
+
+abbrev pub after_check : Result ⊤ matrix-Error → Result solve-Answer matrix-Error → Result solve-Answer matrix-Error
+after_check (Ok _) rest = rest
+after_check (Err error) rest = Err error
+
+abbrev pub square_fits : matrix-Sparse → List Float → Bool
+square_fits matrix right = eqb (length matrix.ends) matrix.width && eqb (length right) matrix.width
+
+abbrev pub goal_of : Float → Float → Float
+goal_of tolerance square = times (times tolerance tolerance) square
+
+abbrev pub Outcome : Type 0
+Outcome = Result solve-Answer matrix-Error
+
+-- ---- Conjugate gradients. `continue` is what the rounds that are left do.
+
+abbrev pub Going : Type 0
+Going = List Float → List Float → List Float → Float → Outcome
+
+abbrev pub cg_move : Going → List Float → List Float → List Float → Float → Outcome
+cg_move continue values residual way square =
+  continue values residual (advanced residual (over (inner residual residual) square) way) (inner residual residual)
+
+abbrev pub cg_bend : Going → List Float → List Float → List Float → Float → List Float → Float → Outcome
+cg_bend continue values residual way square image bend =
+  cond (not (is_finite bend)) (Err matrix-Error.NonFinite)
+    (cond (le bend nought) (Err matrix-Error.Indefinite)
+      (cg_move continue (advanced values (over square bend) way) (advanced residual (minus nought (over square bend)) image) way square))
+
+abbrev pub cg_round : Going → List Float → List Float → List Float → Float → List Float → Outcome
+cg_round continue values residual way square image = cg_bend continue values residual way square image (inner way image)
+
+abbrev pub cg : matrix-Sparse → ℕ → Float → ℕ → Going
+cg matrix rounds target zero values residual way square = Ok (answer values rounds square target)
+cg matrix rounds target (suc left) values residual way square =
+  cond (le square target) (Ok (answer values (rounds - suc left) square target))
+    (cg_round (cg matrix rounds target left) values residual way square (applied matrix way))
+
+abbrev pub conjugate_gradients : matrix-Sparse → List Float → Float → ℕ → Outcome
+conjugate_gradients matrix right tolerance rounds =
+  after_check (check (square_fits matrix right) (option_fits tolerance) right)
+    (cg matrix rounds (goal_of tolerance (inner right right)) rounds (blank matrix.width) right right (inner right right))
+
+-- ---- The stabilized biconjugate gradient method
+
+abbrev pub Bending : Type 0
+Bending = List Float → List Float → List Float → Float → Float → Outcome
+
+abbrev pub bi_move : List Float → Bending → List Float → List Float → Float → List Float → Float → List Float → Float → List Float → Outcome
+bi_move right continue values way shadow image far half step residual =
+  continue (advanced (advanced values far way) step half) residual
+    (advanced residual (times (over (inner right residual) shadow) (over far step)) (advanced way (minus nought step) image))
+    (inner residual residual) (inner right residual)
+
+abbrev pub bi_step : List Float → List Float → Float
+bi_step other half = cond (lt nought (inner other other)) (over (inner other half) (inner other other)) nought
+
+abbrev pub bi_other : List Float → Bending → List Float → List Float → Float → List Float → Float → List Float → List Float → Outcome
+bi_other right continue values way shadow image far half other =
+  bi_move right continue values way shadow image far half (bi_step other half) (advanced half (minus nought (bi_step other half)) other)
+
+abbrev pub bi_half : matrix-Sparse → List Float → Bending → List Float → List Float → Float → List Float → Float → List Float → Outcome
+bi_half matrix right continue values way shadow image far half =
+  bi_other right continue values way shadow image far half (applied matrix half)
+
+abbrev pub bi_bend : matrix-Sparse → List Float → Bending → solve-Answer → List Float → List Float → List Float → Float → List Float → Float → Outcome
+bi_bend matrix right continue stop values residual way shadow image bend =
+  cond (not (is_finite bend) || eq bend nought) (Ok stop)
+    (bi_half matrix right continue values way shadow image (over shadow bend) (advanced residual (minus nought (over shadow bend)) image))
+
+abbrev pub bi : matrix-Sparse → List Float → ℕ → Float → ℕ → Bending
+bi matrix right rounds target zero values residual way square shadow = Ok (answer values rounds square target)
+bi matrix right rounds target (suc left) values residual way square shadow =
+  cond (le square target) (Ok (answer values (rounds - suc left) square target))
+    (bi_bend matrix right (bi matrix right rounds target left) (answer values (rounds - suc left) square target)
+      values residual way shadow (applied matrix way) (inner right (applied matrix way)))
+
+abbrev pub bicgstab : matrix-Sparse → List Float → Float → ℕ → Outcome
+bicgstab matrix right tolerance rounds =
+  after_check (check (square_fits matrix right) (option_fits tolerance) right)
+    (bi matrix right rounds (goal_of tolerance (inner right right)) rounds (blank matrix.width) right right (inner right right) (inner right right))
+
+-- ---- Least squares
+
+abbrev pub ls_turn : Going → List Float → List Float → List Float → Float → List Float → Outcome
+ls_turn continue values residual way square gradient =
+  continue values residual (advanced gradient (over (inner gradient gradient) square) way) (inner gradient gradient)
+
+abbrev pub ls_move : matrix-Sparse → Float → Going → List Float → List Float → List Float → Float → Outcome
+ls_move matrix penalty continue values residual way square =
+  ls_turn continue values residual way square (advanced (applied_back matrix residual) (minus nought penalty) values)
+
+abbrev pub ls_bend : matrix-Sparse → Float → Going → List Float → List Float → List Float → Float → List Float → Float → Outcome
+ls_bend matrix penalty continue values residual way square image bend =
+  cond (not (is_finite bend)) (Err matrix-Error.NonFinite)
+    (cond (le bend nought) (Err matrix-Error.Singular)
+      (ls_move matrix penalty continue (advanced values (over square bend) way) (advanced residual (minus nought (over square bend)) image) way square))
+
+abbrev pub ls_round : matrix-Sparse → Float → Going → List Float → List Float → List Float → Float → List Float → Outcome
+ls_round matrix penalty continue values residual way square image =
+  ls_bend matrix penalty continue values residual way square image (plus (inner image image) (times penalty (inner way way)))
+
+abbrev pub ls : matrix-Sparse → Float → ℕ → Float → ℕ → Going
+ls matrix penalty rounds target zero values residual way square = Ok (answer values rounds square target)
+ls matrix penalty rounds target (suc left) values residual way square =
+  cond (le square target) (Ok (answer values (rounds - suc left) square target))
+    (ls_round matrix penalty (ls matrix penalty rounds target left) values residual way square (applied matrix way))
+
+abbrev pub ls_start : matrix-Sparse → List Float → Float → Float → ℕ → List Float → Outcome
+ls_start matrix right penalty tolerance rounds way =
+  ls matrix penalty rounds (goal_of tolerance (inner way way)) rounds (blank matrix.width) right way (inner way way)
+
+abbrev pub least_squares : matrix-Sparse → List Float → Float → Float → ℕ → Outcome
+least_squares matrix right penalty tolerance rounds =
+  after_check (check (eqb (length right) (length matrix.ends)) (option_fits penalty && option_fits tolerance) right)
+    (ls_start matrix right penalty tolerance rounds (applied_back matrix right))

@@ -1,0 +1,203 @@
+//! Making matrices, and taking parts of them.
+
+use crate::matrix::{Error, Sparse};
+use crate::rows::{copy, gather, part, shift};
+
+ghost { from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌ };
+ghost { from native.List use drop, length, take };
+ghost { from std.Bool use true };
+ghost { from std.List use [], ◌∷◌, ◌++◌ };
+ghost { from std.Path use ◌≡◌ };
+
+/// Whether every number is less than the limit.
+fn all_below(limit: usize, items: &[usize]) -> bool
+    ensures { result ≡ specs.all_below limit items.now }
+{
+    for item in items { if *item >= limit { return false; } }
+    true
+}
+
+/// Whether every column that is there is less than the limit.
+fn all_inside(limit: usize, items: &[Option<usize>]) -> bool
+    ensures { result ≡ specs.all_inside limit items.now }
+{
+    for item in items {
+        if let Some(at) = item { if *at >= limit { return false; } }
+    }
+    true
+}
+
+impl Sparse {
+    /// A matrix without entries.
+    pub fn empty(rows: usize, cols: usize) -> Sparse
+        ensures { specs.Is rows cols (λ i. []) result }
+    {
+        let mut ends = Vec::with_capacity(rows);
+        let entries: Vec<(usize, f64)> = Vec::new();
+        let mut i = 0usize;
+        while i < rows {
+            ends.push(entries.len());
+            i += 1;
+        }
+        Sparse { width: cols, ends, entries }
+    }
+
+    /// Ones on the diagonal.
+    pub fn identity(size: usize) -> Sparse
+        ensures { specs.Is size size (λ i. [ (i, specs.one) ]) result }
+    {
+        let mut ends = Vec::with_capacity(size);
+        let mut entries = Vec::new();
+        let mut i = 0usize;
+        while i < size {
+            entries.push((i, 1.0));
+            ends.push(entries.len());
+            i += 1;
+        }
+        Sparse { width: size, ends, entries }
+    }
+
+    /// A square matrix with these numbers on the diagonal.
+    pub fn from_diagonal(values: &[f64]) -> Sparse
+        ensures { specs.Is (length values.now) (length values.now) (λ i. [ (i, specs.item values.now i) ]) result }
+    {
+        let mut ends = Vec::with_capacity(values.len());
+        let mut entries = Vec::new();
+        let mut i = 0usize;
+        while i < values.len() {
+            entries.push((i, values[i]));
+            ends.push(entries.len());
+            i += 1;
+        }
+        Sparse { width: values.len(), ends, entries }
+    }
+
+    /// A one in each row that has a column. Other rows stay empty.
+    pub fn one_hot(cols: usize, indices: &[Option<usize>]) -> Result<Sparse, Error>
+        ensures { specs.Gives (specs.hot_fault cols indices.now) (length indices.now) cols (λ i. specs.hot_row (specs.hot_at indices.now i)) result }
+    {
+        if !all_inside(cols, indices) { return Err(Error::Index); }
+        let mut ends = Vec::with_capacity(indices.len());
+        let mut entries = Vec::new();
+        let mut i = 0usize;
+        while i < indices.len() {
+            if let Some(at) = indices[i] { entries.push((at, 1.0)); }
+            ends.push(entries.len());
+            i += 1;
+        }
+        Ok(Sparse { width: cols, ends, entries })
+    }
+
+    /// From all cells, row after row. Zeros aren't stored.
+    pub fn from_dense(rows: usize, cols: usize, values: &[f64]) -> Result<Sparse, Error>
+        ensures { specs.Gives (specs.dense_fault rows cols (length values.now)) rows cols (λ i. specs.gathered 0 (take cols (drop (i * cols) values.now))) result }
+    {
+        if rows.checked_mul(cols) != Some(values.len()) { return Err(Error::Shape); }
+        let mut ends = Vec::with_capacity(rows);
+        let mut entries = Vec::new();
+        let mut i = 0usize;
+        while i < rows {
+            gather(&values[i * cols..][..cols], &mut entries);
+            ends.push(entries.len());
+            i += 1;
+        }
+        Ok(Sparse { width: cols, ends, entries })
+    }
+
+    /// The entries on the diagonal and to its left.
+    pub fn lower(&self) -> Sparse
+        ensures { specs.Is (length self.now.ends) self.now.width (λ i. specs.part 0 (i + 1) 0 (specs.row self.now i)) result }
+    {
+        let mut ends = Vec::with_capacity(self.rows());
+        let mut entries = Vec::new();
+        let mut i = 0usize;
+        while i < self.rows() {
+            part(self.row(i), 0, i + 1, 0, &mut entries);
+            ends.push(entries.len());
+            i += 1;
+        }
+        Sparse { width: self.width, ends, entries }
+    }
+
+    /// The entries on the diagonal and to its right.
+    pub fn upper(&self) -> Sparse
+        ensures { specs.Is (length self.now.ends) self.now.width (λ i. specs.part i self.now.width 0 (specs.row self.now i)) result }
+    {
+        let mut ends = Vec::with_capacity(self.rows());
+        let mut entries = Vec::new();
+        let mut i = 0usize;
+        while i < self.rows() {
+            part(self.row(i), i, self.width, 0, &mut entries);
+            ends.push(entries.len());
+            i += 1;
+        }
+        Sparse { width: self.width, ends, entries }
+    }
+
+    /// The columns from `start` up to `end`, which is left out.
+    pub fn select_cols(&self, start: usize, end: usize) -> Result<Sparse, Error>
+        ensures { specs.Gives (specs.range_fault start end self.now.width) (length self.now.ends) (end - start) (λ i. specs.part start end start (specs.row self.now i)) result }
+    {
+        if start > end || end > self.width { return Err(Error::Index); }
+        let mut ends = Vec::with_capacity(self.rows());
+        let mut entries = Vec::new();
+        let mut i = 0usize;
+        while i < self.rows() {
+            part(self.row(i), start, end, start, &mut entries);
+            ends.push(entries.len());
+            i += 1;
+        }
+        Ok(Sparse { width: end - start, ends, entries })
+    }
+
+    /// These rows, in this order. A row can come more than once.
+    pub fn select_rows(&self, rows: &[usize]) -> Result<Sparse, Error>
+        ensures { specs.Gives (specs.rows_fault (length self.now.ends) rows.now) (length rows.now) self.now.width (λ i. specs.row self.now (specs.at rows.now i)) result }
+    {
+        if !all_below(self.rows(), rows) { return Err(Error::Index); }
+        let mut ends = Vec::with_capacity(rows.len());
+        let mut entries = Vec::new();
+        let mut i = 0usize;
+        while i < rows.len() {
+            copy(self.row(rows[i]), &mut entries);
+            ends.push(entries.len());
+            i += 1;
+        }
+        Ok(Sparse { width: self.width, ends, entries })
+    }
+
+    /// The rows of this matrix, and then those of the other.
+    pub fn stack(&self, other: &Sparse) -> Result<Sparse, Error>
+        ensures { specs.Gives (specs.stack_fault self.now other.now) (length self.now.ends + length other.now.ends) self.now.width (λ i. specs.stacked self.now other.now i) result }
+    {
+        if self.cols() != other.cols() { return Err(Error::Shape); }
+        let Some(height) = self.rows().checked_add(other.rows()) else { return Err(Error::Shape); };
+        let mut ends = Vec::with_capacity(height);
+        let mut entries = Vec::new();
+        let mut i = 0usize;
+        while i < height {
+            copy(if i < self.rows() { self.row(i) } else { other.row(i - self.rows()) }, &mut entries);
+            ends.push(entries.len());
+            i += 1;
+        }
+        Ok(Sparse { width: self.width, ends, entries })
+    }
+
+    /// This matrix, and the other to its right.
+    pub fn beside(&self, other: &Sparse) -> Result<Sparse, Error>
+        ensures { specs.Gives (specs.beside_fault self.now other.now) (length self.now.ends) (self.now.width + other.now.width) (λ i. specs.row self.now i ++ specs.shifted self.now.width (specs.row other.now i)) result }
+    {
+        if self.rows() != other.rows() { return Err(Error::Shape); }
+        let Some(width) = self.width.checked_add(other.width) else { return Err(Error::Shape); };
+        let mut ends = Vec::with_capacity(self.rows());
+        let mut entries = Vec::new();
+        let mut i = 0usize;
+        while i < self.rows() {
+            copy(self.row(i), &mut entries);
+            shift(other.row(i), self.width, &mut entries);
+            ends.push(entries.len());
+            i += 1;
+        }
+        Ok(Sparse { width, ends, entries })
+    }
+}

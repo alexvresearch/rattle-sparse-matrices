@@ -1,0 +1,110 @@
+from Rattle.core.specs.Lemmas.Auto use auto
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from Rattle.sparse.specs use Built, Row, Steps, end_of, rises, row_in, start_of
+from native.List use drop, drop-append_of_le, drop_left, get_or, get_or-append, get_or-append_right, length, length-append, length-drop, take, take-append_of_le, take-length
+from std.Bool use true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌≡◌, ◌∙◌
+
+-- ---- One more row
+
+before-or-last : (j i : ℕ) → j < i + 1 → (j < i) ⊎ (j ≡ i)
+before-or-last j i less = omega only less
+
+start-old : (ends : List ℕ) (x j : ℕ) → j ≤ length ends → start_of (ends ++ [ x ]) j ≡ start_of ends j
+start-old ends x zero inside = refl
+start-old ends x (suc j) inside = get_or-append ends [ x ] 0 j (omega only inside)
+
+end-old : (ends : List ℕ) (x j : ℕ) → j < length ends → end_of (ends ++ [ x ]) j ≡ end_of ends j
+end-old ends x j inside = get_or-append ends [ x ] 0 j inside
+
+end-last : (ends : List ℕ) (x : ℕ) → end_of (ends ++ [ x ]) (length ends) ≡ x
+end-last [] x = refl
+end-last (y ∷ ends) x = end-last ends x
+
+pub start-next : (ends : List ℕ) (i : ℕ) → start_of ends (i + 1) ≡ end_of ends i
+start-next ends i = ap (start_of ends) same
+  where
+    same : i + 1 ≡ suc i
+    same = omega
+
+pub open-rows : (rows : ℕ → Row) → Built [] [] rows 0
+open-rows rows = (refl, (refl, λ i less. absurd (omega only less)), λ i less. absurd (omega only less))
+
+mod _ (ends : List ℕ) (entries : Row) (rows : ℕ → Row) (i : ℕ) (built : Built ends entries rows i) where
+  long : length ends ≡ i
+  long = built.0
+
+  total : start_of ends (length ends) ≡ length entries
+  total = built.1.0
+
+  mod _ (more : Row) (is : more ≡ entries ++ rows i) where
+    abbrev pub next : List ℕ
+    next = ends ++ [ length more ]
+
+    size : length more ≡ length entries + length (rows i)
+    size = ap length is ∙ length-append entries (rows i)
+
+    longer : length next ≡ i + 1
+    longer = length-append ends [ length more ] ∙ ap (λ n. n + 1) long
+
+    ends-at : start_of next (length next) ≡ length more
+    ends-at = ap (start_of next) (longer ∙ ap (λ n. n + 1) (sym long)) ∙ start-next next (length ends) ∙ end-last ends (length more)
+
+    start-last : start_of next i ≡ length entries
+    start-last = ap (start_of next) (sym long) ∙ start-old ends (length more) (length ends) (omega) ∙ total
+
+    stop-last : end_of next i ≡ length more
+    stop-last = ap (end_of next) (sym long) ∙ end-last ends (length more)
+
+    steps : Steps next (length more)
+    steps = (ends-at, λ j less. elim (before-or-last j i (omega only (less, longer))) [
+        | inl old ↦
+            let here = built.1.1 j (omega only (old, long)) in
+            let start = start-old ends (length more) j (omega only (old, long)) in
+            let stop = end-old ends (length more) j (omega only (old, long)) in
+            (omega only (here, start, stop), omega only (here, stop, size))
+        | inr last ↦
+            let start = ap (start_of next) last ∙ start-last in
+            let stop = ap (end_of next) last ∙ stop-last in
+            (omega only (start, stop, size), omega only stop)
+        ])
+
+    kept : (j : ℕ) → j < i → row_in next more j ≡ row_in ends entries j
+    kept j old =
+      let here = built.1.1 j (omega only (old, long)) in
+      let start = start-old ends (length more) j (omega only (old, long)) in
+      let stop = end-old ends (length more) j (omega only (old, long)) in
+      let s = start_of ends j in
+      let n = end_of ends j - s in
+      ap₂ (λ e b. take (e - b) (drop b more)) stop start
+        ∙ ap (λ list. take n (drop s list)) is
+        ∙ ap (take n) (drop-append_of_le s entries (rows i) (omega only here))
+        ∙ take-append_of_le n (drop s entries) (rows i) (subst (λ m. n ≤ m) (sym (length-drop s entries)) (omega only here))
+
+    added : row_in next more i ≡ rows i
+    added =
+      ap₂ (λ e b. take (e - b) (drop b more)) stop-last start-last
+        ∙ ap (λ list. take (length more - length entries) (drop (length entries) list)) is
+        ∙ ap (take (length more - length entries)) (drop_left entries (rows i))
+        ∙ ap (λ n. take n (rows i)) (omega only size)
+        ∙ take-length (rows i)
+
+    pub close-as : Built next more rows (i + 1)
+    close-as = (longer, steps, λ j less. elim (before-or-last j i less) [
+        | inl old ↦ kept j old ∙ built.2 j old
+        | inr last ↦ ap (row_in next more) last ∙ added ∙ ap rows (sym last)
+        ])
+
+pub close : (rows : ℕ → Row) (i : ℕ) {next : ℕ} {ends ends' : List ℕ} {entries entries' : Row}
+  → Built ends entries rows i → next ≡ i + 1 → entries' ≡ entries ++ rows i → ends' ≡ ends ++ [ length entries' ] → Built ends' entries' rows next
+close rows i {next} {ends} {ends'} {entries} {entries'} built one more stops =
+  subst (λ n. Built ends' entries' rows n) (sym one)
+    (subst (λ e. Built e entries' rows (i + 1)) (sym stops) (close-as ends entries rows i built entries' more))
+
+pub rising : (width : ℕ) (rows : ℕ → Row) {count : ℕ} {ends : List ℕ} {entries : Row}
+  → Built ends entries rows count → ((i : ℕ) → i < count → rises 0 width (rows i) ≡ true)
+  → (i : ℕ) → i < length ends → rises 0 width (row_in ends entries i) ≡ true
+rising width rows built each i inside =
+  let less = subst (λ n. i < n) built.0 inside in ap (rises 0 width) (built.2 i less) ∙ each i less

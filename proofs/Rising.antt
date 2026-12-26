@@ -1,0 +1,137 @@
+from Rattle.core.specs.Lemmas.Auto use auto
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from Rattle.sparse.specs use Entry, Row, all_below, all_inside, below, combine, cross, exceeds, gathered, hot_at, hot_row, at, part, pruned, rises, scaled, shifted, weighed
+from RattleGenerated.Prelude use None, Option, Some
+from RattleIeee.Float use Float
+from native.Bool use leb, ltb
+from native.List use get_elem?, get_or, length
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use refl, subst, ◌≡◌
+
+-- The columns of a new row rise too.
+
+pub from-less : (low high width : ℕ) (row : Row) → low ≤ high → rises high width row ≡ true → rises low width row ≡ true
+from-less low high width [] less up = refl
+from-less low high width (e ∷ row) less up = grind only (less, up)
+
+pub all-below : (low width other : ℕ) (row : Row) → width ≤ other → rises low width row ≡ true → below other row ≡ true
+all-below low width other [] less up = refl
+all-below low width other (e ∷ row) less up =
+  let rest = all-below (e.0 + 1) width other row less (grind only up) in grind only (rest, less, up)
+
+pub scaled-rises : (by : Float) (low width : ℕ) (row : Row) → rises low width row ≡ true → rises low width (scaled by row) ≡ true
+scaled-rises by low width [] up = refl
+scaled-rises by low width (e ∷ row) up =
+  let rest = scaled-rises by (e.0 + 1) width row (grind only up) in grind only (rest, up)
+
+pub weighed-rises : (weights : List Float) (low width : ℕ) (row : Row) → rises low width row ≡ true → rises low width (weighed weights row) ≡ true
+weighed-rises weights low width [] up = refl
+weighed-rises weights low width (e ∷ row) up =
+  let rest = weighed-rises weights (e.0 + 1) width row (grind only up) in grind only (rest, up)
+
+pub pruned-rises : (least : Float) (low width : ℕ) (row : Row) → rises low width row ≡ true → rises low width (pruned least row) ≡ true
+pruned-rises least low width [] up = refl
+pruned-rises least low width (e ∷ row) up =
+  let rest = pruned-rises least (e.0 + 1) width row (grind only up) in
+  let sooner = from-less low (e.0 + 1) width (pruned least row) (grind only up) rest in
+  grind only (rest, sooner, up)
+
+pub combine-rises : (by also : Float) (low width : ℕ) (left right : Row)
+  → rises low width left ≡ true → rises low width right ≡ true → rises low width (combine by also left right) ≡ true
+combine-rises by also low width [] right one other = scaled-rises also low width right other
+combine-rises by also low width (a ∷ left) [] one other = scaled-rises by low width (a ∷ left) one
+combine-rises by also low width (a ∷ left) (b ∷ right) one other =
+  decide (combine-rises by also (a.0 + 1) width left (b ∷ right)) (combine-rises by also (b.0 + 1) width (a ∷ left) right)
+    (combine-rises by also (a.0 + 1) width left right) (ltb a.0 b.0) (ltb b.0 a.0) refl refl
+  where
+    decide : (rises (a.0 + 1) width left ≡ true → rises (a.0 + 1) width (b ∷ right) ≡ true → rises (a.0 + 1) width (combine by also left (b ∷ right)) ≡ true)
+      → (rises (b.0 + 1) width (a ∷ left) ≡ true → rises (b.0 + 1) width right ≡ true → rises (b.0 + 1) width (combine by also (a ∷ left) right) ≡ true)
+      → (rises (a.0 + 1) width left ≡ true → rises (a.0 + 1) width right ≡ true → rises (a.0 + 1) width (combine by also left right) ≡ true)
+      → (first second : Bool) → ltb a.0 b.0 ≡ first → ltb b.0 a.0 ≡ second → rises low width (combine by also (a ∷ left) (b ∷ right)) ≡ true
+    decide sooner-left _ _ true _ less _ =
+      let rest = sooner-left (grind only one) (grind only (other, less)) in grind only (rest, one, less)
+    decide _ sooner-right _ false true less more =
+      let rest = sooner-right (grind only (one, more)) (grind only other) in grind only (rest, other, less, more)
+    decide _ _ both false false less more =
+      let rest = both (grind only one) (grind only (other, less, more)) in grind only (rest, one, less, more)
+
+pub cross-rises : (low width : ℕ) (left right : Row)
+  → rises low width left ≡ true → rises low width right ≡ true → rises low width (cross left right) ≡ true
+cross-rises low width [] right one other = refl
+cross-rises low width (a ∷ left) [] one other = refl
+cross-rises low width (a ∷ left) (b ∷ right) one other =
+  decide (cross-rises (a.0 + 1) width left (b ∷ right)) (cross-rises (b.0 + 1) width (a ∷ left) right)
+    (cross-rises (a.0 + 1) width left right) (ltb a.0 b.0) (ltb b.0 a.0) refl refl
+  where
+    decide : (rises (a.0 + 1) width left ≡ true → rises (a.0 + 1) width (b ∷ right) ≡ true → rises (a.0 + 1) width (cross left (b ∷ right)) ≡ true)
+      → (rises (b.0 + 1) width (a ∷ left) ≡ true → rises (b.0 + 1) width right ≡ true → rises (b.0 + 1) width (cross (a ∷ left) right) ≡ true)
+      → (rises (a.0 + 1) width left ≡ true → rises (a.0 + 1) width right ≡ true → rises (a.0 + 1) width (cross left right) ≡ true)
+      → (first second : Bool) → ltb a.0 b.0 ≡ first → ltb b.0 a.0 ≡ second → rises low width (cross (a ∷ left) (b ∷ right)) ≡ true
+    decide sooner-left _ _ true _ less _ =
+      let rest = sooner-left (grind only one) (grind only (other, less)) in
+      let nearer = from-less low (a.0 + 1) width (cross left (b ∷ right)) (grind only one) rest in grind only (nearer, less)
+    decide _ sooner-right _ false true less more =
+      let rest = sooner-right (grind only (one, more)) (grind only other) in
+      let nearer = from-less low (b.0 + 1) width (cross (a ∷ left) right) (grind only other) rest in grind only (nearer, less, more)
+    decide _ _ both false false less more =
+      let rest = both (grind only one) (grind only (other, less, more)) in grind only (rest, one, less, more)
+
+pub part-rises : (start end first low width wide : ℕ) (row : Row) → first ≤ start → end - first ≤ wide
+  → rises low width row ≡ true → rises (low - first) wide (part start end first row) ≡ true
+part-rises start end first low width wide [] order room up = refl
+part-rises start end first low width wide (e ∷ row) order room up =
+  let rest = part-rises start end first (e.0 + 1) width wide row order room (grind only up) in
+  let sooner = from-less (low - first) (e.0 + 1 - first) wide (part start end first row) (grind only up) rest in
+  decide rest sooner (leb start e.0) (ltb e.0 end) refl refl
+  where
+    decide : rises (e.0 + 1 - first) wide (part start end first row) ≡ true → rises (low - first) wide (part start end first row) ≡ true
+      → (a b : Bool) → leb start e.0 ≡ a → ltb e.0 end ≡ b → rises (low - first) wide (part start end first (e ∷ row)) ≡ true
+    decide rest sooner true true one other =
+      let nearer = from-less (e.0 - first + 1) (e.0 + 1 - first) wide (part start end first row) (grind only (one, order)) rest in
+      grind only (nearer, one, other, up, order, room)
+    decide rest sooner true false one other = grind only (sooner, one, other)
+    decide rest sooner false _ one other = grind only (sooner, one)
+
+pub part-stays : (start end low width : ℕ) (row : Row) → rises low width row ≡ true → rises low width (part start end 0 row) ≡ true
+part-stays start end low width [] up = refl
+part-stays start end low width (e ∷ row) up =
+  let rest = part-stays start end (e.0 + 1) width row (grind only up) in
+  let sooner = from-less low (e.0 + 1) width (part start end 0 row) (grind only up) rest in
+  grind only (rest, sooner, up)
+
+pub gathered-rises : (at width : ℕ) (values : List Float) → at + length values ≤ width → rises at width (gathered at values) ≡ true
+gathered-rises at width [] room = refl
+gathered-rises at width (value ∷ values) room =
+  let rest = gathered-rises (at + 1) width values (grind only room) in
+  let sooner = from-less at (at + 1) width (gathered (at + 1) values) (grind) rest in
+  grind only (rest, sooner, room)
+
+pub shifted-rises : (by low width : ℕ) (row : Row) → rises low width row ≡ true → rises (low + by) (width + by) (shifted by row) ≡ true
+shifted-rises by low width [] up = refl
+shifted-rises by low width (e ∷ row) up =
+  let rest = shifted-rises by (e.0 + 1) width row (grind only up) in
+  let same = from-less (e.0 + by + 1) (e.0 + 1 + by) (width + by) (shifted by row) (grind) rest in grind only (same, up)
+
+pub joined-rises : (low middle width : ℕ) (left right : Row) → low ≤ middle → middle ≤ width
+  → rises low middle left ≡ true → rises middle width right ≡ true → rises low width (left ++ right) ≡ true
+joined-rises low middle width [] right less room one other = from-less low middle width right less other
+joined-rises low middle width (e ∷ left) right less room one other =
+  let rest = joined-rises (e.0 + 1) middle width left right (grind only one) room (grind only one) other in grind only (rest, one, room)
+
+pub hot-rises : (width i : ℕ) (indices : List (Option ℕ)) → all_inside width indices ≡ true → rises 0 width (hot_row (hot_at indices i)) ≡ true
+hot-rises width i [] fine = refl
+hot-rises width zero (None ∷ indices) fine = refl
+hot-rises width zero (Some col ∷ indices) fine = grind only fine
+hot-rises width (suc i) (it ∷ indices) fine = hot-rises width i indices (grind only fine)
+
+pub at-below : (limit i : ℕ) (items : List ℕ) → all_below limit items ≡ true → i < length items → at items i < limit
+at-below limit i [] fine inside = grind only inside
+at-below limit zero (it ∷ items) fine inside = grind only fine
+at-below limit (suc i) (it ∷ items) fine inside = at-below limit i items (grind only fine) (grind only inside)
+
+pub moved-rises : (by from width wide : ℕ) (row : Row) → from ≡ by → wide ≡ width + by → rises 0 width row ≡ true → rises from wide (shifted by row) ≡ true
+moved-rises by from width wide row start end up = let moved = shifted-rises by 0 width row up in grind only (moved, start, end)
+
+pub same-width : (width other : ℕ) (row : Row) → width ≡ other → rises 0 width row ≡ true → rises 0 other row ≡ true
+same-width width other row same up = subst (λ w. rises 0 w row ≡ true) same up

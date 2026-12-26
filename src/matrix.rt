@@ -1,0 +1,91 @@
+//! The matrix, and how to read it.
+
+ghost { from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌ };
+ghost { from native.List use length };
+ghost { from std.Bool use true };
+ghost { from std.Path use ◌≡◌ };
+
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum Error {
+    /// The sizes don't fit together, or a matrix would be too large.
+    Shape,
+    /// A row or column is outside the matrix.
+    Index,
+    /// The columns of a row don't rise, or the parts don't fit together.
+    Layout,
+    /// A pivot is zero, so there isn't one solution.
+    Singular,
+    /// A number on the way to the answer is infinite or NaN.
+    NonFinite,
+    /// A tolerance or penalty is negative, infinite or NaN.
+    Option,
+}
+
+/// Row `i` ends before entry `ends[i]`, and starts where the one before ends.
+#[derive(Clone, Debug, Drop, PartialEq)]
+pub struct Sparse {
+    pub(crate) width: usize,
+    pub(crate) ends: Vec<usize>,
+    pub(crate) entries: Vec<(usize, f64)>,
+    ghost steps: { specs.Steps ends (length entries) },
+    ghost rises: { (i : ℕ) → i < length ends → specs.rises 0 width (specs.row_in ends entries i) ≡ true },
+}
+
+/// Where a row starts.
+pub(crate) fn start_of(ends: &[usize], i: usize) -> usize
+    requires inside { i ≤ length ends.now }
+    ensures { result ≡ specs.start_of ends.now i }
+{
+    if i == 0 { 0 } else { ends[i - 1] }
+}
+
+pub(crate) fn end_of(ends: &[usize], i: usize) -> usize
+    requires inside { i < length ends.now }
+    ensures { result ≡ specs.end_of ends.now i }
+{
+    ends[i]
+}
+
+impl Sparse {
+    pub fn rows(&self) -> usize
+        ensures { result ≡ length self.now.ends }
+    {
+        self.ends.len()
+    }
+
+    pub fn cols(&self) -> usize
+        ensures { result ≡ self.now.width }
+    {
+        self.width
+    }
+
+    /// How many entries are stored. A stored zero counts.
+    pub fn count(&self) -> usize
+        ensures { result ≡ length self.now.entries }
+    {
+        self.entries.len()
+    }
+
+    /// Every entry, row after row.
+    pub fn entries(&self) -> &[(usize, f64)]
+        ensures { result.now ≡ self.now.entries }
+    {
+        &self.entries
+    }
+
+    /// Where each row ends in `entries`.
+    pub fn ends(&self) -> &[usize]
+        ensures { result.now ≡ self.now.ends }
+    {
+        &self.ends
+    }
+
+    /// The entries of a row, as pairs of a column and a value.
+    pub fn row(&self, i: usize) -> &[(usize, f64)]
+        requires inside { i < length self.now.ends }
+        ensures { result.now ≡ specs.row self.now i }
+    {
+        let start = start_of(&self.ends, i);
+        &self.entries[start..][..end_of(&self.ends, i) - start]
+    }
+}

@@ -1,0 +1,70 @@
+-- The sizes that fit together, and rows by number.
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌^◌
+from Rattle.sparse.specs.Numbers use one
+from Rattle.sparse.specs.Rows use Is, Row, row
+from Rattle.sparse.types use matrix-Error, matrix-Sparse
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
+from native.Bool use eqb, leb, ltb
+from native.List use get_elem?, get_or, length
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+
+-- The error, or a matrix of this size with these rows.
+abbrev pub Gives : Option matrix-Error → ℕ → ℕ → (ℕ → Row) → Result matrix-Sparse matrix-Error → Type 0
+Gives (Some error) height width rows (Ok _) = ⊥
+Gives (Some error) height width rows (Err other) = other ≡ error
+Gives None height width rows (Ok matrix) = Is height width rows matrix
+Gives None height width rows (Err _) = ⊥
+
+abbrev pub needs : matrix-Error → Bool → Option matrix-Error
+needs error fine = cond fine None (Some error)
+
+abbrev pub size_fault : ℕ → ℕ → Option matrix-Error
+size_fault size other = needs matrix-Error.Shape (eqb size other)
+
+abbrev pub pair_fault : matrix-Sparse → matrix-Sparse → Option matrix-Error
+pair_fault a b = needs matrix-Error.Shape (eqb (length a.ends) (length b.ends) && eqb a.width b.width)
+
+abbrev pub dense_fault : ℕ → ℕ → ℕ → Option matrix-Error
+dense_fault rows cols size = needs matrix-Error.Shape (eqb (rows * cols) size)
+
+abbrev pub range_fault : ℕ → ℕ → ℕ → Option matrix-Error
+range_fault start end width = needs matrix-Error.Index (leb start end && leb end width)
+
+abbrev pub stack_fault : matrix-Sparse → matrix-Sparse → Option matrix-Error
+stack_fault a b = needs matrix-Error.Shape (eqb a.width b.width && ltb (length a.ends + length b.ends) (2 ^ 64))
+
+abbrev pub beside_fault : matrix-Sparse → matrix-Sparse → Option matrix-Error
+beside_fault a b = needs matrix-Error.Shape (eqb (length a.ends) (length b.ends) && ltb (a.width + b.width) (2 ^ 64))
+
+abbrev pub all_below : ℕ → List ℕ → Bool
+all_below limit [] = true
+all_below limit (it ∷ rest) = ltb it limit && all_below limit rest
+
+abbrev pub rows_fault : ℕ → List ℕ → Option matrix-Error
+rows_fault limit rows = needs matrix-Error.Index (all_below limit rows)
+
+abbrev pub hot_inside : ℕ → Option ℕ → Bool
+hot_inside limit None = true
+hot_inside limit (Some at) = ltb at limit
+
+abbrev pub all_inside : ℕ → List (Option ℕ) → Bool
+all_inside limit [] = true
+all_inside limit (it ∷ rest) = hot_inside limit it && all_inside limit rest
+
+abbrev pub hot_fault : ℕ → List (Option ℕ) → Option matrix-Error
+hot_fault cols indices = needs matrix-Error.Index (all_inside cols indices)
+
+abbrev pub hot_at : List (Option ℕ) → ℕ → Option ℕ
+hot_at indices i = get_or indices i None
+
+abbrev pub hot_row : Option ℕ → Row
+hot_row None = []
+hot_row (Some at) = [ (at, one) ]
+
+abbrev pub at : List ℕ → ℕ → ℕ
+at list i = get_or list i 0
+
+abbrev pub stacked : matrix-Sparse → matrix-Sparse → ℕ → Row
+stacked a b i = cond (ltb i (length a.ends)) (row a i) (row b (i - length a.ends))

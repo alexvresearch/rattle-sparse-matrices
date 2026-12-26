@@ -1,0 +1,302 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Making {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.sparse.crate.needs {𝓁} as needs
+use Rattle.sparse.specs as specs
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.sparse.crate.proofs.Rising use all-below, at-below, combine-rises, cross-rises, from-less, gathered-rises, hot-rises, joined-rises, moved-rises, part-rises, part-stays, pruned-rises, same-width, scaled-rises, weighed-rises
+from Rattle.sparse.crate.proofs.Tables use close, open-rows, rising
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌≤◌, ◌<◌, ◌^◌
+from native.List use drop, get_elem?-eq-get_or, length, take
+from std.Bool use true
+from std.List use [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Path use refl, subst, sym, ◌≡◌
+
+ruleset making = (auto, append-nil, append_assoc, get_elem?-eq-get_or)
+
+pub arithmetic-impl-Sparse-combine-loop-i-preserved : needs.arithmetic-impl-Sparse-combine-loop-i-preserved-goal
+arithmetic-impl-Sparse-combine-loop-i-preserved known =
+  let self = known.args.self.now in
+  let by = known.args.by in
+  let also = known.args.also in
+  let other = known.args.other.now in
+  record {
+    inside = grind auto;
+    built = close (λ i. specs.combine by also (specs.row self i) (specs.row other i)) known.loop-i.i known.loop-i.invariant.built known.i.is (grind making) (grind making);
+  }
+
+pub arithmetic-impl-Sparse-combine-invariant_of-result : needs.arithmetic-impl-Sparse-combine-invariant_of-result-goal
+arithmetic-impl-Sparse-combine-invariant_of-result known =
+  let self = known.args.self.now in
+  let by = known.args.by in
+  let also = known.args.also in
+  let other = known.args.other.now in
+  record {
+    steps = known.loop-i.invariant.built.1;
+    rises = rising known.args.self.now.width (λ i. specs.combine by also (specs.row self i) (specs.row other i)) known.loop-i.invariant.built (λ i less. combine-rises by also 0 self.width (specs.row self i) (specs.row other i) (known.ranges.self-invariant.rises i (grind auto)) (same-width other.width self.width (specs.row other i) (grind auto) (known.ranges.other-invariant.rises i (grind auto))));
+  }
+
+pub arithmetic-impl-Sparse-multiply_cells-loop-i-preserved : needs.arithmetic-impl-Sparse-multiply_cells-loop-i-preserved-goal
+arithmetic-impl-Sparse-multiply_cells-loop-i-preserved known =
+  let self = known.args.self.now in
+  let other = known.args.other.now in
+  record {
+    inside = grind auto;
+    built = close (λ i. specs.cross (specs.row self i) (specs.row other i)) known.loop-i.i known.loop-i.invariant.built known.i.is (grind making) (grind making);
+  }
+
+pub arithmetic-impl-Sparse-multiply_cells-invariant_of-result : needs.arithmetic-impl-Sparse-multiply_cells-invariant_of-result-goal
+arithmetic-impl-Sparse-multiply_cells-invariant_of-result known =
+  let self = known.args.self.now in
+  let other = known.args.other.now in
+  record {
+    steps = known.loop-i.invariant.built.1;
+    rises = rising known.args.self.now.width (λ i. specs.cross (specs.row self i) (specs.row other i)) known.loop-i.invariant.built (λ i less. cross-rises 0 self.width (specs.row self i) (specs.row other i) (known.ranges.self-invariant.rises i (grind auto)) (same-width other.width self.width (specs.row other i) (grind auto) (known.ranges.other-invariant.rises i (grind auto))));
+  }
+
+pub arithmetic-impl-Sparse-scale-loop-i-preserved : needs.arithmetic-impl-Sparse-scale-loop-i-preserved-goal
+arithmetic-impl-Sparse-scale-loop-i-preserved known =
+  let self = known.args.self.now in
+  let by = known.args.by in
+  record {
+    inside = grind auto;
+    built = close (λ i. specs.scaled by (specs.row self i)) known.loop-i.i known.loop-i.invariant.built known.i.is (grind making) (grind making);
+  }
+
+pub arithmetic-impl-Sparse-scale-invariant_of-result : needs.arithmetic-impl-Sparse-scale-invariant_of-result-goal
+arithmetic-impl-Sparse-scale-invariant_of-result known =
+  let self = known.args.self.now in
+  let by = known.args.by in
+  record {
+    steps = known.loop-i.invariant.built.1;
+    rises = rising known.args.self.now.width (λ i. specs.scaled by (specs.row self i)) known.loop-i.invariant.built (λ i less. scaled-rises by 0 self.width (specs.row self i) (known.ranges.self-invariant.rises i (grind auto)));
+  }
+
+pub arithmetic-impl-Sparse-scale_rows-loop-i-preserved : needs.arithmetic-impl-Sparse-scale_rows-loop-i-preserved-goal
+arithmetic-impl-Sparse-scale_rows-loop-i-preserved known =
+  let self = known.args.self.now in
+  let weights = known.args.weights.now in
+  record {
+    inside = grind auto;
+    built = close (λ i. specs.scaled (specs.item weights i) (specs.row self i)) known.loop-i.i known.loop-i.invariant.built known.i.is (grind making) (grind making);
+  }
+
+pub arithmetic-impl-Sparse-scale_rows-invariant_of-result : needs.arithmetic-impl-Sparse-scale_rows-invariant_of-result-goal
+arithmetic-impl-Sparse-scale_rows-invariant_of-result known =
+  let self = known.args.self.now in
+  let weights = known.args.weights.now in
+  record {
+    steps = known.loop-i.invariant.built.1;
+    rises = rising known.args.self.now.width (λ i. specs.scaled (specs.item weights i) (specs.row self i)) known.loop-i.invariant.built (λ i less. scaled-rises (specs.item weights i) 0 self.width (specs.row self i) (known.ranges.self-invariant.rises i (grind auto)));
+  }
+
+pub arithmetic-impl-Sparse-scale_cols-loop-i-preserved : needs.arithmetic-impl-Sparse-scale_cols-loop-i-preserved-goal
+arithmetic-impl-Sparse-scale_cols-loop-i-preserved known =
+  let self = known.args.self.now in
+  let weights = known.args.weights.now in
+  record {
+    inside = grind auto;
+    built = close (λ i. specs.weighed weights (specs.row self i)) known.loop-i.i known.loop-i.invariant.built known.i.is (grind making) (grind making);
+  }
+
+pub arithmetic-impl-Sparse-scale_cols-invariant_of-result : needs.arithmetic-impl-Sparse-scale_cols-invariant_of-result-goal
+arithmetic-impl-Sparse-scale_cols-invariant_of-result known =
+  let self = known.args.self.now in
+  let weights = known.args.weights.now in
+  record {
+    steps = known.loop-i.invariant.built.1;
+    rises = rising known.args.self.now.width (λ i. specs.weighed weights (specs.row self i)) known.loop-i.invariant.built (λ i less. weighed-rises weights 0 self.width (specs.row self i) (known.ranges.self-invariant.rises i (grind auto)));
+  }
+
+pub arithmetic-impl-Sparse-prune-loop-i-preserved : needs.arithmetic-impl-Sparse-prune-loop-i-preserved-goal
+arithmetic-impl-Sparse-prune-loop-i-preserved known =
+  let self = known.args.self.now in
+  let least = known.args.least in
+  record {
+    inside = grind auto;
+    built = close (λ i. specs.pruned least (specs.row self i)) known.loop-i.i known.loop-i.invariant.built known.i.is (grind making) (grind making);
+  }
+
+pub arithmetic-impl-Sparse-prune-invariant_of-result : needs.arithmetic-impl-Sparse-prune-invariant_of-result-goal
+arithmetic-impl-Sparse-prune-invariant_of-result known =
+  let self = known.args.self.now in
+  let least = known.args.least in
+  record {
+    steps = known.loop-i.invariant.built.1;
+    rises = rising known.args.self.now.width (λ i. specs.pruned least (specs.row self i)) known.loop-i.invariant.built (λ i less. pruned-rises least 0 self.width (specs.row self i) (known.ranges.self-invariant.rises i (grind auto)));
+  }
+
+pub shape-impl-Sparse-empty-loop-i-preserved : needs.shape-impl-Sparse-empty-loop-i-preserved-goal
+shape-impl-Sparse-empty-loop-i-preserved known =
+  record {
+    inside = grind auto;
+    built = close (λ i. []) known.loop-i.i known.loop-i.invariant.built known.i.is (grind making) (grind making);
+  }
+
+pub shape-impl-Sparse-identity-loop-i-preserved : needs.shape-impl-Sparse-identity-loop-i-preserved-goal
+shape-impl-Sparse-identity-loop-i-preserved known =
+  let size = known.args.size in
+  record {
+    inside = grind auto;
+    built = close (λ i. [ (i, specs.one) ]) known.loop-i.i known.loop-i.invariant.built known.i.is (grind making) (grind making);
+  }
+
+pub shape-impl-Sparse-from_diagonal-loop-i-preserved : needs.shape-impl-Sparse-from_diagonal-loop-i-preserved-goal
+shape-impl-Sparse-from_diagonal-loop-i-preserved known =
+  let values = known.args.values.now in
+  record {
+    inside = grind auto;
+    built = close (λ i. [ (i, specs.item values i) ]) known.loop-i.i known.loop-i.invariant.built known.i.is (grind making) (grind making);
+  }
+
+pub shape-impl-Sparse-one_hot-loop-i-preserved : needs.shape-impl-Sparse-one_hot-loop-i-preserved-goal
+shape-impl-Sparse-one_hot-loop-i-preserved known =
+  let cols = known.args.cols in
+  let indices = known.args.indices.now in
+  record {
+    inside = grind auto;
+    built = close (λ i. specs.hot_row (specs.hot_at indices i)) known.loop-i.i known.loop-i.invariant.built known.i.is (grind making) (grind making);
+  }
+
+pub shape-impl-Sparse-one_hot-invariant_of-result : needs.shape-impl-Sparse-one_hot-invariant_of-result-goal
+shape-impl-Sparse-one_hot-invariant_of-result known =
+  let cols = known.args.cols in
+  let indices = known.args.indices.now in
+  record {
+    steps = known.loop-i.invariant.built.1;
+    rises = rising known.args.cols (λ i. specs.hot_row (specs.hot_at indices i)) known.loop-i.invariant.built (λ i less. hot-rises cols i indices (grind auto));
+  }
+
+pub shape-impl-Sparse-from_dense-loop-i-preserved : needs.shape-impl-Sparse-from_dense-loop-i-preserved-goal
+shape-impl-Sparse-from_dense-loop-i-preserved known =
+  let rows = known.args.rows in
+  let cols = known.args.cols in
+  let values = known.args.values.now in
+  record {
+    inside = grind auto;
+    built = close (λ i. specs.gathered 0 (take cols (drop (i * cols) values))) known.loop-i.i known.loop-i.invariant.built known.i.is (grind making) (grind making);
+  }
+
+pub shape-impl-Sparse-from_dense-invariant_of-result : needs.shape-impl-Sparse-from_dense-invariant_of-result-goal
+shape-impl-Sparse-from_dense-invariant_of-result known =
+  let rows = known.args.rows in
+  let cols = known.args.cols in
+  let values = known.args.values.now in
+  record {
+    steps = known.loop-i.invariant.built.1;
+    rises = rising known.args.cols (λ i. specs.gathered 0 (take cols (drop (i * cols) values))) known.loop-i.invariant.built (λ i less. gathered-rises 0 cols (take cols (drop (i * cols) values)) (grind auto));
+  }
+
+pub shape-impl-Sparse-lower-loop-i-preserved : needs.shape-impl-Sparse-lower-loop-i-preserved-goal
+shape-impl-Sparse-lower-loop-i-preserved known =
+  let self = known.args.self.now in
+  record {
+    inside = grind auto;
+    built = close (λ i. specs.part 0 (i + 1) 0 (specs.row self i)) known.loop-i.i known.loop-i.invariant.built known.i.is (grind making) (grind making);
+  }
+
+pub shape-impl-Sparse-lower-invariant_of-result : needs.shape-impl-Sparse-lower-invariant_of-result-goal
+shape-impl-Sparse-lower-invariant_of-result known =
+  let self = known.args.self.now in
+  record {
+    steps = known.loop-i.invariant.built.1;
+    rises = rising known.args.self.now.width (λ i. specs.part 0 (i + 1) 0 (specs.row self i)) known.loop-i.invariant.built (λ i less. part-stays 0 (i + 1) 0 self.width (specs.row self i) (known.ranges.self-invariant.rises i (grind auto)));
+  }
+
+pub shape-impl-Sparse-upper-loop-i-preserved : needs.shape-impl-Sparse-upper-loop-i-preserved-goal
+shape-impl-Sparse-upper-loop-i-preserved known =
+  let self = known.args.self.now in
+  record {
+    inside = grind auto;
+    built = close (λ i. specs.part i self.width 0 (specs.row self i)) known.loop-i.i known.loop-i.invariant.built known.i.is (grind making) (grind making);
+  }
+
+pub shape-impl-Sparse-upper-invariant_of-result : needs.shape-impl-Sparse-upper-invariant_of-result-goal
+shape-impl-Sparse-upper-invariant_of-result known =
+  let self = known.args.self.now in
+  record {
+    steps = known.loop-i.invariant.built.1;
+    rises = rising known.args.self.now.width (λ i. specs.part i self.width 0 (specs.row self i)) known.loop-i.invariant.built (λ i less. part-stays i self.width 0 self.width (specs.row self i) (known.ranges.self-invariant.rises i (grind auto)));
+  }
+
+pub shape-impl-Sparse-select_cols-loop-i-preserved : needs.shape-impl-Sparse-select_cols-loop-i-preserved-goal
+shape-impl-Sparse-select_cols-loop-i-preserved known =
+  let self = known.args.self.now in
+  let start = known.args.start in
+  let end = known.args.end in
+  record {
+    inside = grind auto;
+    built = close (λ i. specs.part start end start (specs.row self i)) known.loop-i.i known.loop-i.invariant.built known.i.is (grind making) (grind making);
+  }
+
+pub shape-impl-Sparse-select_cols-invariant_of-result : needs.shape-impl-Sparse-select_cols-invariant_of-result-goal
+shape-impl-Sparse-select_cols-invariant_of-result known =
+  let self = known.args.self.now in
+  let start = known.args.start in
+  let end = known.args.end in
+  record {
+    steps = known.loop-i.invariant.built.1;
+    rises = rising (known.args.end - known.args.start) (λ i. specs.part start end start (specs.row self i)) known.loop-i.invariant.built (λ i less. from-less 0 (0 - start) (end - start) (specs.part start end start (specs.row self i)) (omega) (part-rises start end start 0 self.width (end - start) (specs.row self i) (omega) (omega) (known.ranges.self-invariant.rises i (grind auto))));
+  }
+
+pub shape-impl-Sparse-select_rows-loop-i-preserved : needs.shape-impl-Sparse-select_rows-loop-i-preserved-goal
+shape-impl-Sparse-select_rows-loop-i-preserved known =
+  let self = known.args.self.now in
+  let rows = known.args.rows.now in
+  record {
+    inside = grind auto;
+    built = close (λ i. specs.row self (specs.at rows i)) known.loop-i.i known.loop-i.invariant.built known.i.is (grind making) (grind making);
+  }
+
+pub shape-impl-Sparse-select_rows-invariant_of-result : needs.shape-impl-Sparse-select_rows-invariant_of-result-goal
+shape-impl-Sparse-select_rows-invariant_of-result known =
+  let self = known.args.self.now in
+  let rows = known.args.rows.now in
+  record {
+    steps = known.loop-i.invariant.built.1;
+    rises = rising known.args.self.now.width (λ i. specs.row self (specs.at rows i)) known.loop-i.invariant.built (λ i less. known.ranges.self-invariant.rises (specs.at rows i) (at-below (length self.ends) i rows (grind auto) (grind auto)));
+  }
+
+pub shape-impl-Sparse-stack-loop-i-preserved : needs.shape-impl-Sparse-stack-loop-i-preserved-goal
+shape-impl-Sparse-stack-loop-i-preserved known =
+  let self = known.args.self.now in
+  let other = known.args.other.now in
+  record {
+    inside = grind auto;
+    built = close (λ i. specs.stacked self other i) known.loop-i.i known.loop-i.invariant.built known.i.is (grind making) (grind making);
+  }
+
+pub shape-impl-Sparse-beside-loop-i-preserved : needs.shape-impl-Sparse-beside-loop-i-preserved-goal
+shape-impl-Sparse-beside-loop-i-preserved known =
+  let self = known.args.self.now in
+  let other = known.args.other.now in
+  record {
+    inside = grind auto;
+    built = close (λ i. (specs.row self i) ++ specs.shifted self.width (specs.row other i)) known.loop-i.i known.loop-i.invariant.built known.i.is (grind making) (grind making);
+  }
+
+pub shape-impl-Sparse-beside-invariant_of-result : needs.shape-impl-Sparse-beside-invariant_of-result-goal
+shape-impl-Sparse-beside-invariant_of-result known =
+  let self = known.args.self.now in
+  let other = known.args.other.now in
+  record {
+    steps = known.loop-i.invariant.built.1;
+    rises = rising known.in-Some.field-0 (λ i. (specs.row self i) ++ specs.shifted self.width (specs.row other i)) known.loop-i.invariant.built (λ i less. joined-rises 0 self.width known.in-Some.field-0 (specs.row self i) (specs.shifted self.width (specs.row other i)) (omega) (grind auto)
+      (known.ranges.self-invariant.rises i (grind auto)) (moved-rises self.width self.width other.width known.in-Some.field-0 (specs.row other i) refl (grind auto) (known.ranges.other-invariant.rises i (grind auto))));
+  }
+
+pub arithmetic-impl-Sparse-scale_cols-weigh-requires-clause-inside : needs.arithmetic-impl-Sparse-scale_cols-weigh-requires-clause-inside-goal
+arithmetic-impl-Sparse-scale_cols-weigh-requires-clause-inside known =
+  let self = known.args.self.now in
+  let inside = all-below 0 self.width self.width (specs.row self known.loop-i.i) (omega) (known.ranges.self-invariant.rises known.loop-i.i (grind auto)) in
+  grind (auto, inside)
+
+pub shape-impl-Sparse-select_rows-row-requires-clause-inside : needs.shape-impl-Sparse-select_rows-row-requires-clause-inside-goal
+shape-impl-Sparse-select_rows-row-requires-clause-inside known =
+  let inside = at-below (length known.args.self.now.ends) known.loop-i.i known.args.rows.now (grind auto) (grind auto) in
+  grind (making, inside)
+
+pub shape-impl-Sparse-beside-shift-requires-clause-room : needs.shape-impl-Sparse-beside-shift-requires-clause-room-goal
+shape-impl-Sparse-beside-shift-requires-clause-room known =
+  let other = known.args.other.now in
+  let inside = all-below 0 other.width (2 ^ 64 - known.args.self.now.width) (specs.row other known.loop-i.i) (grind auto) (known.ranges.other-invariant.rises known.loop-i.i (grind auto)) in
+  grind (auto, inside)

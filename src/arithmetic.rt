@@ -1,0 +1,117 @@
+//! Sums, products and scaling, cell by cell.
+
+use crate::matrix::{Error, Sparse};
+use crate::rows;
+
+ghost { from native.List use length };
+ghost { from std.List use [], ◌∷◌ };
+
+impl Sparse {
+    /// `by` times this matrix plus `also` times the other. A cell that either one
+    /// stores is stored, even if the sum is zero.
+    pub fn combine(&self, by: f64, other: &Sparse, also: f64) -> Result<Sparse, Error>
+        ensures { specs.Gives (specs.pair_fault self.now other.now) (length self.now.ends) self.now.width (λ i. specs.combine by also (specs.row self.now i) (specs.row other.now i)) result }
+    {
+        if self.rows() != other.rows() || self.cols() != other.cols() { return Err(Error::Shape); }
+        let mut ends = Vec::with_capacity(self.rows());
+        let mut entries = Vec::new();
+        let mut i = 0usize;
+        while i < self.rows() {
+            rows::combine(self.row(i), other.row(i), by, also, &mut entries);
+            ends.push(entries.len());
+            i += 1;
+        }
+        Ok(Sparse { width: self.width, ends, entries })
+    }
+
+    pub fn add(&self, other: &Sparse) -> Result<Sparse, Error>
+        ensures { specs.Gives (specs.pair_fault self.now other.now) (length self.now.ends) self.now.width (λ i. specs.combine specs.one specs.one (specs.row self.now i) (specs.row other.now i)) result }
+    {
+        self.combine(1.0, other, 1.0)
+    }
+
+    pub fn subtract(&self, other: &Sparse) -> Result<Sparse, Error>
+        ensures { specs.Gives (specs.pair_fault self.now other.now) (length self.now.ends) self.now.width (λ i. specs.combine specs.one specs.minus_one (specs.row self.now i) (specs.row other.now i)) result }
+    {
+        self.combine(1.0, other, -1.0)
+    }
+
+    /// Each cell times the same cell of the other. Only cells that both store are stored.
+    pub fn multiply_cells(&self, other: &Sparse) -> Result<Sparse, Error>
+        ensures { specs.Gives (specs.pair_fault self.now other.now) (length self.now.ends) self.now.width (λ i. specs.cross (specs.row self.now i) (specs.row other.now i)) result }
+    {
+        if self.rows() != other.rows() || self.cols() != other.cols() { return Err(Error::Shape); }
+        let mut ends = Vec::with_capacity(self.rows());
+        let mut entries = Vec::new();
+        let mut i = 0usize;
+        while i < self.rows() {
+            rows::cross(self.row(i), other.row(i), &mut entries);
+            ends.push(entries.len());
+            i += 1;
+        }
+        Ok(Sparse { width: self.width, ends, entries })
+    }
+
+    /// Each entry times a number.
+    pub fn scale(&self, by: f64) -> Sparse
+        ensures { specs.Is (length self.now.ends) self.now.width (λ i. specs.scaled by (specs.row self.now i)) result }
+    {
+        let mut ends = Vec::with_capacity(self.rows());
+        let mut entries = Vec::new();
+        let mut i = 0usize;
+        while i < self.rows() {
+            rows::scale(self.row(i), by, &mut entries);
+            ends.push(entries.len());
+            i += 1;
+        }
+        Sparse { width: self.width, ends, entries }
+    }
+
+    /// Each row times its weight.
+    pub fn scale_rows(&self, weights: &[f64]) -> Result<Sparse, Error>
+        ensures { specs.Gives (specs.size_fault (length self.now.ends) (length weights.now)) (length self.now.ends) self.now.width (λ i. specs.scaled (specs.item weights.now i) (specs.row self.now i)) result }
+    {
+        if weights.len() != self.rows() { return Err(Error::Shape); }
+        let mut ends = Vec::with_capacity(self.rows());
+        let mut entries = Vec::new();
+        let mut i = 0usize;
+        while i < self.rows() {
+            rows::scale(self.row(i), weights[i], &mut entries);
+            ends.push(entries.len());
+            i += 1;
+        }
+        Ok(Sparse { width: self.width, ends, entries })
+    }
+
+    /// Each column times its weight.
+    pub fn scale_cols(&self, weights: &[f64]) -> Result<Sparse, Error>
+        ensures { specs.Gives (specs.size_fault self.now.width (length weights.now)) (length self.now.ends) self.now.width (λ i. specs.weighed weights.now (specs.row self.now i)) result }
+    {
+        if weights.len() != self.cols() { return Err(Error::Shape); }
+        let mut ends = Vec::with_capacity(self.rows());
+        let mut entries = Vec::new();
+        let mut i = 0usize;
+        while i < self.rows() {
+            rows::weigh(self.row(i), weights, &mut entries);
+            ends.push(entries.len());
+            i += 1;
+        }
+        Ok(Sparse { width: self.width, ends, entries })
+    }
+
+    /// Without the entries that are at most `least` from zero. `prune(0.0)` drops
+    /// stored zeros. A NaN stays.
+    pub fn prune(&self, least: f64) -> Sparse
+        ensures { specs.Is (length self.now.ends) self.now.width (λ i. specs.pruned least (specs.row self.now i)) result }
+    {
+        let mut ends = Vec::with_capacity(self.rows());
+        let mut entries = Vec::new();
+        let mut i = 0usize;
+        while i < self.rows() {
+            rows::prune(self.row(i), least, &mut entries);
+            ends.push(entries.len());
+            i += 1;
+        }
+        Sparse { width: self.width, ends, entries }
+    }
+}

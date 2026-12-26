@@ -1,0 +1,38 @@
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Numbers.F64 use abs
+from RattleIeee.Arithmetic use add, div, mul, sqrt, sub
+from RattleIeee.Compare use lt
+from RattleIeee.Convert use of_int
+from RattleIeee.Float use Float, binary64, canonicalize, fin, is_nan, neg
+from RattleIntegers.Integer use pos
+from native.List use get_or
+from std.Bool use Bool, false, ◌||◌
+from std.List use List
+
+-- The same number. Every NaN becomes one NaN.
+abbrev pub number : Float → Float
+number = canonicalize
+
+abbrev pub nought : Float
+nought = fin false 0 (pos 0)
+
+abbrev pub one : Float
+one = of_int binary64 (pos 1)
+
+abbrev pub minus_one : Float
+minus_one = neg one
+
+abbrev pub plus : Float → Float → Float
+plus a b = add binary64 (number a) (number b)
+
+abbrev pub minus : Float → Float → Float
+minus a b = sub binary64 (number a) (number b)
+
+abbrev pub times : Float → Float → Float
+times a b = mul binary64 (number a) (number b)
+
+abbrev pub exceeds : Float → Float → Bool
+exceeds value least = lt least (abs value) || is_nan value
+
+abbrev pub item : List Float → ℕ → Float
+item list i = get_or list i nought

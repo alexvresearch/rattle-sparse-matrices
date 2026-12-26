@@ -1,0 +1,108 @@
+-- A matrix is a list of entries for each row.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.sparse.specs.Numbers use exceeds, item, nought, plus, times
+from Rattle.sparse.types use matrix-Sparse
+from RattleGenerated.Prelude use None, Option, Some
+from RattleIeee.Float use Float
+from native.Bool use eqb, leb, ltb
+from native.List use drop, get_or, length, take
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+-- A column and a value.
+abbrev pub Entry : Type 0
+Entry = ℕ × Float
+
+abbrev pub Row : Type 0
+Row = List Entry
+
+-- The columns rise from `low` on, and stay below the width.
+abbrev pub rises : ℕ → ℕ → Row → Bool
+rises low width [] = true
+rises low width (entry ∷ rest) = leb low entry.0 && ltb entry.0 width && rises (entry.0 + 1) width rest
+
+-- ---- Where the rows are in the list of all entries
+
+abbrev pub start_of : List ℕ → ℕ → ℕ
+start_of ends i = get_or (0 ∷ ends) i 0
+
+abbrev pub end_of : List ℕ → ℕ → ℕ
+end_of ends i = get_or ends i 0
+
+abbrev pub row_in : List ℕ → Row → ℕ → Row
+row_in ends entries i = take (end_of ends i - start_of ends i) (drop (start_of ends i) entries)
+
+-- Each row ends after it starts, and the last one ends with the entries.
+abbrev pub Steps : List ℕ → ℕ → Type 0
+Steps ends count = (start_of ends (length ends) ≡ count)
+  × ((i : ℕ) → i < length ends → (start_of ends i ≤ end_of ends i) × (end_of ends i ≤ count))
+
+abbrev pub row : matrix-Sparse → ℕ → Row
+row matrix i = row_in matrix.ends matrix.entries i
+
+-- The first rows are these.
+abbrev pub Built : List ℕ → Row → (ℕ → Row) → ℕ → Type 0
+Built ends entries rows count = (length ends ≡ count) × Steps ends (length entries)
+  × ((i : ℕ) → i < count → row_in ends entries i ≡ rows i)
+
+-- A matrix of this size with these rows.
+abbrev pub Is : ℕ → ℕ → (ℕ → Row) → matrix-Sparse → Type 0
+Is height width rows matrix = (matrix.width ≡ width) × (length matrix.ends ≡ height)
+  × ((i : ℕ) → i < height → row matrix i ≡ rows i)
+
+-- ---- One or two rows
+
+abbrev pub find : Row → ℕ → Option Float
+find [] col = None
+find (entry ∷ rest) col = cond (eqb entry.0 col) (Some entry.1) (find rest col)
+
+abbrev pub scaled : Float → Row → Row
+scaled by [] = []
+scaled by (entry ∷ rest) = (entry.0, times by entry.1) ∷ scaled by rest
+
+-- A column that both rows have gets the sum.
+abbrev pub combine : Float → Float → Row → Row → Row
+combine by also [] right = scaled also right
+combine by also left [] = scaled by left
+combine by also (a ∷ left) (b ∷ right) =
+  cond (ltb a.0 b.0) ((a.0, times by a.1) ∷ combine by also left (b ∷ right))
+    (cond (ltb b.0 a.0) ((b.0, times also b.1) ∷ combine by also (a ∷ left) right)
+      ((a.0, plus (times by a.1) (times also b.1)) ∷ combine by also left right))
+
+-- The products in the columns that both rows have.
+abbrev pub cross : Row → Row → Row
+cross [] right = []
+cross (a ∷ left) [] = []
+cross (a ∷ left) (b ∷ right) =
+  cond (ltb a.0 b.0) (cross left (b ∷ right))
+    (cond (ltb b.0 a.0) (cross (a ∷ left) right) ((a.0, times a.1 b.1) ∷ cross left right))
+
+-- The entries that are farther from zero than `least`.
+abbrev pub pruned : Float → Row → Row
+pruned least [] = []
+pruned least (entry ∷ rest) = cond (exceeds entry.1 least) (entry ∷ pruned least rest) (pruned least rest)
+
+-- The entries in the columns from `low` to `high`, as columns that count from `first`.
+abbrev pub part : ℕ → ℕ → ℕ → Row → Row
+part low high first [] = []
+part low high first (entry ∷ rest) =
+  cond (leb low entry.0 && ltb entry.0 high) ((entry.0 - first, entry.1) ∷ part low high first rest) (part low high first rest)
+
+abbrev pub shifted : ℕ → Row → Row
+shifted by [] = []
+shifted by (entry ∷ rest) = (entry.0 + by, entry.1) ∷ shifted by rest
+
+abbrev pub weighed : List Float → Row → Row
+weighed weights [] = []
+weighed weights (entry ∷ rest) = (entry.0, times entry.1 (item weights entry.0)) ∷ weighed weights rest
+
+-- The entries of a full row from a column on, without its zeros.
+abbrev pub gathered : ℕ → List Float → Row
+gathered at [] = []
+gathered at (value ∷ rest) = cond (exceeds value nought) ((at, value) ∷ gathered (at + 1) rest) (gathered (at + 1) rest)
+
+-- Every column is below the width.
+abbrev pub below : ℕ → Row → Bool
+below width [] = true
+below width (entry ∷ rest) = ltb entry.0 width && below width rest

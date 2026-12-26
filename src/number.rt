@@ -1,0 +1,46 @@
+//! Floats on their way into and out of a calculation. Every NaN becomes the
+//! usual one, so that each result has exactly one value.
+
+use std::num::MaybeNan;
+
+ghost { from std.Path use ◌≡◌ };
+
+/// A number while it takes part in a calculation.
+pub(crate) type Number = MaybeNan<f64>;
+
+#[inline(always)]
+pub(crate) fn read(value: f64) -> Number
+    ensures { result ≡ specs.number value }
+{
+    MaybeNan::new(value)
+}
+
+#[inline(always)]
+pub(crate) fn keep(value: Number) -> f64
+    ensures { result ≡ value }
+{
+    let plain = f64::from_bits(value.to_bits());
+    if plain.is_nan() { f64::NAN } else { plain }
+}
+
+#[inline(always)]
+pub(crate) fn plus(a: f64, b: f64) -> f64
+    ensures { result ≡ specs.plus a b }
+{
+    keep(read(a) + read(b))
+}
+
+#[inline(always)]
+pub(crate) fn times(a: f64, b: f64) -> f64
+    ensures { result ≡ specs.times a b }
+{
+    keep(read(a) * read(b))
+}
+
+/// Whether a number is farther from zero than `least`. A NaN is.
+#[inline(always)]
+pub(crate) fn exceeds(value: f64, least: f64) -> bool
+    ensures { result ≡ specs.exceeds value least }
+{
+    value.abs() > least || value.is_nan()
+}

@@ -1,0 +1,120 @@
+//! Work on one or two rows. Each function adds its row to the end of `output`.
+
+use crate::number::{exceeds, plus, times};
+
+ghost { from Prim.Native.Nat use ◌+◌, ◌-◌, ◌≤◌, ◌^◌ };
+ghost { from native.List use length };
+ghost { from std.List use ◌++◌ };
+ghost { from std.Bool use true };
+ghost { from std.Path use ◌≡◌ };
+
+/// The value in a column, if there is an entry.
+pub(crate) fn find(row: &[(usize, f64)], col: usize) -> Option<f64>
+    ensures { result ≡ specs.find row.now col }
+{
+    for (at, value) in row {
+        if *at == col { return Some(*value); }
+    }
+    None
+}
+
+/// The row as it is.
+pub(crate) fn copy(row: &[(usize, f64)], output: &mut Vec<(usize, f64)>)
+    ensures { output.new ≡ output.old ++ row.now }
+{
+    for (at, value) in row { output.push((*at, *value)); }
+}
+
+/// `by` times a row.
+pub(crate) fn scale(row: &[(usize, f64)], by: f64, output: &mut Vec<(usize, f64)>)
+    ensures { output.new ≡ output.old ++ specs.scaled by row.now }
+{
+    for (at, value) in row { output.push((*at, times(by, *value))); }
+}
+
+/// `by` times one row plus `also` times the other.
+pub(crate) fn combine(left: &[(usize, f64)], right: &[(usize, f64)], by: f64, also: f64, output: &mut Vec<(usize, f64)>)
+    ensures { output.new ≡ output.old ++ specs.combine by also left.now right.now }
+{
+    let mut left = left;
+    let mut right = right;
+    while let (Some((a, more)), Some((b, others))) = (left.split_first(), right.split_first()) {
+        if a.0 < b.0 {
+            output.push((a.0, times(by, a.1)));
+            left = more;
+        } else if b.0 < a.0 {
+            output.push((b.0, times(also, b.1)));
+            right = others;
+        } else {
+            output.push((a.0, plus(times(by, a.1), times(also, b.1))));
+            left = more;
+            right = others;
+        }
+    }
+    if right.is_empty() { scale(left, by, output); } else { scale(right, also, output); }
+}
+
+/// The products of two rows, in the columns that both have.
+pub(crate) fn cross(left: &[(usize, f64)], right: &[(usize, f64)], output: &mut Vec<(usize, f64)>)
+    ensures { output.new ≡ output.old ++ specs.cross left.now right.now }
+{
+    let mut left = left;
+    let mut right = right;
+    while let (Some((a, more)), Some((b, others))) = (left.split_first(), right.split_first()) {
+        if a.0 < b.0 {
+            left = more;
+        } else if b.0 < a.0 {
+            right = others;
+        } else {
+            output.push((a.0, times(a.1, b.1)));
+            left = more;
+            right = others;
+        }
+    }
+}
+
+/// The entries that are farther from zero than `least`.
+pub(crate) fn prune(row: &[(usize, f64)], least: f64, output: &mut Vec<(usize, f64)>)
+    ensures { output.new ≡ output.old ++ specs.pruned least row.now }
+{
+    for (at, value) in row {
+        if exceeds(*value, least) { output.push((*at, *value)); }
+    }
+}
+
+/// The entries in the columns from `low` to `high`, as columns that count from `first`.
+pub(crate) fn part(row: &[(usize, f64)], low: usize, high: usize, first: usize, output: &mut Vec<(usize, f64)>)
+    requires order { first ≤ low }
+    ensures { output.new ≡ output.old ++ specs.part low high first row.now }
+{
+    for (at, value) in row {
+        if low <= *at && *at < high { output.push((*at - first, *value)); }
+    }
+}
+
+/// A row that starts `by` columns later.
+pub(crate) fn shift(row: &[(usize, f64)], by: usize, output: &mut Vec<(usize, f64)>)
+    requires room { specs.below (2 ^ 64 - by) row.now ≡ true }
+    ensures { output.new ≡ output.old ++ specs.shifted by row.now }
+{
+    for (at, value) in row { output.push((*at + by, *value)); }
+}
+
+/// Each entry times the weight of its column.
+pub(crate) fn weigh(row: &[(usize, f64)], weights: &[f64], output: &mut Vec<(usize, f64)>)
+    requires inside { specs.below (length weights.now) row.now ≡ true }
+    ensures { output.new ≡ output.old ++ specs.weighed weights.now row.now }
+{
+    for (at, value) in row { output.push((*at, times(*value, weights[*at]))); }
+}
+
+/// The entries of a full row, without its zeros.
+pub(crate) fn gather(values: &[f64], output: &mut Vec<(usize, f64)>)
+    ensures { output.new ≡ output.old ++ specs.gathered 0 values.now }
+{
+    let mut at = 0usize;
+    for value in values {
+        if exceeds(*value, 0.0) { output.push((at, *value)); }
+        at += 1;
+    }
+}

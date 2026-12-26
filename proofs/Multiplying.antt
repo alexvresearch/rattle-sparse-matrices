@@ -1,0 +1,171 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Multiplying {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.sparse.crate.needs {𝓁} as needs
+use Rattle.sparse.specs as specs
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.sparse.crate.proofs.Columns use flat-same, hits-rise
+from Rattle.sparse.crate.proofs.Emitting use Emitted, below-last, below-perm, emit-done, emit-none, emit-one, held-last, held-listed, held-perm, listed-more, listed-perm, mix-listed, mix-value, push-none, sorted-ordered
+from Rattle.sparse.crate.proofs.Rising use all-below
+from Rattle.sparse.crate.proofs.Tables use close, rising
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from RattleGenerated.Prelude use None, Some
+from native.List use get_elem?-eq-get_or, length, set
+from std.Bool use true
+from std.List use [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌≡◌, ◌∙◌
+
+ruleset making = (auto, append-nil, append_assoc, get_elem?-eq-get_or)
+
+pub product-mix-loop-at-preserved : needs.product-mix-loop-at-preserved-goal
+product-mix-loop-at-preserved known =
+  let x = known.in-Some.field-0.now in
+  let rest = known.borrow-next.new in
+  let by = known.args.by in
+  let cells = known.loop-at.cells in
+  let old = known.loop-at.invariant in
+  let place : x.0 < length cells = grind auto in
+  elim known.match-cells.branch [
+    | inl way ↦ record {
+        inside = grind auto;
+        size = grind auto;
+        values = λ col less.
+          let step = mix-value cells rest x.0 x.1 by way.plus.result col place (grind making) in
+          let was = old.values col less in grind (auto, step, was);
+        listed = λ col less first.
+          let was = old.listed col less first in
+          let there = λ (same : x.0 ≡ col). held-listed cells x.0 way.in-Some-cells.field-0 known.loop-at.touched (grind making) (subst (λ c. specs.listed (specs.hot cells c) known.loop-at.touched c ≡ true) (sym same) was) in
+          let step = mix-listed cells x.0 way.plus.result known.loop-at.touched known.loop-at.touched col place there (λ h. h) was in grind (auto, step);
+        within = λ first. let was = old.within first in grind (auto, was);
+      }
+    | inr way ↦ record {
+        inside = grind auto;
+        size = grind auto;
+        values = λ col less.
+          let step = mix-value cells rest x.0 x.1 by known.times-more.result col place (grind making) in
+          let was = old.values col less in grind (auto, step, was);
+        listed = λ col less first.
+          let was = old.listed col less first in
+          let last = held-last x.0 x.0 known.loop-at.touched in
+          let more = held-last col x.0 known.loop-at.touched in
+          let step = mix-listed cells x.0 known.times-more.result known.loop-at.touched (known.loop-at.touched ++ [ x.0 ]) col place (λ same. grind only last) (λ h. grind only (more, h)) was in
+          grind (auto, step);
+        within = λ first.
+          let was = old.within first in
+          let step = below-last (length known.args.cells.old) x.0 known.loop-at.touched was (grind auto) in grind (auto, step);
+      }
+    ]
+
+pub product-emit-loop-at-preserved : needs.product-emit-loop-at-preserved-goal
+product-emit-loop-at-preserved known =
+  let x = known.in-Some.field-0.now in
+  let rest = known.borrow-next.new in
+  let first = known.args.cells.old in
+  let cells = known.loop-at.cells in
+  let start = known.args.output.old in
+  let old = known.loop-at.invariant.emitted in
+  let state : Emitted first cells (x ∷ rest) start known.loop-at.output old.0 = subst (λ l. Emitted first cells l start known.loop-at.output old.0) (grind auto) old.1 in
+  elim known.after-match-cells.branch [
+    | inl way ↦
+        let value = way.in-Some-cells.field-0 in
+        let step = emit-one first cells rest x start known.loop-at.output old.0 state value (grind making) in
+        record {
+          emitted = (x + 1, subst (λ c. Emitted first c rest start known.after-match-cells.output (x + 1)) (sym way.cells-is)
+            (subst (λ o. Emitted first (set cells x None) rest start o (x + 1)) (grind auto) step));
+        }
+    | inr way ↦
+        let step = emit-none first cells rest x start known.loop-at.output old.0 state (grind making) in
+        record {
+          emitted = (old.0, subst (λ c. Emitted first c rest start known.after-match-cells.output old.0) (sym way.cells-is)
+            (subst (λ o. Emitted first cells rest start o old.0) (sym way.output-is) step));
+        }
+    ]
+
+pub product-emit-returns : needs.product-emit-returns-goal
+product-emit-returns known =
+  let first = known.args.cells.old in
+  let old = known.loop-at.invariant.emitted in
+  let state : Emitted first known.loop-at.cells [] known.args.output.old known.loop-at.output old.0 =
+    subst (λ l. Emitted first known.loop-at.cells l known.args.output.old known.loop-at.output old.0) (grind auto) old.1 in
+  let done = emit-done first known.loop-at.cells known.args.output.old known.loop-at.output old.0 state in
+  let is = done.1 in grind (auto, is)
+
+pub product-no_cells-loop-i-preserved : needs.product-no_cells-loop-i-preserved-goal
+product-no_cells-loop-i-preserved known =
+  let old = known.loop-i.invariant in
+  record {
+    inside = grind auto;
+    size = grind auto;
+    empty = λ col less. let step = push-none known.loop-i.output known.loop-i.i col old.size old.empty (grind (auto, less)) in grind (auto, step);
+  }
+
+pub product-impl-Sparse-multiply-loop-at-init : needs.product-impl-Sparse-multiply-loop-at-init-goal
+product-impl-Sparse-multiply-loop-at-init known =
+  let old = known.loop-i.invariant in
+  let row = specs.row known.args.self.now known.loop-i.i in
+  let inside = all-below 0 known.args.self.now.width (length known.args.other.now.ends) row (grind auto) (known.ranges.self-invariant.rises known.loop-i.i (grind auto)) in
+  record {
+    inside = grind (auto, inside);
+    size = old.size;
+    values = λ col less. let none = old.empty col less in grind (auto, none);
+    listed = λ col less. let none = old.empty col less in grind (auto, none);
+    within = grind auto;
+  }
+
+pub product-impl-Sparse-multiply-mix-requires-clause-inside : needs.product-impl-Sparse-multiply-mix-requires-clause-inside-goal
+product-impl-Sparse-multiply-mix-requires-clause-inside known =
+  let other = known.args.other.now in
+  let x = known.in-Some.field-0.now in
+  let inside = all-below 0 other.width other.width (specs.row other x.0) (omega) (known.ranges.other-invariant.rises x.0 (grind auto)) in
+  let size = known.loop-at.invariant.size in
+  grind (auto, inside, size)
+
+pub product-impl-Sparse-multiply-emit-requires-clause-ordered : needs.product-impl-Sparse-multiply-emit-requires-clause-ordered-goal
+product-impl-Sparse-multiply-emit-requires-clause-ordered known =
+  let sorted = sorted-ordered 0 known.deref_mut-2.result.new (λ i x at. omega) known.sort_unstable.ensures.sorts in grind (auto, sorted)
+
+pub product-impl-Sparse-multiply-emit-requires-clause-within : needs.product-impl-Sparse-multiply-emit-requires-clause-within-goal
+product-impl-Sparse-multiply-emit-requires-clause-within known =
+  let same = below-perm known.args.other.now.width known.sort_unstable.ensures.moves in
+  let old = known.loop-at.invariant in
+  let size = old.size in
+  let within = old.within in grind (auto, same, size, within)
+
+pub product-impl-Sparse-multiply-emit-requires-clause-listed : needs.product-impl-Sparse-multiply-emit-requires-clause-listed-goal
+product-impl-Sparse-multiply-emit-requires-clause-listed known =
+  let old = known.loop-at.invariant in
+  let size = old.size in
+  λ col less.
+    let was = ap (λ l. specs.listed (specs.hot known.loop-at.cells col) l col) (known.deref_mut-2.ensures.before) ∙ old.listed col (grind (auto, less, size)) in
+    let same = held-perm col known.sort_unstable.ensures.moves in
+    let step = listed-perm (specs.hot known.loop-at.cells col) col same was in grind (auto, step)
+
+pub product-impl-Sparse-multiply-loop-i-preserved : needs.product-impl-Sparse-multiply-loop-i-preserved-goal
+product-impl-Sparse-multiply-loop-i-preserved known =
+  let self = known.args.self.now in
+  let other = known.args.other.now in
+  let i = known.loop-i.i in
+  let old = known.loop-at.invariant in
+  let size = old.size in
+  let rows = λ (i : ℕ). specs.product_row other (specs.row self i) in
+  let cells : (col : ℕ) → col < other.width → specs.hot known.loop-at.cells col ≡ specs.product other (specs.row self i) col None =
+    λ col less. (let is = old.values col less in grind (auto, is)) in
+  let row : specs.flat other.width (λ col. specs.hit col (specs.hot known.loop-at.cells col)) ≡ rows i =
+    flat-same other.width (λ col. specs.hit col (specs.hot known.loop-at.cells col)) (λ col. specs.hit col (specs.product other (specs.row self i) col None))
+      (λ col less. ap (specs.hit col) (cells col less)) in
+  record {
+    inside = grind auto;
+    size = grind (auto, size);
+    empty = λ col less. let none = known.emit.ensures.empties col (grind (auto, less, size)) in grind (auto, none);
+    built = close rows i known.loop-i.invariant.built known.i.is (grind (making, row, size)) (grind making);
+  }
+
+pub product-impl-Sparse-multiply-invariant_of-result : needs.product-impl-Sparse-multiply-invariant_of-result-goal
+product-impl-Sparse-multiply-invariant_of-result known =
+  let self = known.args.self.now in
+  let other = known.args.other.now in
+  record {
+    steps = known.loop-i.invariant.built.1;
+    rises = rising other.width (λ i. specs.product_row other (specs.row self i)) known.loop-i.invariant.built
+      (λ i less. hits-rise other.width (λ col. specs.product other (specs.row self i) col None));
+  }

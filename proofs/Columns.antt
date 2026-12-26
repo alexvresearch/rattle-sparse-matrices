@@ -184,3 +184,6 @@ pub half-keys : (rows cols : ℕ) (items : List Triple) (ends : List ℕ) (half 
   → keys rows (flat (length ends) (λ c. turned c (row_in ends half c))) ≡ true
 half-keys rows cols items ends half inside one = keys-flat rows (length ends) (λ c. turned c (row_in ends half c)) (λ c less.
   keys-turned rows c (row_in ends half c) (ap (below rows) (one.2 c (subst (λ n. c < n) one.0 less)) ∙ swapped-below rows cols c items inside))
+
+pub hits-rise : (n : ℕ) (found : ℕ → Option Float) → rises 0 n (flat n (λ i. hit i (found i))) ≡ true
+hits-rise n found = flat-rises n (λ i. hit i (found i)) (λ i. hit-rises i (found i))

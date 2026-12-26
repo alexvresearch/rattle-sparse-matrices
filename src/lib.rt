@@ -12,6 +12,8 @@ mod arithmetic;
 mod build;
 mod matrix;
 mod number;
+mod product;
+mod raw;
 mod rows;
 mod shape;
 mod vectors;

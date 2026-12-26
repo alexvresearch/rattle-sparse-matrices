@@ -1,0 +1,46 @@
+-- Matrix times matrix, cell by cell.
+from Prim.Native.Nat use ℕ
+from Rattle.sparse.specs.Moving use hit
+from Rattle.sparse.specs.Numbers use plus, times
+from Rattle.sparse.specs.Rows use Row, row
+from Rattle.sparse.specs.Vectors use flat
+from Rattle.sparse.types use matrix-Sparse
+from RattleGenerated.Prelude use None, Option, Some
+from RattleIeee.Float use Float
+from native.Bool use eqb, leb
+from native.List use get_or, length
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+
+abbrev pub hot : List (Option Float) → ℕ → Option Float
+hot cells col = get_or cells col None
+
+-- The first product makes a cell, and the others are added to it.
+abbrev pub grown : Option Float → Float → Option Float
+grown None more = Some more
+grown (Some sum) more = Some (plus sum more)
+
+abbrev pub mixed : Row → Float → ℕ → Option Float → Option Float
+mixed [] by col sum = sum
+mixed (entry ∷ rest) by col sum = mixed rest by col (cond (eqb entry.0 col) (grown sum (times by entry.1)) sum)
+
+abbrev pub product : matrix-Sparse → Row → ℕ → Option Float → Option Float
+product matrix [] col sum = sum
+product matrix (entry ∷ rest) col sum = product matrix rest col (mixed (row matrix entry.0) entry.1 col sum)
+
+-- A row times a matrix: each column that has a product, with the sum.
+abbrev pub product_row : matrix-Sparse → Row → Row
+product_row matrix left = flat matrix.width (λ col. hit col (product matrix left col None))
+
+abbrev pub held : ℕ → List ℕ → Bool
+held col [] = false
+held col (it ∷ rest) = cond (eqb it col) true (held col rest)
+
+-- A cell that has a value is in the list.
+abbrev pub listed : Option Float → List ℕ → ℕ → Bool
+listed None list col = true
+listed (Some _) list col = held col list
+
+abbrev pub ordered : ℕ → List ℕ → Bool
+ordered low [] = true
+ordered low (it ∷ rest) = leb low it && ordered it rest

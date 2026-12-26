@@ -1,0 +1,98 @@
+//! Matrix times matrix.
+
+use crate::matrix::{Error, Sparse};
+use crate::number::{plus, times};
+
+ghost { from Prim.Native.Nat use ℕ, ◌<◌ };
+ghost { from native.List use length };
+ghost { from RattleGenerated.Prelude use None };
+ghost { from std.Bool use true };
+ghost { from std.List use ◌++◌ };
+ghost { from std.Path use ◌≡◌ };
+
+/// Add `by` times a row to the cells, and list the columns that are new.
+fn mix(row: &[(usize, f64)], by: f64, cells: &mut [Option<f64>], touched: &mut Vec<usize>)
+    requires inside { specs.below (length cells.old) row.now ≡ true }
+    ensures size { length cells.new ≡ length cells.old }
+    ensures values {
+        (col : ℕ) → col < length cells.old → specs.hot cells.new col ≡ specs.mixed row.now by col (specs.hot cells.old col)
+    }
+    ensures listed {
+        (col : ℕ) → col < length cells.old → specs.listed (specs.hot cells.old col) touched.old col ≡ true
+            → specs.listed (specs.hot cells.new col) touched.new col ≡ true
+    }
+    ensures within {
+        specs.all_below (length cells.old) touched.old ≡ true → specs.all_below (length cells.old) touched.new ≡ true
+    }
+{
+    for (at, value) in row {
+        let more = times(by, *value);
+        match cells[*at] {
+            Some(sum) => cells[*at] = Some(plus(sum, more)),
+            None => {
+                cells[*at] = Some(more);
+                touched.push(*at);
+            }
+        }
+    }
+}
+
+/// Move the cells of the listed columns to the end of a row list. The list may
+/// name a column twice: the second time its cell is empty.
+fn emit(touched: &[usize], cells: &mut [Option<f64>], output: &mut Vec<(usize, f64)>)
+    requires ordered { specs.ordered 0 touched.now ≡ true }
+    requires within { specs.all_below (length cells.old) touched.now ≡ true }
+    requires listed { (col : ℕ) → col < length cells.old → specs.listed (specs.hot cells.old col) touched.now col ≡ true }
+    ensures size { length cells.new ≡ length cells.old }
+    ensures empties { (col : ℕ) → col < length cells.old → specs.hot cells.new col ≡ None }
+    ensures value {
+        output.new ≡ output.old ++ specs.flat (length cells.old) (λ col. specs.hit col (specs.hot cells.old col))
+    }
+{
+    for at in touched {
+        if let Some(value) = cells[*at] {
+            output.push((*at, value));
+            cells[*at] = None;
+        }
+    }
+}
+
+fn no_cells(size: usize) -> Vec<Option<f64>>
+    ensures size { length result ≡ size }
+    ensures empty { (col : ℕ) → col < size → specs.hot result col ≡ None }
+{
+    let mut output = Vec::with_capacity(size);
+    let mut i = 0usize;
+    while i < size {
+        output.push(None);
+        i += 1;
+    }
+    output
+}
+
+impl Sparse {
+    /// The matrix times another. A cell is stored if any products fall on it,
+    /// and they are added in the order of this matrix's row.
+    pub fn multiply(&self, other: &Sparse) -> Result<Sparse, Error>
+        ensures {
+            specs.Gives (specs.size_fault self.now.width (length other.now.ends)) (length self.now.ends) other.now.width
+              (λ i. specs.product_row other.now (specs.row self.now i)) result
+        }
+    {
+        if self.cols() != other.rows() { return Err(Error::Shape); }
+        let mut cells = no_cells(other.width);
+        let mut touched: Vec<usize> = Vec::new();
+        let mut ends = Vec::with_capacity(self.rows());
+        let mut entries = Vec::new();
+        let mut i = 0usize;
+        while i < self.rows() {
+            touched.clear();
+            for (at, value) in self.row(i) { mix(other.row(*at), *value, &mut cells, &mut touched); }
+            touched.sort_unstable();
+            emit(&touched, &mut cells, &mut entries);
+            ends.push(entries.len());
+            i += 1;
+        }
+        Ok(Sparse { width: other.width, ends, entries })
+    }
+}

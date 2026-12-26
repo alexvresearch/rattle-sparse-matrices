@@ -4,11 +4,13 @@ pub mod Tables
 pub mod Lists
 pub mod Placing
 pub mod Columns
+pub mod Emitting
 pub mod Rising
 pub mod Making
 pub mod Finding
 pub mod Vectors
 pub mod Building
+pub mod Multiplying
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Traits.Clone use all_equal
 use Rattle.sparse.crate.needs as needs

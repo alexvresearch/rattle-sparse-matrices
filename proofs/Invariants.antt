@@ -2,7 +2,9 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.sparse.crate.given {𝓁} as goal
 use Rattle.sparse.specs as specs
+from Rattle.sparse.crate.proofs.Emitting use Emitted
 from Rattle.sparse.crate.proofs.Placing use Placed
+from RattleGenerated.Prelude use None
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
 from native.List use drop, length, take
 from std.Bool use true
@@ -361,6 +363,113 @@ build-impl-Sparse-from_triplets = record {
   loop-i = λ now. record {
     inside : now.i ≤ now.rows;
     built : specs.Built now.ends now.entries (λ i. specs.added now.cols i now.items.now) now.i;
+  };
+}
+
+-- ---- Matrix times matrix
+
+abbrev pub product-mix : goal.product-mix-given {0}
+product-mix = record {
+  loop-at = λ now. record {
+    inside : specs.below (length now.args.cells.old) now.at-iterator ≡ true;
+    size : length now.cells.old ≡ length now.args.cells.old;
+    values : (col : ℕ) → col < length now.args.cells.old
+      → specs.mixed now.at-iterator now.by col (specs.hot now.cells.old col) ≡ specs.mixed now.row.now now.by col (specs.hot now.args.cells.old col);
+    listed : (col : ℕ) → col < length now.args.cells.old → specs.listed (specs.hot now.args.cells.old col) now.args.touched.old col ≡ true
+      → specs.listed (specs.hot now.cells.old col) now.touched.old col ≡ true;
+    within : specs.all_below (length now.args.cells.old) now.args.touched.old ≡ true → specs.all_below (length now.args.cells.old) now.touched.old ≡ true;
+  };
+}
+
+abbrev pub product-emit : goal.product-emit-given {0}
+product-emit = record {
+  loop-at = λ now. record {
+    emitted : (next : ℕ) × Emitted now.args.cells.old now.cells.old now.at-iterator now.args.output.old now.output.old next;
+  };
+}
+
+abbrev pub product-no_cells : goal.product-no_cells-given {0}
+product-no_cells = record {
+  loop-i = λ now. record {
+    inside : now.i ≤ now.size;
+    size : length now.output ≡ now.i;
+    empty : (col : ℕ) → col < now.i → specs.hot now.output col ≡ None;
+  };
+}
+
+abbrev pub product-impl-Sparse-multiply : goal.product-impl-Sparse-multiply-given {0}
+product-impl-Sparse-multiply = record {
+  loop-i = λ now. record {
+    inside : now.i ≤ length now.self.now.ends;
+    size : length now.cells ≡ now.other.now.width;
+    empty : (col : ℕ) → col < now.other.now.width → specs.hot now.cells col ≡ None;
+    built : specs.Built now.ends now.entries (λ i. specs.product_row now.other.now (specs.row now.self.now i)) now.i;
+  };
+  loop-at = λ now. record {
+    inside : specs.below (length now.other.now.ends) now.at-iterator ≡ true;
+    size : length now.cells ≡ now.other.now.width;
+    values : (col : ℕ) → col < now.other.now.width
+      → specs.product now.other.now now.at-iterator col (specs.hot now.cells col) ≡ specs.product now.other.now (specs.row now.self.now now.i) col None;
+    listed : (col : ℕ) → col < now.other.now.width → specs.listed (specs.hot now.cells col) now.touched col ≡ true;
+    within : specs.all_below now.other.now.width now.touched ≡ true;
+  };
+}
+
+-- ---- Arrays from outside
+
+abbrev pub raw-climbs : goal.raw-climbs-given {0}
+raw-climbs = record { loop-end = λ now. specs.climbs now.at now.end-iterator now.count ≡ specs.climbs 0 now.ends.now now.count; }
+
+abbrev pub raw-rising : goal.raw-rising-given {0}
+raw-rising = record { loop-entry = λ now. specs.rises now.low now.width now.row.now ≡ specs.rises 0 now.width now.args.row.now; }
+
+abbrev pub raw-pair : goal.raw-pair-given {0}
+raw-pair = record { loop-column = λ now. now.output ++ specs.paired now.columns.now now.values.now ≡ specs.paired now.args.columns.now now.args.values.now; }
+
+abbrev pub raw-copied : goal.raw-copied-given {0}
+raw-copied = record { loop-item = λ now. now.output ++ now.item-iterator ≡ now.items.now; }
+
+abbrev pub raw-add_times : goal.raw-add_times-given {0}
+raw-add_times = record {
+  loop-k = λ now. record {
+    inside : now.k ≤ length now.items.now;
+    size : length now.output.old ≡ length now.args.output.old;
+    done : (k : ℕ) → k < now.k → specs.item now.output.old k ≡ specs.sum_with (specs.item now.args.output.old k) now.by (specs.item now.items.now k);
+    kept : (k : ℕ) → now.k ≤ k → specs.item now.output.old k ≡ specs.item now.args.output.old k;
+  };
+}
+
+abbrev pub raw-append : goal.raw-append-given {0}
+raw-append = record { loop-item = λ now. now.output.old ++ now.item-iterator ≡ now.args.output.old ++ now.items.now; }
+
+abbrev pub raw-impl-Sparse-new : goal.raw-impl-Sparse-new-given {0}
+raw-impl-Sparse-new = record {
+  loop-i = λ now. record {
+    inside : now.i ≤ length now.ends;
+    fine : specs.rows_rise now.cols now.ends now.entries now.i ≡ true;
+  };
+}
+
+abbrev pub raw-impl-Sparse-offsets : goal.raw-impl-Sparse-offsets-given {0}
+raw-impl-Sparse-offsets = record { loop-end = λ now. now.output ++ now.end-iterator ≡ 0 ∷ now.self.now.ends; }
+
+abbrev pub raw-impl-Sparse-columns : goal.raw-impl-Sparse-columns-given {0}
+raw-impl-Sparse-columns = record { loop-at = λ now. now.output ++ specs.columns now.at-iterator ≡ specs.columns now.self.now.entries; }
+
+abbrev pub raw-impl-Sparse-values : goal.raw-impl-Sparse-values-given {0}
+raw-impl-Sparse-values = record { loop-value = λ now. now.output ++ specs.values now.value-iterator ≡ specs.values now.self.now.entries; }
+
+abbrev pub raw-impl-Sparse-apply_block : goal.raw-impl-Sparse-apply_block-given {0}
+raw-impl-Sparse-apply_block = record {
+  loop-i = λ now. record {
+    inside : now.i ≤ length now.self.now.ends;
+    built : now.output ≡ specs.flat now.i (λ i. specs.listing now.cols (λ k. specs.block_cell (specs.row now.self.now i) now.block.now now.cols k specs.nought));
+  };
+  loop-at = λ now. record {
+    inside : specs.below now.self.now.width now.at-iterator ≡ true;
+    size : length now.sums ≡ now.cols;
+    cells : (k : ℕ) → k < now.cols → specs.block_cell now.at-iterator now.block.now now.cols k (specs.item now.sums k)
+      ≡ specs.block_cell (specs.row now.self.now now.i) now.block.now now.cols k specs.nought;
   };
 }
 

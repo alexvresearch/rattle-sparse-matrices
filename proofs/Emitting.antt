@@ -1,0 +1,235 @@
+from Rattle.core.specs.Lemmas.Auto use auto
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌≤◌, ◌<◌
+from Rattle.core.specs.Sequences.Slice use HasAt
+from Rattle.core.specs.Traits.Cmp use Greater, IsSorted, nat_cmp
+from Rattle.sparse.specs use Row, all_below, flat, grown, held, hit, hot, listed, mixed, ordered, times
+from RattleGenerated.Prelude use None, Option, Some
+from RattleIeee.Float use Float
+from native.Bool use eqb, leb, ltb
+from native.List use get_or-append, get_or-set-ne, get_or-set_same, length, length-set, set
+from std.Bool use Bool, cond, false, true
+from std.List use List, Permᴰ, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌≡◌, ◌∙◌
+use std.List.Permᴰ
+
+pub held-last : (col x : ℕ) (list : List ℕ) → held col (list ++ [ x ]) ≡ cond (held col list) true (eqb x col)
+held-last col x [] = grind only
+held-last col x (y ∷ list) = let rest = held-last col x list in grind only rest
+
+pub below-last : (w x : ℕ) (list : List ℕ) → all_below w list ≡ true → x < w → all_below w (list ++ [ x ]) ≡ true
+below-last w x [] inside less = grind only less
+below-last w x (y ∷ list) inside less = let rest = below-last w x list (grind only inside) less in grind only (rest, inside)
+
+pub held-perm : (col : ℕ) {old new : List ℕ} → Permᴰ old new → held col old ≡ held col new
+held-perm col Permᴰ.nil = refl
+held-perm col (Permᴰ.cons same more) = let rest = held-perm col more in grind only (rest, same)
+held-perm col (Permᴰ.swap first second) = grind only (first, second)
+held-perm col (Permᴰ.trans one other) = held-perm col one ∙ held-perm col other
+
+pub below-perm : (w : ℕ) {old new : List ℕ} → Permᴰ old new → all_below w old ≡ all_below w new
+below-perm w Permᴰ.nil = refl
+below-perm w (Permᴰ.cons same more) = let rest = below-perm w more in grind only (rest, same)
+below-perm w (Permᴰ.swap first second) = grind only (first, second)
+below-perm w (Permᴰ.trans one other) = below-perm w one ∙ below-perm w other
+
+pub sorted-ordered : (low : ℕ) (list : List ℕ) → ((i x : ℕ) → HasAt list i x → low ≤ x) → IsSorted nat_cmp list → ordered low list ≡ true
+sorted-ordered low [] least sorted = refl
+sorted-ordered low (x ∷ list) least sorted =
+  let first = least 0 x refl in
+  let rest = sorted-ordered x list (λ i y at. at_most x y (sorted 0 (suc i) x y (omega) refl at))
+    (λ i j y z less one other. sorted (suc i) (suc j) y z (omega less) one other) in grind only (first, rest)
+  where
+    at_most : (x y : ℕ) → nat_cmp x y ≢ Greater → x ≤ y
+    at_most x y fine = decide (ltb y x) refl
+      where
+        decide : (after : Bool) → ltb y x ≡ after → x ≤ y
+        decide true late = absurd (fine (grind only late))
+        decide false fits = grind only fits
+
+pub listed-more : (cell : Option Float) (col x : ℕ) (list : List ℕ) → listed cell list col ≡ true → listed cell (list ++ [ x ]) col ≡ true
+listed-more None col x list old = refl
+listed-more (Some value) col x list old = let more = held-last col x list in grind only (more, old)
+
+-- ---- Emitting cells
+
+ordered-held : (low col : ℕ) (list : List ℕ) → ordered low list ≡ true → col < low → held col list ≡ false
+ordered-held low col [] up less = refl
+ordered-held low col (x ∷ list) up less = let rest = ordered-held x col list (grind only up) (grind only (up, less)) in grind only (rest, up, less)
+
+nothing-hit : (cell : Option Float) (list : List ℕ) (col : ℕ) → listed cell list col ≡ true → held col list ≡ false → hit col cell ≡ []
+nothing-hit None list col one other = refl
+nothing-hit (Some value) list col one other = absurd (grind only (one, other))
+
+one-more : (x : ℕ) → suc x ≡ x + 1
+one-more x = omega
+
+no-hit : (col : ℕ) (cell : Option Float) → hit col cell ≡ [] → cell ≡ None
+no-hit col None empty = refl
+no-hit col (Some value) empty = absurd (grind only empty)
+
+pub flat-gap : (n m : ℕ) (rows : ℕ → Row) → n ≤ m → ((c : ℕ) → n ≤ c → c < m → rows c ≡ []) → flat m rows ≡ flat n rows
+flat-gap n zero rows less gap = subst (λ k. flat 0 rows ≡ flat k rows) none refl
+  where
+    none : 0 ≡ n
+    none = omega only less
+flat-gap n (suc m) rows less gap = elim (last-or-not (omega only less)) [
+    | inl more ↦ ap₂ (λ a b. a ++ b) (flat-gap n m rows more (λ c from before. gap c from (omega only before))) (gap m more (omega)) ∙ append-nil (flat n rows)
+    | inr same ↦ ap (λ k. flat k rows) (sym same)
+  ]
+  where
+    last-or-not : n ≤ m + 1 → (n ≤ m) ⊎ (n ≡ suc m)
+    last-or-not less = omega only less
+
+-- All columns before `next` are out, and the others are as they were.
+abbrev pub Emitted : (first cells : List (Option Float)) → List ℕ → (old out : Row) → ℕ → Type 0
+Emitted first cells rest old out next =
+  (next ≤ length first) × (length cells ≡ length first) × (ordered 0 rest ≡ true) × (all_below (length first) rest ≡ true)
+    × ((c : ℕ) → c < length first → hot cells c ≡ cond (ltb c next) None (hot first c))
+    × ((c : ℕ) → c < length first → next ≤ c → listed (hot first c) rest c ≡ true)
+    × (out ≡ old ++ flat next (λ c. hit c (hot first c)))
+
+mod _ (first cells : List (Option Float)) (rest : List ℕ) (x : ℕ) (old out : Row) (next : ℕ) (known : Emitted first cells (x ∷ rest) old out next) where
+  inside : x < length first
+  inside = let within = known.3 in grind only within
+
+  up : ordered 0 rest ≡ true
+  up = let all = known.2 in relax rest all
+    where
+      relax : (rest : List ℕ) → ordered 0 (x ∷ rest) ≡ true → ordered 0 rest ≡ true
+      relax [] all = refl
+      relax (y ∷ rest) all = grind only all
+
+  gap : (c : ℕ) → next ≤ c → c < x → hit c (hot first c) ≡ []
+  gap c from less =
+    let missing = ordered-held x c (x ∷ rest) (let all = known.2 in grind only all) less in
+    nothing-hit (hot first c) (x ∷ rest) c (known.5 c (omega only (less, inside)) from) missing
+
+  -- The cell is there: it goes out.
+  pub emit-one : (value : Float) → hot cells x ≡ Some value
+    → Emitted first (set cells x None) rest old (out ++ [ (x, value) ]) (x + 1)
+  emit-one value is = (omega only inside, length-set cells x None ∙ known.1, up, (let within = known.3 in grind only within), cells-now, listed-now, out-now)
+    where
+      was : hot cells x ≡ cond (ltb x next) None (hot first x)
+      was = known.4 x inside
+      from : next ≤ x
+      from = decide (ltb x next) refl
+        where
+          decide : (gone : Bool) → ltb x next ≡ gone → next ≤ x
+          decide true gone = absurd (grind only (gone, was, is))
+          decide false fits = grind only fits
+      first-is : hot first x ≡ Some value
+      first-is = grind only (was, is, from)
+      cells-now : (c : ℕ) → c < length first → hot (set cells x None) c ≡ cond (ltb c (x + 1)) None (hot first c)
+      cells-now c less = decide (eqb x c) refl
+        where
+          decide : (same : Bool) → eqb x c ≡ same → hot (set cells x None) c ≡ cond (ltb c (x + 1)) None (hot first c)
+          decide true equal =
+            let place : x ≡ c = grind only equal in
+            let new = ap (hot (set cells x None)) (sym place) ∙ get_or-set_same cells x None None (subst (λ n. x < n) (sym known.1) inside) in
+            grind only (new, place)
+          decide false differs =
+            let kept = get_or-set-ne cells x c None None (λ equal. grind only (differs, equal)) ∙ known.4 c less in
+            before-or-after (ltb c x) refl kept
+            where
+              before-or-after : (before : Bool) → ltb c x ≡ before → hot (set cells x None) c ≡ cond (ltb c next) None (hot first c)
+                → hot (set cells x None) c ≡ cond (ltb c (x + 1)) None (hot first c)
+              before-or-after true early kept = emptied (ltb c next) refl
+                where
+                  emptied : (gone : Bool) → ltb c next ≡ gone → hot (set cells x None) c ≡ cond (ltb c (x + 1)) None (hot first c)
+                  emptied true gone = grind only (gone, early, kept)
+                  emptied false stays =
+                    let none = no-hit c (hot first c) (gap c (grind only stays) (grind only early)) in grind only (none, kept, early, stays)
+              before-or-after false late kept = grind only (late, kept, differs, from)
+      listed-now : (c : ℕ) → c < length first → x + 1 ≤ c → listed (hot first c) rest c ≡ true
+      listed-now c less after = drop-first (hot first c) (known.5 c less (omega only (from, after)))
+        where
+          drop-first : (cell : Option Float) → listed cell (x ∷ rest) c ≡ true → listed cell rest c ≡ true
+          drop-first None old = refl
+          drop-first (Some value) old = grind only (old, after)
+      out-now : out ++ [ (x, value) ] ≡ old ++ flat (x + 1) (λ c. hit c (hot first c))
+      out-now =
+        let step : flat (x + 1) (λ c. hit c (hot first c)) ≡ flat x (λ c. hit c (hot first c)) ++ hit x (hot first x) = subst (λ n. flat n (λ c. hit c (hot first c)) ≡ flat (suc x) (λ c. hit c (hot first c))) (one-more x) refl in
+        let before = flat-gap next x (λ c. hit c (hot first c)) from gap in
+        ap (λ l. l ++ [ (x, value) ]) known.6 ∙ append_assoc old (flat next (λ c. hit c (hot first c))) [ (x, value) ]
+          ∙ ap (λ l. old ++ l) (ap₂ (λ a b. a ++ b) (sym before) (ap (hit x) (sym first-is)) ∙ sym step)
+
+  -- The cell is empty: there is nothing to do.
+  pub emit-none : hot cells x ≡ None → Emitted first cells rest old out next
+  emit-none is = (known.0, known.1, up, (let within = known.3 in grind only within), known.4, listed-now, known.6)
+    where
+      listed-now : (c : ℕ) → c < length first → next ≤ c → listed (hot first c) rest c ≡ true
+      listed-now c less from = decide (eqb x c) refl
+        where
+          decide : (same : Bool) → eqb x c ≡ same → listed (hot first c) rest c ≡ true
+          decide true equal =
+            let place : x ≡ c = grind only equal in
+            let was = known.4 c less in
+            let none : hot first c ≡ None = grind only (was, is, place, from) in ap (λ cell. listed cell rest c) none
+          decide false differs = drop-first (hot first c) (known.5 c less from)
+            where
+              drop-first : (cell : Option Float) → listed cell (x ∷ rest) c ≡ true → listed cell rest c ≡ true
+              drop-first None old = refl
+              drop-first (Some value) old = grind only (old, differs)
+
+pub emit-done : (first cells : List (Option Float)) (old out : Row) (next : ℕ) → Emitted first cells [] old out next
+  → ((c : ℕ) → c < length first → hot cells c ≡ None) × (out ≡ old ++ flat (length first) (λ c. hit c (hot first c)))
+emit-done first cells old out next known = (empty, known.6 ∙ ap (λ l. old ++ l) (sym (flat-gap next (length first) (λ c. hit c (hot first c)) known.0 gap)))
+  where
+    none : (cell : Option Float) (c : ℕ) → listed cell [] c ≡ true → cell ≡ None
+    none None c all = refl
+    none (Some value) c all = absurd (grind only all)
+    gap : (c : ℕ) → next ≤ c → c < length first → hit c (hot first c) ≡ []
+    gap c from less = ap (hit c) (none (hot first c) c (known.5 c less from))
+    empty : (c : ℕ) → c < length first → hot cells c ≡ None
+    empty c less = decide (ltb c next) refl
+      where
+        decide : (gone : Bool) → ltb c next ≡ gone → hot cells c ≡ None
+        decide true gone = let was = known.4 c less in grind only (was, gone)
+        decide false stays =
+          let was = known.4 c less in
+          let nothing = none (hot first c) c (known.5 c less (grind only stays)) in grind only (was, nothing, stays)
+
+-- ---- Adding a row to the cells
+
+pub mix-value : (cells : List (Option Float)) (rest : Row) (x : ℕ) (value by new : Float) (col : ℕ) → x < length cells
+  → grown (hot cells x) (times by value) ≡ Some new
+  → mixed rest by col (hot (set cells x (Some new)) col) ≡ mixed ((x, value) ∷ rest) by col (hot cells col)
+mix-value cells rest x value by new col inside is = decide (eqb x col) refl
+  where
+    decide : (same : Bool) → eqb x col ≡ same → mixed rest by col (hot (set cells x (Some new)) col) ≡ mixed ((x, value) ∷ rest) by col (hot cells col)
+    decide true equal =
+      let place : x ≡ col = grind only equal in
+      let written = ap (hot (set cells x (Some new))) (sym place) ∙ get_or-set_same cells x (Some new) None inside in
+      let was = ap (λ c. grown (hot cells c) (times by value)) (sym place) ∙ is in grind only (written, was, equal)
+    decide false differs =
+      let kept = get_or-set-ne cells x col (Some new) None (λ equal. grind only (differs, equal)) in grind only (kept, differs)
+
+pub mix-listed : (cells : List (Option Float)) (x : ℕ) (new : Float) (before after : List ℕ) (col : ℕ) → x < length cells
+  → (x ≡ col → held x after ≡ true) → (held col before ≡ true → held col after ≡ true)
+  → listed (hot cells col) before col ≡ true → listed (hot (set cells x (Some new)) col) after col ≡ true
+mix-listed cells x new before after col inside there more old = decide (eqb x col) refl
+  where
+    keep : (cell : Option Float) → listed cell before col ≡ true → listed cell after col ≡ true
+    keep None old = refl
+    keep (Some value) old = more old
+    decide : (same : Bool) → eqb x col ≡ same → listed (hot (set cells x (Some new)) col) after col ≡ true
+    decide true equal =
+      let place : x ≡ col = grind only equal in
+      ap (λ cell. listed cell after col) (ap (hot (set cells x (Some new))) (sym place) ∙ get_or-set_same cells x (Some new) None inside)
+        ∙ ap (λ c. held c after) (sym place) ∙ there place
+    decide false differs = ap (λ cell. listed cell after col) (get_or-set-ne cells x col (Some new) None (λ equal. grind only (differs, equal))) ∙ keep (hot cells col) old
+
+pub held-listed : (cells : List (Option Float)) (x : ℕ) (value : Float) (list : List ℕ) → hot cells x ≡ Some value → listed (hot cells x) list x ≡ true → held x list ≡ true
+held-listed cells x value list is old = sym (ap (λ cell. listed cell list x) is) ∙ old
+
+pub push-none : (cells : List (Option Float)) (i col : ℕ) → length cells ≡ i → ((c : ℕ) → c < i → hot cells c ≡ None) → col < i + 1 → hot (cells ++ [ None ]) col ≡ None
+push-none [] i zero size old less = refl
+push-none [] i (suc col) size old less = refl
+push-none (cell ∷ cells) i zero size old less = old 0 (omega only size)
+push-none (cell ∷ cells) zero (suc col) size old less = absurd (grind only size)
+push-none (cell ∷ cells) (suc i) (suc col) size old less = push-none cells i col (grind only size) (λ c less. old (suc c) (omega only less)) (omega only less)
+
+pub listed-perm : (cell : Option Float) (col : ℕ) {old new : List ℕ} → held col old ≡ held col new → listed cell old col ≡ true → listed cell new col ≡ true
+listed-perm None col same was = refl
+listed-perm (Some value) col same was = sym same ∙ was

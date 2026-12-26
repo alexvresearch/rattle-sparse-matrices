@@ -1,0 +1,69 @@
+-- Arrays from outside, and full matrices row after row.
+from Prim.Native.Nat use ℕ, suc, zero, ◌*◌, ◌+◌
+from Rattle.sparse.specs.Numbers use item, number
+from Rattle.sparse.specs.Rows use Row, rises, row_in
+from Rattle.sparse.specs.Shapes use needs
+from Rattle.sparse.specs.Vectors use flat
+from Rattle.sparse.types use matrix-Error
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
+from RattleIeee.Arithmetic use add, mul
+from RattleIeee.Float use Float, binary64
+from native.Bool use eqb, leb
+from native.List use drop, length
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+
+abbrev pub climbs : ℕ → List ℕ → ℕ → Bool
+climbs at [] count = eqb at count
+climbs at (end ∷ rest) count = leb at end && leb end count && climbs end rest count
+
+-- The columns of the first rows rise.
+abbrev pub rows_rise : ℕ → List ℕ → Row → ℕ → Bool
+rows_rise width ends entries zero = true
+rows_rise width ends entries (suc i) = rows_rise width ends entries i && rises 0 width (row_in ends entries i)
+
+abbrev pub layout_fault : ℕ → List ℕ → Row → Option matrix-Error
+layout_fault width ends entries =
+  needs matrix-Error.Layout (climbs 0 ends (length entries) && rows_rise width ends entries (length ends))
+
+abbrev pub paired : List ℕ → List Float → Row
+paired [] values = []
+paired (at ∷ columns) [] = []
+paired (at ∷ columns) (value ∷ values) = (at, value) ∷ paired columns values
+
+abbrev pub starts_right : List ℕ → Bool
+starts_right [] = false
+starts_right (first ∷ rest) = eqb first 0
+
+abbrev pub arrays_fault : ℕ → List ℕ → List ℕ → List Float → Option matrix-Error
+arrays_fault width offsets columns values =
+  cond (eqb (length columns) (length values) && starts_right offsets)
+    (layout_fault width (drop 1 offsets) (paired columns values)) (Some matrix-Error.Layout)
+
+abbrev pub columns : Row → List ℕ
+columns [] = []
+columns (entry ∷ rest) = entry.0 ∷ columns rest
+
+abbrev pub values : Row → List Float
+values [] = []
+values (entry ∷ rest) = entry.1 ∷ values rest
+
+abbrev pub sum_with : Float → Float → Float → Float
+sum_with sum by value = add binary64 sum (mul binary64 by (number value))
+
+-- The products of a row and one column of a full matrix, added in order.
+abbrev pub block_cell : Row → List Float → ℕ → ℕ → Float → Float
+block_cell [] block cols k sum = sum
+block_cell (entry ∷ rest) block cols k sum =
+  block_cell rest block cols k (sum_with sum (number entry.1) (item block (entry.0 * cols + k)))
+
+-- A list of these numbers.
+abbrev pub listing : ℕ → (ℕ → Float) → List Float
+listing size numbers = flat size (λ k. numbers k ∷ [])
+
+abbrev pub Blocks : Option matrix-Error → ℕ → ℕ → (ℕ → ℕ → Float) → Result (List Float) matrix-Error → Type 0
+Blocks (Some error) rows cols cells (Ok _) = ⊥
+Blocks (Some error) rows cols cells (Err other) = other ≡ error
+Blocks None rows cols cells (Ok list) = list ≡ flat rows (λ i. listing cols (cells i))
+Blocks None rows cols cells (Err _) = ⊥

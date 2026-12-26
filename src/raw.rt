@@ -1,0 +1,161 @@
+//! Matrices from the arrays that other tools use, and back.
+
+use crate::matrix::{Error, Sparse, end_of, start_of};
+use crate::number::{Number, keep, read};
+use crate::vectors::zeros;
+
+ghost { from Prim.Native.Nat use ℕ, ◌*◌, ◌-◌, ◌<◌, ◌≤◌ };
+ghost { from native.List use drop, length };
+ghost { from std.Bool use true };
+ghost { from std.List use ◌++◌, ◌∷◌ };
+ghost { from std.Path use ◌≡◌ };
+
+/// Whether each row ends after it starts, and the last one ends with the entries.
+fn climbs(ends: &[usize], count: usize) -> bool
+    ensures { result ≡ specs.climbs 0 ends.now count }
+{
+    let mut at = 0usize;
+    for end in ends {
+        if *end < at || *end > count { return false; }
+        at = *end;
+    }
+    at == count
+}
+
+/// Whether the columns rise and stay inside.
+fn rising(row: &[(usize, f64)], width: usize) -> bool
+    ensures { result ≡ specs.rises 0 width row.now }
+{
+    let mut row = row;
+    let mut low = 0usize;
+    while let Some((entry, more)) = row.split_first() {
+        if entry.0 < low || entry.0 >= width { return false; }
+        low = entry.0 + 1;
+        row = more;
+    }
+    true
+}
+
+/// Pairs of a column and a value.
+fn pair(columns: &[usize], values: &[f64]) -> Vec<(usize, f64)>
+    ensures { result ≡ specs.paired columns.now values.now }
+{
+    let mut output = Vec::with_capacity(columns.len());
+    let mut columns = columns;
+    let mut values = values;
+    while let (Some((column, more)), Some((value, others))) = (columns.split_first(), values.split_first()) {
+        output.push((*column, *value));
+        columns = more;
+        values = others;
+    }
+    output
+}
+
+fn copied(items: &[usize]) -> Vec<usize>
+    ensures { result ≡ items.now }
+{
+    let mut output = Vec::with_capacity(items.len());
+    for item in items { output.push(*item); }
+    output
+}
+
+/// Add `by` times one list to another.
+fn add_times(items: &[f64], by: Number, output: &mut [Number])
+    requires size { length items.now ≡ length output.old }
+    ensures size { length output.new ≡ length output.old }
+    ensures cells {
+        (k : ℕ) → k < length output.old
+            → specs.item output.new k ≡ specs.sum_with (specs.item output.old k) by (specs.item items.now k)
+    }
+{
+    let mut k = 0usize;
+    while k < items.len() {
+        output[k] = output[k] + by * read(items[k]);
+        k += 1;
+    }
+}
+
+fn append(items: &[Number], output: &mut Vec<f64>)
+    ensures { output.new ≡ output.old ++ items.now }
+{
+    for item in items { output.push(keep(*item)); }
+}
+
+impl Sparse {
+    /// From where each row ends and all entries. `Error::Layout` unless the
+    /// ends climb to the number of entries and each row's columns rise.
+    pub fn new(cols: usize, ends: Vec<usize>, entries: Vec<(usize, f64)>) -> Result<Sparse, Error>
+        ensures { specs.Gives (specs.layout_fault cols ends entries) (length ends) cols (λ i. specs.row_in ends entries i) result }
+    {
+        if !climbs(&ends, entries.len()) { return Err(Error::Layout); }
+        let mut i = 0usize;
+        while i < ends.len() {
+            let start = start_of(&ends, i);
+            if !rising(&entries[start..][..end_of(&ends, i) - start], cols) { return Err(Error::Layout); }
+            i += 1;
+        }
+        Ok(Sparse { width: cols, ends, entries })
+    }
+
+    /// From three arrays: where each row starts and the last one ends, the
+    /// columns, and the values. Other tools call this CSR.
+    pub fn from_arrays(cols: usize, offsets: &[usize], columns: &[usize], values: &[f64]) -> Result<Sparse, Error>
+        ensures {
+            specs.Gives (specs.arrays_fault cols offsets.now columns.now values.now) (length (drop 1 offsets.now)) cols
+              (λ i. specs.row_in (drop 1 offsets.now) (specs.paired columns.now values.now) i) result
+        }
+    {
+        if columns.len() != values.len() { return Err(Error::Layout); }
+        let Some((first, ends)) = offsets.split_first() else { return Err(Error::Layout); };
+        if *first != 0 { return Err(Error::Layout); }
+        Sparse::new(cols, copied(ends), pair(columns, values))
+    }
+
+    /// Where each row starts, and where the last one ends.
+    pub fn offsets(&self) -> Vec<usize>
+        ensures { result ≡ 0 ∷ self.now.ends }
+    {
+        let mut output = Vec::with_capacity(self.ends.len());
+        output.push(0);
+        for end in &self.ends { output.push(*end); }
+        output
+    }
+
+    /// The column of each entry.
+    pub fn columns(&self) -> Vec<usize>
+        ensures { result ≡ specs.columns self.now.entries }
+    {
+        let mut output = Vec::with_capacity(self.entries.len());
+        for (at, _) in &self.entries { output.push(*at); }
+        output
+    }
+
+    /// The value of each entry.
+    pub fn values(&self) -> Vec<f64>
+        ensures { result ≡ specs.values self.now.entries }
+    {
+        let mut output = Vec::with_capacity(self.entries.len());
+        for (_, value) in &self.entries { output.push(*value); }
+        output
+    }
+
+    /// The matrix times a full matrix with this many columns, both given row
+    /// after row.
+    pub fn apply_block(&self, block: &[f64], cols: usize) -> Result<Vec<f64>, Error>
+        ensures {
+            specs.Blocks (specs.dense_fault self.now.width cols (length block.now)) (length self.now.ends) cols
+              (λ i k. specs.block_cell (specs.row self.now i) block.now cols k specs.nought) result
+        }
+    {
+        if self.width.checked_mul(cols) != Some(block.len()) { return Err(Error::Shape); }
+        let mut output = Vec::new();
+        let mut i = 0usize;
+        while i < self.rows() {
+            let mut sums = zeros(cols);
+            for (at, value) in self.row(i) { add_times(&block[*at * cols..][..cols], read(*value), &mut sums); }
+            append(&sums, &mut output);
+            i += 1;
+        }
+        Ok(output)
+    }
+}

@@ -1,0 +1,17 @@
+//! What each part of a business must make, for one month after another.
+
+use sparse::Sparse;
+
+fn main() {
+    // A bakery makes flour, dough and bread. A kilo of dough takes 0.6 of flour,
+    // a loaf takes 0.5 of dough, and the mill eats 0.02 of its own flour.
+    let used = Sparse::from_triplets(3, 3, &[(0, 0, 0.02), (0, 1, 0.6), (1, 2, 0.5)]).unwrap();
+    let net = Sparse::identity(3).subtract(&used).unwrap();
+
+    // Take the matrix apart once, and solve for every order.
+    let factors = net.factor().unwrap();
+    for (month, order) in [("May", [10.0, 0.0, 200.0]), ("June", [0.0, 5.0, 320.0])] {
+        let made = factors.solve(&order).unwrap();
+        println!("{:<5} flour {:.1} kg, dough {:.1} kg, bread {:.0}", month, made[0], made[1], made[2]);
+    }
+}

@@ -107,6 +107,25 @@ fn check(sizes_fit: bool, options_fit: bool, values: &[f64]) -> Result<(), Error
     Ok(())
 }
 
+/// Whether a list has a number other than zero.
+fn something(items: &[f64]) -> bool
+    ensures { result ≡ specs.something items.now }
+{
+    for item in items { if *item != 0.0 { return true; } }
+    false
+}
+
+/// Whether the squares can be trusted: the first one, of these numbers, isn't
+/// infinite and didn't vanish. After that a residual that vanishes is far
+/// smaller than what any tolerance asks for.
+fn fair(square: f64, items: &[f64]) -> Result<(), Error>
+    ensures { result ≡ specs.fair square items.now }
+{
+    if !square.is_finite() { return Err(Error::NonFinite); }
+    if square < 1e-200 && something(items) { return Err(Error::Tiny); }
+    Ok(())
+}
+
 /// Whether an option is a finite number and not negative.
 fn fits(option: f64) -> bool
     ensures { result ≡ specs.option_fits option }
@@ -127,6 +146,7 @@ impl Sparse {
         let mut residual = copied(right);
         let mut way = copied(right);
         let mut square = inner(right, right);
+        fair(square, right)?;
         let target = times(times(tolerance, tolerance), square);
         let mut left = rounds;
         while left > 0 {
@@ -157,6 +177,7 @@ impl Sparse {
         let mut way = copied(right);
         let mut square = inner(right, right);
         let mut shadow = square;
+        fair(square, right)?;
         let target = times(times(tolerance, tolerance), square);
         let mut left = rounds;
         while left > 0 {
@@ -193,6 +214,7 @@ impl Sparse {
         let mut residual = copied(right);
         let mut way = turned(self, right);
         let mut square = inner(&way, &way);
+        fair(square, &way)?;
         let target = times(times(tolerance, tolerance), square);
         let mut left = rounds;
         while left > 0 {

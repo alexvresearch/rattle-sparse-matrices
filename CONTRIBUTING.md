@@ -1,0 +1,48 @@
+# Contributing to Rattle Sparse Matrices
+
+## Run the checks
+
+Use Docker with Linux x86-64 and AVX2. On Apple silicon it runs under
+translation. The [runner](run) pins the Rattle image and streams the source
+into it. To use your own build of the compiler instead, set
+[`RATTLE_SOURCE`](docs/install.md#use-a-compiler-that-you-built).
+
+| Command | What it checks |
+| --- | --- |
+| `./run test` | [Every operation](tests/operations.rt) against the same work on all cells, and [the solvers](tests/solvers.rt) on awkward systems |
+| `./run prove` | The proofs of the whole library |
+| `./run check` | Tests, examples and proofs |
+| `./run benches/speed.rt` | [Times of common tasks](benches/README.md) |
+
+Tests, examples and benchmarks are built without proofs, and the compiler
+prints a note about it. Check the exit status of `./run prove` for the library.
+
+## Change or add something
+
+1. Write what it returns in [specs](specs) first. Every function has a contract, without exceptions.
+2. Add it to the [tests](tests). A new solver needs awkward systems too, since a proof doesn't show that a method settles.
+3. Update the [API reference](API.md) and the [changelog](CHANGELOG.md).
+
+The code is plain Rattle. No file uses the Rust dialect.
+
+## Proof coverage
+
+Every function has a proved contract, public or not. The proofs also rule out
+bad indices, integer overflow, endless loops and panics.
+
+| Part | What is proved |
+| --- | --- |
+| [The matrix](src/matrix.rt) | In every `Sparse`, the columns of each row rise and stay inside |
+| [Rows](specs/Rows.antt), [shapes](specs/Shapes.antt) | The entries of each row of a result, with every error |
+| [Moving](specs/Moving.antt) | Transposing and sorting triplets keep every value in its order |
+| [Vectors](specs/Vectors.antt), [products](specs/Products.antt) | Each cell as a chain of 64-bit products and sums in a fixed order |
+| [Solvers in rounds](specs/Solving.antt) | Every number after each round, when it stops, and `settled` |
+| [Elimination](specs/Factors.antt) | Which row is the pivot of each column, every step, and every number of the solution |
+
+### What is not proved
+
+- How near a rounded result is to the real one. The [solver tests](tests/solvers.rt) measure it.
+- That a solver settles. Read `settled` and `error`.
+- That a matrix is symmetric. `conjugate_gradients` doesn't check it.
+- Which NaN a result is. The contracts treat them all as one.
+- Speed and memory. The proofs rely on the toolchain and its standard library.

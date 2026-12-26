@@ -1,0 +1,40 @@
+//! Delivery costs per zone, fitted on one-hot rows with a penalty.
+use learning::OneHotEncoder;
+use learning::metrics::mean_absolute_error;
+use learning::selection::FoldPlan;
+use sparse::Sparse;
+
+fn fit(rows: &Sparse, costs: &[f64]) -> Vec<f64> {
+    let answer = rows.least_squares(costs, 0.1, 1e-12, 100).unwrap();
+    assert!(answer.settled);
+    answer.values
+}
+
+fn main() {
+    let zones = ["north", "west", "south", "west", "north", "south", "west", "north", "south"];
+    let costs = [4.0, 9.5, 6.0, 10.5, 5.0, 7.0, 10.0, 4.5, 6.5];
+    let customers = [1usize, 1, 1, 2, 2, 2, 3, 3, 3];
+
+    // The encoder gives a column or nothing. A zone it doesn't know stays an empty row.
+    let encoder = OneHotEncoder::fit(&["north", "south", "west"]).unwrap();
+    let width = encoder.categories().len();
+    let rows = Sparse::one_hot(width, &encoder.indices_or_zero(&zones)).unwrap();
+
+    // Score each customer's deliveries with a model that never saw them.
+    let folds = FoldPlan::grouped(&customers, 3).unwrap();
+    let mut guesses = vec![0.0f64; costs.len()];
+    for i in 0usize..folds.len() {
+        let split = folds.fold(i).unwrap();
+        let mut seen = Vec::new();
+        for &row in split.train() { seen.push(costs[row]); }
+        let weights = fit(&rows.select_rows(split.train()).unwrap(), &seen);
+        let held = rows.select_rows(split.test()).unwrap().apply(&weights).unwrap();
+        for j in 0usize..split.test().len() { guesses[split.test()[j]] = held[j]; }
+    }
+    println!("Held-out error {:.2}", mean_absolute_error(&costs, &guesses).unwrap());
+
+    let weights = fit(&rows, &costs);
+    for i in 0usize..width { println!("{:<6} {:.2}", encoder.categories()[i], weights[i]); }
+    let next = Sparse::one_hot(width, &encoder.indices_or_zero(&["west", "island"])).unwrap();
+    println!("West and an unknown zone: {:.2?}", next.apply(&weights).unwrap());
+}

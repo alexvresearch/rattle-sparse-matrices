@@ -1,0 +1,96 @@
+# API reference
+
+Import from `sparse`. Every number is an `f64`, rows and columns count from zero,
+and full matrices are lists of cells, row after row. The [guide](docs/README.md)
+helps to choose a solver.
+
+## Build a matrix
+
+| Call | Result |
+| --- | --- |
+| `Sparse::from_triplets(rows, cols, items)` | From `(row, column, value)` in any order. Values for the same cell are added in the order they come. |
+| `Sparse::from_dense(rows, cols, cells)` | From every cell. Zeros aren't stored. |
+| `Sparse::from_arrays(cols, offsets, columns, values)` | From the three arrays that other tools call CSR. |
+| `Sparse::new(cols, ends, entries)` | From where each row ends, and all `(column, value)` pairs. It takes both lists over. |
+| `Sparse::one_hot(cols, indices)` | A one in each row that has a column. `None` gives an empty row. |
+| `Sparse::empty(rows, cols)`, `identity(size)`, `from_diagonal(values)` | No entries, ones on the diagonal, or these numbers there. |
+
+## Read it
+
+| Call | Result |
+| --- | --- |
+| `rows()`, `cols()`, `count()` | The size, and how many entries are stored. A stored zero counts. |
+| `get(row, col)` | The cell, or `None` outside the matrix. |
+| `row(i)` | The `(column, value)` pairs of a row, columns rising. **It panics if there is no such row**, like an index. |
+| `entries()`, `ends()` | All pairs, and where each row ends in them. |
+| `offsets()`, `columns()`, `values()` | The arrays that `from_arrays` takes. |
+| `to_triplets()`, `to_dense()` | Every entry, or every cell. |
+| `diagonal()` | The cells on the diagonal, zeros included. |
+| `is_finite()` | Whether no entry is infinite or NaN. |
+
+## Calculate
+
+| Call | Result |
+| --- | --- |
+| `apply(values)` | The matrix times a vector. |
+| `apply_transpose(values)` | The transposed matrix times a vector, without transposing. |
+| `apply_block(block, cols)` | The matrix times a full matrix with that many columns. |
+| `multiply(other)` | The matrix times another. |
+| `add(other)`, `subtract(other)` | A sum or difference. |
+| `combine(by, other, also)` | `by` times this one plus `also` times the other. |
+| `multiply_cells(other)` | Each cell times the same cell. |
+| `scale(by)`, `scale_rows(weights)`, `scale_cols(weights)` | Each entry times a number, or its row's or column's weight. |
+| `sum()`, `row_sums()`, `col_sums()` | Sums of the entries. |
+| `norm()` | The root of the sum of the squares. Very large numbers overflow it. |
+
+## Change the shape
+
+| Call | Result |
+| --- | --- |
+| `transpose()` | Rows become columns. |
+| `select_rows(rows)` | These rows in this order. A row can come more than once. |
+| `select_cols(start, end)` | The columns from `start` up to `end`, which is left out. |
+| `stack(other)`, `beside(other)` | The other matrix below this one, or to its right. |
+| `lower()`, `upper()` | The entries on one side of the diagonal, with the diagonal. |
+| `prune(least)` | Without entries that are at most `least` from zero. `prune(0.0)` drops stored zeros. |
+
+## Solve
+
+| Call | Result |
+| --- | --- |
+| `solve(right)` | The solution for a square matrix, by elimination. |
+| `factor()` | The `Factors` of a square matrix. |
+| `solve_lower(right)`, `solve_upper(right)` | The solution for one triangle. Entries on the other side are left out. |
+| `conjugate_gradients(right, tolerance, rounds)` | An `Answer` for a symmetric matrix with positive eigenvalues. |
+| `bicgstab(right, tolerance, rounds)` | An `Answer` for any square matrix. It can break down. |
+| `least_squares(right, penalty, tolerance, rounds)` | An `Answer` for a matrix of any shape: the least sum of squared differences plus `penalty` times the squared values. |
+
+### Factors
+
+`solve(right)` solves for a right side. `size()` is the number of rows, and `count()`
+is how many numbers the factors keep.
+
+### Answer
+
+| Field | Meaning |
+| --- | --- |
+| `values` | The solution so far. |
+| `rounds` | How many rounds it took. |
+| `error` | The length of the residual, as the solver follows it. For least squares it is that of the gradient. |
+| `settled` | Whether the error is as small as asked. **Look at it before you use the values.** |
+
+The error is small enough when it is at most `tolerance` times what it was for
+a solution of zeros.
+
+## Errors
+
+| Error | Reason |
+| --- | --- |
+| `Shape` | The sizes don't fit together, or a matrix would be too large. |
+| `Index` | A row or column is outside the matrix. |
+| `Layout` | The columns of a row don't rise, or the parts don't fit together. |
+| `Singular` | A pivot is zero, so there isn't one solution. |
+| `NonFinite` | A number on the way to the answer is infinite or NaN. |
+| `Tiny` | The right side is so small that its squares vanish. Multiply it first. |
+| `Indefinite` | Conjugate gradients found a direction that a positive matrix can't have. |
+| `Option` | A tolerance or penalty is negative, infinite or NaN. |

@@ -490,6 +490,9 @@ solve-blank = record { loop-left = λ now. now.output ++ specs.blank now.left �
 abbrev pub solve-all_finite : goal.solve-all_finite-given {0}
 solve-all_finite = record { loop-item = λ now. specs.finite now.item-iterator ≡ specs.finite now.items.now; }
 
+abbrev pub solve-something : goal.solve-something-given {0}
+solve-something = record { loop-item = λ now. specs.something now.item-iterator ≡ specs.something now.items.now; }
+
 abbrev pub solve-impl-Sparse-conjugate_gradients : goal.solve-impl-Sparse-conjugate_gradients-given {0}
 solve-impl-Sparse-conjugate_gradients = record {
   loop-left = λ now. record {

@@ -1,0 +1,82 @@
+# Guide
+
+[Installation](install.md) · [API reference](../API.md) · [Roadmap](../ROADMAP.md)
+
+## Which cells are stored
+
+A `Sparse` has a list of `(column, value)` pairs for each row. A cell without a
+pair counts as zero, and takes no memory or time. A matrix with 100,000 rows and
+columns and a million entries needs 17 MB instead of 80 GB.
+
+A stored value can be zero too, for example when two triplets cancel. It takes
+part in products, so a stored zero times infinity is NaN, while a missing cell
+adds nothing. `prune(0.0)` drops stored zeros.
+
+## Build from data
+
+Triplets are the easiest way. They can come in any order, and values for the
+same cell are added.
+
+```rust
+let sales = [(2, 3, 1.0), (0, 2, 1.0), (2, 0, 2.0), (0, 0, 1.0), (0, 0, 2.0)];
+let orders = Sparse::from_triplets(3, 4, &sales).unwrap();
+assert_eq!(orders.get(0, 0), Some(3.0));
+```
+
+A matrix can't be changed cell by cell. Collect the triplets first, or `add`
+another matrix.
+
+Rows are quick to reach and columns aren't. For many columns, work on
+`transpose()` and its rows.
+
+## Choose a solver
+
+| Your matrix | Use |
+| --- | --- |
+| Square, up to a few thousand rows | `solve`, or `factor` for several right sides |
+| Large, symmetric, all eigenvalues positive | `conjugate_gradients` |
+| Large and square, but not symmetric | `bicgstab` |
+| More rows than columns, or the other way round | `least_squares` |
+| Triangular | `solve_lower` or `solve_upper` |
+
+`solve` gives an answer or an error. It fills in cells on the way, so a large
+grid can need far more memory than the matrix. `Factors::count` tells how much.
+A plate of 40 × 40 points has 7,840 entries, and its factors keep 126,478 numbers.
+
+An almost singular matrix still gives an answer. It fits the equations, but a
+small change of the right side can change it a lot.
+
+## Solvers that work in rounds
+
+They only need products with the matrix, so the memory stays small. You choose
+how exact the answer should be and how many rounds it may take.
+
+```rust
+let answer = matrix.conjugate_gradients(&right, 1e-10, 1000).unwrap();
+if !answer.settled { println!("still {} off after {} rounds", answer.error, answer.rounds); }
+```
+
+If it doesn't settle, more rounds may help. If the rows have very different sizes,
+bring them to the same size with `scale_rows`, and the right side with them. For
+conjugate gradients scale rows and columns by the same weights, so that the matrix
+stays symmetric. `bicgstab` can also break down, and then more rounds don't help. Use `solve`.
+
+These solvers square the numbers on the right side. If they are smaller than about
+`1e-100` or larger than `1e154`, you get `Error::Tiny` or `Error::NonFinite`. Multiply
+the right side by a constant first, and divide the answer by it. `solve` has no such limit.
+
+A tolerance under about `1e-14` asks for more than an `f64` can give.
+
+## Fit a line or a model
+
+`least_squares` finds weights for the columns. Add a column of ones for a
+constant term. A `penalty` above zero keeps the weights small, which is ridge
+regression.
+
+```rust
+let weights = rows.least_squares(&targets, 0.1, 1e-10, 1000).unwrap().values;
+let guesses = new_rows.apply(&weights).unwrap();
+```
+
+With `one_hot`, each category gets its own weight. The
+[learning example](../examples/learning/main.rt) does this with an encoder.

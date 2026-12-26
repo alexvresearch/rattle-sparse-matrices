@@ -1,0 +1,17 @@
+# Changelog
+
+## 0.1.0
+
+The first release.
+
+- One type, `Sparse`, with compressed rows of `f64`.
+- Building from triplets, CSR arrays, all cells, one-hot categories and diagonals.
+- Sums, products, transposes, scaling, selecting and joining.
+- Elimination with row swaps, triangular solving, conjugate gradients, BiCGSTAB
+  and least squares.
+- Every function has a proved contract.
+
+This replaces the earlier types on `main`. `Csr` and `OneHot` became `Sparse`, with
+`from_arrays` for `Csr::new` and `one_hot` for the other. `LeastSquares::fit` took
+fixed steps at a rate that you had to choose. `least_squares` finds its own steps
+and says whether it settled.

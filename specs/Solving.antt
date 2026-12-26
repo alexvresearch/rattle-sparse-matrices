@@ -8,6 +8,7 @@ from Rattle.sparse.specs.Vectors use dot, spreads
 from Rattle.sparse.types use matrix-Error, matrix-Sparse, solve-Answer
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some, ⊤
 from RattleIeee.Arithmetic use add, mul
+from RattleIeee.Bits use of_bits
 from RattleIeee.Compare use eq, le, lt
 from RattleIeee.Float use Float, binary64
 from native.Bool use eqb
@@ -52,6 +53,18 @@ abbrev pub check : Bool → Bool → List Float → Result ⊤ matrix-Error
 check sizes options values =
   cond sizes (cond options (cond (finite values) (Ok tt) (Err matrix-Error.NonFinite)) (Err matrix-Error.Option)) (Err matrix-Error.Shape)
 
+abbrev pub something : List Float → Bool
+something [] = false
+something (it ∷ rest) = not (eq it nought) || something rest
+
+-- 1e-200. Squares under it may have lost digits.
+abbrev pub least_square : Float
+least_square = of_bits binary64 1614679632300144556
+
+abbrev pub fair : Float → List Float → Result ⊤ matrix-Error
+fair square items =
+  cond (is_finite square) (cond (lt square least_square && something items) (Err matrix-Error.Tiny) (Ok tt)) (Err matrix-Error.NonFinite)
+
 abbrev pub after_check : Result ⊤ matrix-Error → Result solve-Answer matrix-Error → Result solve-Answer matrix-Error
 after_check (Ok _) rest = rest
 after_check (Err error) rest = Err error
@@ -92,7 +105,8 @@ cg matrix rounds target (suc left) values residual way square =
 abbrev pub conjugate_gradients : matrix-Sparse → List Float → Float → ℕ → Outcome
 conjugate_gradients matrix right tolerance rounds =
   after_check (check (square_fits matrix right) (option_fits tolerance) right)
-    (cg matrix rounds (goal_of tolerance (inner right right)) rounds (blank matrix.width) right right (inner right right))
+    (after_check (fair (inner right right) right)
+      (cg matrix rounds (goal_of tolerance (inner right right)) rounds (blank matrix.width) right right (inner right right)))
 
 -- ---- The stabilized biconjugate gradient method
 
@@ -131,7 +145,8 @@ bi matrix right rounds target (suc left) values residual way square shadow =
 abbrev pub bicgstab : matrix-Sparse → List Float → Float → ℕ → Outcome
 bicgstab matrix right tolerance rounds =
   after_check (check (square_fits matrix right) (option_fits tolerance) right)
-    (bi matrix right rounds (goal_of tolerance (inner right right)) rounds (blank matrix.width) right right (inner right right) (inner right right))
+    (after_check (fair (inner right right) right)
+      (bi matrix right rounds (goal_of tolerance (inner right right)) rounds (blank matrix.width) right right (inner right right) (inner right right)))
 
 -- ---- Least squares
 
@@ -161,7 +176,8 @@ ls matrix penalty rounds target (suc left) values residual way square =
 
 abbrev pub ls_start : matrix-Sparse → List Float → Float → Float → ℕ → List Float → Outcome
 ls_start matrix right penalty tolerance rounds way =
-  ls matrix penalty rounds (goal_of tolerance (inner way way)) rounds (blank matrix.width) right way (inner way way)
+  after_check (fair (inner way way) way)
+    (ls matrix penalty rounds (goal_of tolerance (inner way way)) rounds (blank matrix.width) right way (inner way way))
 
 abbrev pub least_squares : matrix-Sparse → List Float → Float → Float → ℕ → Outcome
 least_squares matrix right penalty tolerance rounds =

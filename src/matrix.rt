@@ -17,6 +17,8 @@ pub enum Error {
     Singular,
     /// A number on the way to the answer is infinite or NaN.
     NonFinite,
+    /// The right side is so small that its squares vanish. Multiply it first.
+    Tiny,
     /// The matrix isn't symmetric with positive eigenvalues only.
     Indefinite,
     /// A tolerance or penalty is negative, infinite or NaN.

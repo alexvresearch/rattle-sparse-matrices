@@ -1,0 +1,29 @@
+//! The heat of a metal plate whose top edge is kept at 100 degrees.
+
+use sparse::Sparse;
+
+fn main() {
+    // Each of the 100 × 100 points settles at the average of its four neighbours.
+    let side = 100usize;
+    let mut items = Vec::new();
+    let mut right = vec![0.0f64; side * side];
+    for y in 0..side {
+        for x in 0..side {
+            let point = y * side + x;
+            items.push((point, point, 4.0));
+            if y > 0 { items.push((point, point - side, -1.0)); } else { right[point] = 100.0; }
+            if y + 1 < side { items.push((point, point + side, -1.0)); }
+            if x > 0 { items.push((point, point - 1, -1.0)); }
+            if x + 1 < side { items.push((point, point + 1, -1.0)); }
+        }
+    }
+    let plate = Sparse::from_triplets(side * side, side * side, &items).unwrap();
+    println!("{} of {} cells stored", plate.count(), plate.rows() * plate.cols());
+
+    let heat = plate.conjugate_gradients(&right, 1e-10, 1000).unwrap();
+    assert!(heat.settled);
+    println!("Settled after {} rounds", heat.rounds);
+    for y in [0usize, 25, 50, 99] {
+        println!("Row {:>2}, middle: {:.2} degrees", y, heat.values[y * side + 50]);
+    }
+}

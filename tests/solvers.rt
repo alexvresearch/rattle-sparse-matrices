@@ -153,6 +153,20 @@ fn main() {
     assert!(nothing.settled);
     assert_eq!(nothing.rounds, 0);
 
+    // Lengths are squared, which numbers far from one don't survive.
+    let one = Sparse::identity(1);
+    for (size, error) in [(1e-170, Error::Tiny), (1e170, Error::NonFinite)] {
+        assert_eq!(one.conjugate_gradients(&[size], 1e-10, 10).unwrap_err(), error);
+        assert_eq!(one.bicgstab(&[size], 1e-10, 10).unwrap_err(), error);
+        assert_eq!(one.least_squares(&[size], 0.0, 1e-10, 10).unwrap_err(), error);
+        assert_eq!(one.solve(&[size]).unwrap(), vec![size]);
+    }
+    for size in [1e-90, 1e90] {
+        let answer = one.conjugate_gradients(&[size], 1e-10, 10).unwrap();
+        assert!(answer.settled);
+        assert_eq!(answer.values, vec![size]);
+    }
+
     // Triangles.
     let whole = scattered(&mut dice, 50, 5, 9.0);
     let (lower, upper) = (whole.lower(), whole.upper());

@@ -1,0 +1,23 @@
+//! Which page of a small site do visitors reach most, if they click at random?
+
+use sparse::Sparse;
+
+fn main() {
+    let pages = ["home", "guide", "reference", "blog"];
+    let links = [(0, 1, 1.0), (0, 2, 1.0), (0, 3, 1.0), (1, 0, 1.0), (1, 2, 1.0), (2, 0, 1.0), (3, 1, 1.0)];
+    let links = Sparse::from_triplets(4, 4, &links).unwrap();
+
+    // Each row becomes the chance of each click.
+    let mut shares = Vec::new();
+    for sum in &links.row_sums() { shares.push(1.0 / *sum); }
+    let clicks = links.scale_rows(&shares).unwrap();
+
+    // One visitor in seven types an address instead.
+    let mut ranks = vec![0.25f64; 4];
+    for _ in 0..60 {
+        let mut next = clicks.apply_transpose(&ranks).unwrap();
+        for rank in &mut next { *rank = 0.15 / 4.0 + 0.85 * *rank; }
+        ranks = next;
+    }
+    for i in 0..4 { println!("{:<10} {:.3}", pages[i], ranks[i]); }
+}

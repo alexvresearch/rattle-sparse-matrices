@@ -1,4 +1,4 @@
-//! Estimate the cost of each order from the quantities and unit prices.
+//! Price and weigh orders, then divide the packing list between two vans.
 use sparse::Csr;
 
 fn main() {
@@ -19,4 +19,16 @@ fn main() {
     let items = orders.apply_transpose(&[2.0, 1.0, 1.0]).unwrap();
     assert_eq!(items, vec![8.0, 4.0, 2.0, 1.0]);
     println!("Units per item {:?}", items);
+
+    // Each product has a price and a mass in grams.
+    let goods = [0.50, 150., 0.75, 200., 2.00, 500., 1.25, 1000.];
+    let invoices = orders.apply_block(2, &goods).unwrap();
+    assert_eq!(invoices, vec![3.5, 950., 0., 0., 5.25, 2100.]);
+    println!("Cost and grams per order {:?}", invoices);
+
+    // Each order has a number of copies for van A and van B.
+    let copies = [2., 0., 1., 0., 0., 1.];
+    let loads = orders.apply_transpose_block(2, &copies).unwrap();
+    assert_eq!(loads, vec![6., 2., 0., 4., 2., 0., 0., 1.]);
+    println!("Units per item for each van {:?}", loads);
 }

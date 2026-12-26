@@ -1,4 +1,4 @@
-//! Take a least-squares step with one feature per known category.
+//! Fit two delivery adjustments per known zone in one least-squares step.
 use learning::{Error, OneHotEncoder};
 use sparse::Csr;
 
@@ -11,23 +11,28 @@ fn main() {
     let rows = Csr::from_optional(encoder.categories().len(), &indices).unwrap();
     assert_eq!(rows.rows(), labels.len());
     assert_eq!(rows.offsets(), &[0usize, 1, 2, 2, 2, 3, 4, 4][..]);
-    let mut weights = [-3., 2.5, 7.];
-    let scores = rows.apply(&weights).unwrap();
-    assert_eq!(scores, vec![2.5, 7., 0., 0., 2.5, -3., 0.]);
-    println!("category contributions  {:?}", scores);
 
-    // For half the sum of squared errors, the gradient is Xᵀ(Xw - y).
+    // Each pair adjusts shipping cost and delivery time in days.
+    // Weight rows follow the fitted vocabulary, target rows follow labels.
+    let outputs = 2usize;
+    let mut weights = [-3., 1., 2.5, -1., 7., 4.];
+    let scores = rows.apply_block(outputs, &weights).unwrap();
+    assert_eq!(scores, vec![2.5, -1., 7., 4., 0., 0., 0., 0., 2.5, -1., -3., 1., 0., 0.]);
+
+    // For half the sum of squared errors, the gradient is Xᵀ(XW - Y).
     // Unknown labels have residuals but no fitted column to update.
-    let targets = [2., 8., 1., 4., 1., -2., 7.];
+    let targets = [2., -2., 8., 5., 1., 1., 4., 3., 1., -1., -2., 3., 7., -2.];
     let mut residuals = Vec::new();
-    for i in 0usize..rows.rows() {
+    for i in 0usize..scores.len() {
         residuals.push(scores[i] - targets[i]);
     }
-    let gradient = rows.apply_transpose(&residuals).unwrap();
-    assert_eq!(gradient, vec![-1., 2., -1.]);
+    let gradient = rows.apply_transpose_block(outputs, &residuals).unwrap();
+    assert_eq!(gradient, vec![-1., -2., 2., 1., -1., -1.]);
     for j in 0usize..weights.len() {
         weights[j] -= 0.5 * gradient[j];
     }
-    assert_eq!(weights, [-2.5, 1.5, 7.5]);
-    println!("updated weights         {:?}", weights);
+    assert_eq!(weights, [-2.5, 2., 1.5, -1.5, 7.5, 4.5]);
+    for i in 0usize..rows.cols() {
+        println!("{} cost {:?}, days {:?}", encoder.categories()[i], weights[2 * i], weights[2 * i + 1]);
+    }
 }

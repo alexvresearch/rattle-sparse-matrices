@@ -2,7 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.sparse.crate.needs {𝓁} as goal
 use Rattle.sparse.specs as specs
-from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ, suc, zero, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, drop_next, same_or_not
 from RattleGenerated.Prelude use None, Option, Some
@@ -11,9 +11,10 @@ from RattleIeee.Arithmetic use add, mul
 from RattleIeee.Float use Float, binary64
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
 from native.List use drop, drop_of_length-le, get_elem?, get_elem?-eq-get_or, get_or, get_or-append, get_or-replicate, get_or-set-ne, get_or-set_same, length, length-append, length-set, set, take
+from native.Nat use mul-le-mul_right, suc-mul
 from std.Bool use Bool, cond, false, true, ◌&&◌
 from std.List use List, map-append, [], ◌∷◌, ◌++◌
-from std.Logic use inl, inr, ◌⊎◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
 from std.Path use ◌≡◌, ◌∙◌, ap, ap₂, refl, subst, sym
 
 pub ordered-last : (xs : List ℕ) (start n : ℕ) → 1 < n →
@@ -55,6 +56,16 @@ merge-last xs col x (suc i) positive =
     ap (λ j. let old = get_or xs j (0, specs.nought) in
       cond (eqb old.0 col) (set xs j (col, add binary64 old.1 x))
         (cond (ltb old.0 col) (take (suc i) xs ++ (col, x) ∷ drop (suc i) xs) (specs.merge xs col x j))) same
+
+-- A whole dense row fits, including the last lane.
+row-span : (row count outputs : ℕ) → row < count → row * outputs + outputs ≤ count * outputs
+row-span row count outputs inside =
+    omega only (mul-le-mul_right outputs inside, suc-mul row outputs)
+
+-- Swapping source and target preserves the relevant dimension bound.
+selected-bound : (t : Bool) (a b n m : ℕ) → a < n → b < m → cond t a b < cond t n m
+selected-bound false a b n m left right = right
+selected-bound true a b n m left right = left
 
 pub ruleset default_tactic = (auto, length-append, drop_next, drop_of_length-le,
     ordered-last, ordered-short, layout-last, merge-last, get_elem?-eq-get_or)
@@ -542,3 +553,171 @@ impl-Csr-2-from_triplets-in_bounds-value known =
     let inside = at_bound known.args.triples.now i at in
     let ok = known.coordinates_ok.ensures.checked known.if-not-coordinates_ok.is i t inside at in
     omega only (ok.0, known.loop-i.invariant.size, ap length known.deref_mut.ensures.before)
+
+-- Row-major positions identify both coordinates, even when the last lane
+-- of one row and the first lane of the next are consecutive.
+coordinates : (d r n p q : ℕ) → p < n → q < n → d * n + p ≡ r * n + q →
+    (d ≡ r) × (p ≡ q)
+coordinates d r n p q first second same =
+    let cases : (d < r) ⊎ ((d ≡ r) ⊎ (r < d)) = omega in
+    elim cases [
+      | inl before ↦ absurd (omega only (first, same, row-span d r n before))
+      | inr rest ↦ elim rest [
+          | inl here ↦ (here, omega only (same, ap (λ x. x * n) here))
+          | inr after ↦ absurd (omega only (second, same, row-span r d n after))
+          ]
+      ]
+
+-- Updating lane p of one row changes only that lane. The induction
+-- hypothesis covers all earlier lanes in this row and leaves every other
+-- coordinate at its value before this sparse entry.
+advance : (xs initial weights : List Float) (n src dst p : ℕ) (factor value : Float) →
+    p < n → dst * n + p < length xs →
+    specs.number value ≡ add binary64 (specs.cell xs n dst p)
+      (mul binary64 (specs.number factor) (specs.cell weights n src p)) →
+    ((r q : ℕ) → q < n → specs.cell xs n r q ≡
+      cond (ltb q p) (specs.contribution n r q weights src dst factor (specs.cell initial n r q))
+        (specs.cell initial n r q)) →
+    (r q : ℕ) → q < n → specs.cell (set xs (dst * n + p) value) n r q ≡
+      cond (ltb q (suc p)) (specs.contribution n r q weights src dst factor (specs.cell initial n r q))
+        (specs.cell initial n r q)
+advance xs initial weights n src dst p factor value inside valid sum old r q less =
+    let change = set xs (dst * n + p) value in
+    let partial = λ (j : ℕ) (b : Bool). cond b
+      (specs.contribution n r j weights src dst factor (specs.cell initial n r j)) (specs.cell initial n r j) in
+    let wanted = λ (j : ℕ). specs.cell change n r j ≡ partial j (ltb j (suc p)) in
+    elim (same_or_not p q) [
+      | inl same ↦
+          let hit : eqb (dst * n + p) (r * n + p) ≡ eqb dst r =
+            elim (same_or_not dst r) [
+              | inl here ↦
+                  (eqb-eq-true_iff _ _).1 (ap (λ x. x * n + p) here) ∙ sym ((eqb-eq-true_iff dst r).1 here)
+              | inr other ↦
+                  (eqb-eq-false_iff _ _).1 (λ e. other (coordinates dst r n p p inside inside e).0)
+                    ∙ sym ((eqb-eq-false_iff dst r).1 other)
+              ] in
+          let product = mul binary64 (specs.number factor) (specs.cell weights n src p) in
+          let previous = old r p inside ∙ ap (partial p) ((ltb-eq-false_iff p p).1 omega) in
+          subst wanted same
+            (scatter-at xs (dst * n + p) (r * n + p) value product valid sum
+              ∙ ap₂ (λ b x. cond b (add binary64 x product) x) hit previous
+              ∙ sym (ap (partial p) ((ltb-eq-true_iff p (suc p)).1 omega)))
+      | inr other ↦
+          let away : dst * n + p ≢ r * n + q = λ e. other (coordinates dst r n p q inside less e).1 in
+          let cases : (q < p) ⊎ (p < q) = omega only other in
+          let test : ltb q p ≡ ltb q (suc p) = elim cases [
+            | inl earlier ↦ (ltb-eq-true_iff q p).1 earlier ∙ sym ((ltb-eq-true_iff q (suc p)).1 (omega only earlier))
+            | inr later ↦ (ltb-eq-false_iff q p).1 (omega only later) ∙ sym ((ltb-eq-false_iff q (suc p)).1 later)
+            ] in
+          ap specs.number (get_or-set-ne xs (dst * n + p) (r * n + q) value specs.nought away)
+            ∙ old r q less ∙ ap (partial q) test
+      ]
+
+pub add_block-loop-p-preserved : goal.add_block-loop-p-preserved-goal
+add_block-loop-p-preserved known =
+    let old = known.loop-p.invariant in
+    let out = known.loop-p.out in
+    let p = known.loop-p.p in
+    let n = known.args.outputs in
+    let src = known.args.src in
+    let dst = known.args.dst in
+    let weights = known.args.weights.now in
+    let next : known.p.result ≡ suc p = omega only known.p.is in
+    let pos = known.pos.result in
+    let index = known.pos.is ∙ ap (λ x. x + p) known.to.is in
+    let previous = ap (λ xs. get_elem? xs pos) (sym known.deref.ensures.value) ∙ known.element-value.is in
+    let entry = sym (read out pos specs.nought previous) ∙ ap (specs.item out) index in
+    let weight = sym (read weights (known.from.result + p) specs.nought known.element-weights.is)
+      ∙ ap (λ x. specs.item weights (x + p)) known.from.is in
+    let product = known.product.is ∙ ap₂ (mul binary64) known.new-factor.ensures.value
+      (known.new.ensures.value ∙ ap specs.number weight) in
+    let value = known.plain-deref_mut.result in
+    let sum = known.plain-deref_mut.ensures.value ∙ ap₂ (add binary64)
+      (known.new-2.ensures.value ∙ ap specs.number entry) product in
+    let changed : known.borrow-deref_mut.new ≡ set out (dst * n + p) value =
+      sym known.deref_mut.ensures.after ∙ known.end-value
+        ∙ ap₂ (λ xs j. set xs j value) known.deref_mut.ensures.before index in
+    let valid : dst * n + p < length out = omega only (index, at_bound out pos previous) in
+    let step = advance out known.args.out.old weights n src dst p known.args.value value
+      known.loop-p-test.is valid sum old.done in
+    record {
+      inside = omega only (known.loop-p-test.is, known.p.is);
+      size = ap length changed ∙ length-set out (dst * n + p) value ∙ old.size;
+      done = λ r q less.
+        let initial = specs.cell known.args.out.old n r q in
+        let added = specs.contribution n r q weights src dst known.args.value initial in
+        ap (λ xs. specs.cell xs n r q) changed ∙ step r q less
+          ∙ sym (ap (λ j. cond (ltb q j) added initial) next);
+    }
+
+pub impl-Csr-product-loop-i-init : goal.impl-Csr-product-loop-i-init-goal
+impl-Csr-product-loop-i-init known =
+    let targets = known.select-targets.result in
+    let n = known.args.outputs in
+    let zeros = known.vec!from_zero-out.ensures in
+    let size : known.in-Some-block_size.field-0 ≡ targets * n =
+      grind only (known.block_size-size.ensures.value, known.in-Some-block_size.is) in
+    record {
+      inside = omega;
+      size = zeros.len ∙ size;
+      done = λ r p row lane.
+        ap (λ xs. specs.cell xs n r p) zeros.elements
+          ∙ ap specs.number (get_or-replicate specs.nought specs.nought known.in-Some-block_size.field-0
+              (omega only (size, row-span r targets n row, lane)));
+    }
+
+pub impl-Csr-product-add_block-requires-clause-fits : goal.impl-Csr-product-add_block-requires-clause-fits-goal
+impl-Csr-product-add_block-requires-clause-fits known =
+    let trans = known.args.transpose in
+    let n = known.args.outputs in
+    let self = known.args.self.now in
+    let rows = known.rows-rows.result in
+    let i = known.loop-i.i in
+    let j = known.j.result in
+    let col = known.element-value.value in
+    let column = ap (λ xs. get_elem? xs j) (sym known.deref-col.ensures.value) ∙ known.element-value.is in
+    let valid = known.ranges.self-invariant.valid j col (at_bound self.columns j column) column in
+    let dst : known.select-dst.result < known.select-targets.result =
+      omega only (known.select-dst.ensures.value, known.select-targets.ensures.value,
+        selected-bound trans col i self.width rows valid known.loop-i-test.is) in
+    let src : known.select-src.result < known.select-sources.result =
+      omega only (known.select-src.ensures.value, known.select-sources.ensures.value,
+        selected-bound trans i col rows self.width known.loop-i-test.is valid) in
+    let size : known.in-Some.field-0 ≡ known.select-sources.result * n =
+      grind only (known.block_size-input.ensures.value, known.in-Some.is) in
+    ( omega only (row-span _ _ n dst, known.loop-k.invariant.size)
+    , omega only (row-span _ _ n src, known.len.ensures.value, known.if-len-input.is, size) )
+
+pub impl-Csr-product-loop-k-preserved : goal.impl-Csr-product-loop-k-preserved-goal
+impl-Csr-product-loop-k-preserved known =
+    let old = known.loop-k.invariant in
+    let self = known.args.self.now in
+    let trans = known.args.transpose in
+    let n = known.args.outputs in
+    let weights = known.args.weights.now in
+    let i = known.loop-i.i in
+    let k = known.loop-k.k in
+    let next : known.k.result ≡ suc k = omega only known.k.is in
+    let start = known.at-start.ensures.value ∙ ap (λ xs. get_or xs i 0) known.deref.ensures.value in
+    let j = known.j.result in
+    let position = known.j.is ∙ ap (λ x. x + k) start in
+    let column = read self.columns j 0
+      (ap (λ xs. get_elem? xs j) (sym known.deref-col.ensures.value) ∙ known.element-value.is) in
+    let entry = read self.values j specs.nought
+      (ap (λ xs. get_elem? xs j) (sym known.deref-3.ensures.value) ∙ known.element-value-2.is) in
+    let source = known.select-src.ensures.value ∙ ap (λ c. cond trans i c) (sym column) in
+    let dest = known.select-dst.ensures.value ∙ ap (λ c. cond trans c i) (sym column) in
+    record {
+      inside = omega only (known.loop-k-test.is, known.k.is);
+      size = known.add_block.ensures.size ∙ old.size;
+      done = λ r p row lane.
+        let result = specs.block_row self trans n weights i r p (specs.block_total self trans n weights i r p) in
+        let plus = specs.contribution n r p weights in
+        let step = λ (x : ℕ). let c = get_or self.columns x 0 in
+          plus (cond trans i c) (cond trans c i) (specs.item self.values x) (result k) in
+        known.add_block.ensures.added r p lane
+          ∙ ap₂ (λ a b. plus a b known.element-value-2.value (specs.cell known.loop-k.out n r p)) source dest
+          ∙ ap₂ (plus (cond trans i (get_or self.columns j 0)) (cond trans (get_or self.columns j 0) i))
+              (sym entry) (old.done r p row lane)
+          ∙ ap step position ∙ sym (ap result next);
+    }

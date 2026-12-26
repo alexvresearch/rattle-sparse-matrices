@@ -1,7 +1,7 @@
-from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌<◌
+from Prim.Native.Nat use ℕ, suc, zero, ◌*◌, ◌+◌, ◌-◌, ◌<◌
 from Rattle.sparse.types use Error, OneHot, Csr
 from Rattle.sparse.types.Error use Index, Shape
-from RattleGenerated.Prelude use None, Option, Some
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
 from RattleIeee.Convert use of_int
 from RattleIeee.Float use Float, binary64, fin, canonicalize
 from RattleIntegers.Integer use pos
@@ -99,6 +99,50 @@ total matrix weights zero col = nought
 total matrix weights (suc i) col =
     scatter matrix weights i col (total matrix weights i col)
       (get_or matrix.offsets (i + 1) 0 - get_or matrix.offsets i 0)
+
+-- A stored (row, col, value) adds value times a row of the right-hand
+-- block to a row of the output. Transposing swaps those two row indices.
+abbrev pub cell : List Float → ℕ → ℕ → ℕ → Float
+cell xs outputs r p = number (item xs (r * outputs + p))
+
+abbrev pub contribution : ℕ → ℕ → ℕ → List Float → ℕ → ℕ → Float → Float → Float
+contribution outputs r p weights src dst value previous =
+    cond (eqb dst r)
+      (add binary64 previous (mul binary64 (number value) (cell weights outputs src p)))
+      previous
+
+abbrev pub block_row : Csr → Bool → ℕ → List Float → ℕ → ℕ → ℕ → Float → ℕ → Float
+block_row matrix trans outputs weights i r p initial zero = initial
+block_row matrix trans outputs weights i r p initial (suc k) =
+    let j = get_or matrix.offsets i 0 + k in
+    let col = get_or matrix.columns j 0 in
+    contribution outputs r p weights (cond trans i col) (cond trans col i) (item matrix.values j)
+      (block_row matrix trans outputs weights i r p initial k)
+
+abbrev pub block_total : Csr → Bool → ℕ → List Float → ℕ → ℕ → ℕ → Float
+block_total matrix trans outputs weights zero r p = nought
+block_total matrix trans outputs weights (suc i) r p =
+    block_row matrix trans outputs weights i r p (block_total matrix trans outputs weights i r p)
+      (get_or matrix.offsets (i + 1) 0 - get_or matrix.offsets i 0)
+
+abbrev pub block_fault : ℕ → ℕ → ℕ → ℕ → Option Error
+block_fault sources targets outputs size =
+    cond (ltb (sources * outputs) 1152921504606846976)
+      (cond (eqb (sources * outputs) size)
+        (cond (ltb (targets * outputs) 1152921504606846976) None (Some Shape))
+        (Some Shape)) (Some Shape)
+
+abbrev pub BlockProduct : Csr → Bool → ℕ → List Float → Result (List Float) Error → Type 0
+BlockProduct matrix trans outputs weights result =
+    let rows = length matrix.offsets - 1 in
+    let sources = cond trans rows matrix.width in
+    let targets = cond trans matrix.width rows in
+    let fault = block_fault sources targets outputs (length weights) in
+    elim result [
+      | Err error ↦ fault ≡ Some error
+      | Ok xs ↦ (fault ≡ None) × (length xs ≡ targets * outputs) ×
+          ((r p : ℕ) → r < targets → p < outputs → cell xs outputs r p ≡ block_total matrix trans outputs weights rows r p)
+      ]
 
 abbrev pub accepts : ℕ → Option ℕ → Bool
 accepts width None = true

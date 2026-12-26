@@ -4,6 +4,7 @@
   <a href="#quick-start">Quick start</a> ·
   <a href="#one-hot-matrices">One-hot matrices</a> ·
   <a href="#compressed-sparse-rows">Compressed rows</a> ·
+  <a href="#multiply-several-columns">Block products</a> ·
   <a href="#assemble-unsorted-triples">Triples</a> ·
   <a href="#score-an-encoded-category">Learning</a> ·
   <a href="#verification">Verification</a> ·
@@ -13,8 +14,9 @@
 Use `OneHot` to score categorical features with one index per observation.
 Use `Csr` for weighted features, including observations with several active
 columns or none. Both multiply a sparse matrix by a column of weights.
-`Csr` also multiplies by the transpose, which lets a model turn prediction
-errors into one gradient per feature.
+`Csr` also takes several columns of weights at once. Multiply by the
+transpose to turn prediction errors into a gradient for each feature and
+output.
 
 ## Quick start
 
@@ -123,6 +125,44 @@ separately in binary64. An explicit zero times NaN gives NaN while an
 omitted entry contributes nothing. The arithmetic contracts leave NaN
 payloads unspecified.
 
+## Multiply several columns
+
+On `main`, give each item in the [order example](examples/csr.rt) a unit
+price and a mass in grams. Run `./run examples/csr.rt` to compute both
+totals, then split the packing list between two vans.
+
+```rust
+let goods = [0.50, 150., 0.75, 200., 2.00, 500., 1.25, 1000.];
+let invoices = orders.apply_block(2, &goods).unwrap();
+assert_eq!(invoices, vec![3.5, 950., 0., 0., 5.25, 2100.]);
+
+// Van A takes two copies of order 0 and one of order 1. Van B takes order 2.
+let copies = [2., 0., 1., 0., 0., 1.];
+let loads = orders.apply_transpose_block(2, &copies).unwrap();
+assert_eq!(loads, vec![6., 2., 0., 4., 2., 0., 0., 1.]);
+```
+
+Both methods borrow a flat slice and return a flat vector. In each block,
+row `i` starts at `i * outputs`, so the two van counts for each item sit
+side by side. For an `m × n` matrix, both methods preserve the `p` output
+columns.
+
+| Method | Input | Result |
+| --- | --- | --- |
+| `apply_block(p, &weights)` | n × p | m × p |
+| `apply_transpose_block(p, &weights)` | m × p | n × p |
+
+The input length must match exactly, even for an empty result. Zero
+outputs require an empty input and return an empty vector. An empty
+inner dimension gives a block of positive zeros. Both methods return
+`Error::Shape` before allocation if either block would have 2^60 or more
+elements, a size calculation overflows or the input length is wrong.
+
+One pass over the stored entries updates all outputs in the same arithmetic
+order as the vector methods above. Omitted entries skip every output.
+For positive `p` and `k` stored entries, the work is proportional to
+`m + k * p` plus the result length. The result is the only new array.
+
 ## Assemble unsorted triples
 
 On `main`, use `Csr::from_triplets(rows, cols, &entries)` when observations
@@ -164,28 +204,30 @@ takes linear time in the input length and preserves the fitted width.
 It returns `Error::Shape` if the offsets would require 2^60 or more slots.
 Otherwise, any present index at least `cols` gives `Error::Index`.
 
-The [learning example](examples/learning/main.rt) fits a vocabulary and
-scores seven new labels. Strict encoding rejects an unfamiliar label.
-To give unknown labels zero contribution, pass the encoder's optional
-indices directly to `Csr`.
+The [learning example](examples/learning/main.rt) adjusts shipping cost and
+delivery time for seven deliveries. Strict encoding rejects an unfamiliar
+zone. To give unknown labels zero contribution, pass the encoder's
+optional indices directly to `Csr`.
 
 ```rust
 let indices = encoder.indices_or_zero(&labels);
 let rows = Csr::from_optional(encoder.categories().len(), &indices).unwrap();
 ```
 
-The example subtracts the targets from the predictions returned by
-`apply`. It passes those residuals to `apply_transpose` to compute the
-gradient of half the sum of squared errors. An unknown label has no fitted
-column to update.
+Each fitted zone has two weights. The example subtracts each target pair
+from the predictions returned by `apply_block(2, &weights)`. Passing the
+residuals to `apply_transpose_block(2, &residuals)` gives the gradient of
+half the sum of squared errors. Unknown zones have no fitted column to
+update.
 
 ```sh
 ./examples/learning/run.sh ../rattle-machine-learning ../rattle-linear-algebra
 ```
 
 ```text
-category contributions  [2.5, 7.0, 0.0, 0.0, 2.5, -3.0, 0.0]
-updated weights         [-2.5, 1.5, 7.5]
+north cost -2.5, days 2.0
+south cost 1.5, days -1.5
+west cost 7.5, days 4.5
 ```
 
 Use a local [Machine Learning checkout](https://github.com/alexvresearch/rattle-machine-learning)
@@ -198,8 +240,8 @@ indicator matrix.
 Run `./run test` for the [runtime tests](tests) and `./run prove` for
 the AnTT checks on `//:sparse`. The [contracts](src/lib.rt) cover index
 validation, layout, shape, lookup, each selected weight, the arrays built
-from optional indices and unsorted triples, the operation order in both
-products and duplicate sums, and the returned errors.
+from optional indices and unsorted triples, the operation order in vector and
+block products and duplicate sums, and the returned errors.
 Storage and runtime bounds follow from the implementation and sit outside
 the contracts.
 The runner compiles examples and tests with `--unproved`.

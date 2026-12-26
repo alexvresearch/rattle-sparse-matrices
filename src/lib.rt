@@ -5,10 +5,10 @@
 
 use std::num::MaybeNan;
 
-ghost { from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌ };
+ghost { from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌ };
 ghost { from RattleGenerated.Prelude use Err, None, Ok, Some };
 ghost { from native.List use get_elem?, get_or, length };
-ghost { from std.Bool use true };
+ghost { from std.Bool use cond, false, true };
 ghost { from std.Path use ◌≡◌ };
 
 #[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
@@ -312,6 +312,85 @@ impl Csr {
             i += 1;
         }
         Ok(out)
+    }
+
+    /// Multiply by a row-major cols() × outputs block, returning rows() × outputs.
+    /// Each stored value scales one contiguous row of weights.
+    pub fn apply_block(&self, outputs: usize, weights: &[f64]) -> Result<Vec<f64>, Error>
+        ensures { specs.BlockProduct self.now false outputs weights.now result }
+    { self.product(false, outputs, weights) }
+
+    /// Multiply the transpose by a row-major rows() × outputs block.
+    /// Return cols() × outputs, accumulating each column in row order.
+    pub fn apply_transpose_block(&self, outputs: usize, weights: &[f64]) -> Result<Vec<f64>, Error>
+        ensures { specs.BlockProduct self.now true outputs weights.now result }
+    { self.product(true, outputs, weights) }
+
+    fn product(&self, transpose: bool, outputs: usize, weights: &[f64]) -> Result<Vec<f64>, Error>
+        ensures { specs.BlockProduct self.now transpose outputs weights.now result }
+    {
+        let rows = self.rows();
+        let sources = select(transpose, self.width, rows);
+        let targets = select(transpose, rows, self.width);
+        let Some(input) = block_size(sources, outputs) else { return Err(Error::Shape); };
+        if weights.len() != input { return Err(Error::Shape); }
+        let Some(size) = block_size(targets, outputs) else { return Err(Error::Shape); };
+        let mut out = vec![0.0; size];
+        if outputs == 0 { return Ok(out); }
+        let mut i = 0usize;
+        while i < rows {
+            let start = at(&self.offsets, i);
+            let end = at(&self.offsets, i + 1);
+            let mut k = 0usize;
+            while k < end - start {
+                let j = start + k;
+                let col = self.columns[j];
+                let src = select(transpose, col, i);
+                let dst = select(transpose, i, col);
+                add_block(&mut out, dst, outputs, self.values[j], weights, src);
+                k += 1;
+            }
+            i += 1;
+        }
+        Ok(out)
+    }
+}
+
+fn select(transpose: bool, direct: usize, swapped: usize) -> usize
+    ensures { result ≡ cond transpose swapped direct }
+{ if transpose { swapped } else { direct } }
+
+fn block_size(rows: usize, outputs: usize) -> Option<usize>
+    ensures {
+        elim result [
+          | Some n ↦ (n ≡ rows * outputs) × (n < 1152921504606846976)
+          | None ↦ 1152921504606846976 ≤ rows * outputs
+          ]
+    }
+{
+    let Some(count) = rows.checked_mul(outputs) else { return None; };
+    if count > MAX_BUFFER_LEN { return None; }
+    Some(count)
+}
+
+// One sparse entry scales an entire dense row.
+fn add_block(out: &mut Vec<f64>, dst: usize, outputs: usize, value: f64, weights: &[f64], src: usize)
+    requires fits { (dst * outputs + outputs ≤ length out.old) × (src * outputs + outputs ≤ length weights.now) }
+    ensures size { length out.new ≡ length out.old }
+    ensures added {
+        (r p : ℕ) → p < outputs → specs.cell out.new outputs r p ≡
+          specs.contribution outputs r p weights.now src dst value (specs.cell out.old outputs r p)
+    }
+{
+    let to = dst * outputs;
+    let from = src * outputs;
+    let factor = MaybeNan::new(value);
+    let mut p = 0usize;
+    while p < outputs {
+        let product = factor * MaybeNan::new(weights[from + p]);
+        let pos = to + p;
+        out[pos] = plain(MaybeNan::new(out[pos]) + product);
+        p += 1;
     }
 }
 

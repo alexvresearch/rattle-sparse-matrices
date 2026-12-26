@@ -2,8 +2,10 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.sparse.crate.given {𝓁} as goal
 use Rattle.sparse.specs as specs
-from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from RattleGenerated.Prelude use Some
+from native.Bool use ltb
+from std.Bool use cond
 from native.List use drop, get_elem?, get_or, length
 from std.Path use ◌≡◌
 
@@ -80,6 +82,35 @@ impl-Csr-apply_transpose = record {
     done : (col : ℕ) → col < length now.out → specs.number (specs.item now.out col)
       ≡ specs.scatter now.self.now now.weights.now now.i col
         (specs.total now.self.now now.weights.now now.i col) now.k;
+  };
+}
+
+abbrev pub add_block : goal.add_block-given {0}
+add_block = record {
+  loop-p = λ now. record {
+    inside : now.p ≤ now.outputs;
+    size : length now.out.old ≡ length now.args.out.old;
+    done : (r q : ℕ) → q < now.outputs →
+      let original = specs.cell now.args.out.old now.outputs r q in
+      specs.cell now.out.old now.outputs r q ≡ cond (ltb q now.p)
+        (specs.contribution now.outputs r q now.weights.now now.src now.dst now.value original) original;
+  };
+}
+
+abbrev pub impl-Csr-product : goal.impl-Csr-product-given {0}
+impl-Csr-product = record {
+  loop-i = λ now. record {
+    inside : now.i ≤ length now.self.now.offsets - 1;
+    size : length now.out ≡ now.targets * now.outputs;
+    done : (r p : ℕ) → r < now.targets → p < now.outputs → specs.cell now.out now.outputs r p
+      ≡ specs.block_total now.self.now now.transpose now.outputs now.weights.now now.i r p;
+  };
+  loop-k = λ now. record {
+    inside : now.k ≤ now.end - now.start;
+    size : length now.out ≡ now.targets * now.outputs;
+    done : (r p : ℕ) → r < now.targets → p < now.outputs → specs.cell now.out now.outputs r p
+      ≡ specs.block_row now.self.now now.transpose now.outputs now.weights.now now.i r p
+          (specs.block_total now.self.now now.transpose now.outputs now.weights.now now.i r p) now.k;
   };
 }
 

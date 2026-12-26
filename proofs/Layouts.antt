@@ -1,0 +1,52 @@
+from Rattle.core.specs.Lemmas.Auto use auto
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌≤◌, ◌<◌
+from Rattle.sparse.specs use Lists, Row, Steps, climbs, flat, item, listing, nought, rises, row_in, rows_rise
+from RattleIeee.Float use Float
+from native.List use drop, get_or, get_or-drop, get_or-take, length, take, take-length, take-suc
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌≡◌, ◌∙◌
+
+pub earlier : (j k : ℕ) → j < k + 1 → (j < k) ⊎ (j ≡ k)
+earlier j k less = omega only less
+
+climbing : (at : ℕ) (ends : List ℕ) (count : ℕ) → climbs at ends count ≡ true
+  → (get_or (at ∷ ends) (length ends) 0 ≡ count) × ((i : ℕ) → i < length ends → (get_or (at ∷ ends) i 0 ≤ get_or ends i 0) × (get_or ends i 0 ≤ count))
+climbing at [] count up = (grind only up, λ i less. absurd (omega only less))
+climbing at (end ∷ ends) count up = let rest = climbing end ends count (grind only up) in (rest.0, each rest.1)
+  where
+    each : ((i : ℕ) → i < length ends → (get_or (end ∷ ends) i 0 ≤ get_or ends i 0) × (get_or ends i 0 ≤ count))
+      → (i : ℕ) → i < length (end ∷ ends) → (get_or (at ∷ (end ∷ ends)) i 0 ≤ get_or (end ∷ ends) i 0) × (get_or (end ∷ ends) i 0 ≤ count)
+    each rest zero less = (grind only up, grind only up)
+    each rest (suc i) less = rest i (omega only less)
+
+pub climbs-steps : (ends : List ℕ) (count : ℕ) → climbs 0 ends count ≡ true → Steps ends count
+climbs-steps ends count up = climbing 0 ends count up
+
+pub each-rises : (width : ℕ) (ends : List ℕ) (entries : Row) (n i : ℕ) → i < n → rows_rise width ends entries n ≡ true → rises 0 width (row_in ends entries i) ≡ true
+each-rises width ends entries zero i less fine = absurd (omega only less)
+each-rises width ends entries (suc n) i less fine = elim (earlier i n (omega only less)) [
+    | inl before ↦ each-rises width ends entries n i before (grind only fine)
+    | inr last ↦ ap (λ k. rises 0 width (row_in ends entries k)) last ∙ (grind only fine)
+  ]
+
+pub fails-later : (width : ℕ) (ends : List ℕ) (entries : Row) (i n : ℕ) → i < n → rises 0 width (row_in ends entries i) ≡ false → rows_rise width ends entries n ≡ false
+fails-later width ends entries i n less bad = decide (rows_rise width ends entries n) refl
+  where
+    decide : (all : Bool) → rows_rise width ends entries n ≡ all → rows_rise width ends entries n ≡ false
+    decide true fine = let good = each-rises width ends entries n i less fine in absurd (grind only (good, bad))
+    decide false broken = broken
+
+pub item-part : (list : List Float) (start size k : ℕ) → k < size → item (take size (drop start list)) k ≡ item list (start + k)
+item-part list start size k less = get_or-take size (drop start list) k nought less ∙ get_or-drop start list k nought
+
+first-ones : (n : ℕ) (numbers : ℕ → Float) (list : List Float) → n ≤ length list → ((k : ℕ) → k < n → item list k ≡ numbers k) → take n list ≡ listing n numbers
+first-ones zero numbers list less each = refl
+first-ones (suc n) numbers list less each = take-suc list n nought (omega only less)
+  ∙ ap₂ (λ a b. a ++ [ b ]) (first-ones n numbers list (omega only less) (λ k before. each k (omega only before))) (each n (omega))
+
+-- A list is its numbers, one after the other.
+pub as-listing : (size : ℕ) (numbers : ℕ → Float) (list : List Float) → Lists size numbers list → list ≡ listing size numbers
+as-listing size numbers list known =
+  sym (take-length list) ∙ ap (λ n. take n list) known.0 ∙ first-ones size numbers list (let long = known.0 in omega only long) known.1

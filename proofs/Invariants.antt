@@ -421,7 +421,7 @@ abbrev pub raw-climbs : goal.raw-climbs-given {0}
 raw-climbs = record { loop-end = λ now. specs.climbs now.at now.end-iterator now.count ≡ specs.climbs 0 now.ends.now now.count; }
 
 abbrev pub raw-rising : goal.raw-rising-given {0}
-raw-rising = record { loop-entry = λ now. specs.rises now.low now.width now.row.now ≡ specs.rises 0 now.width now.args.row.now; }
+raw-rising = record { loop-row = λ now. specs.rises now.low now.width now.row.now ≡ specs.rises 0 now.width now.args.row.now; }
 
 abbrev pub raw-pair : goal.raw-pair-given {0}
 raw-pair = record { loop-column = λ now. now.output ++ specs.paired now.columns.now now.values.now ≡ specs.paired now.args.columns.now now.args.values.now; }

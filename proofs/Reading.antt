@@ -1,0 +1,111 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Reading {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.sparse.crate.needs {𝓁} as needs
+use Rattle.sparse.specs as specs
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.sparse.crate.proofs.Layouts use as-listing, climbs-steps, each-rises, earlier, fails-later, item-part
+from Rattle.sparse.crate.proofs.Rising use all-below
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from native.List use drop, get_elem?-eq-get_or, get_or-set-ne, get_or-set_same, length, take
+from std.Bool use false, true
+from std.List use append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌≡◌, ◌∙◌
+
+ruleset making = (auto, append-nil, append_assoc, get_elem?-eq-get_or)
+
+pub raw-add_times-loop-k-preserved : needs.raw-add_times-loop-k-preserved-goal
+raw-add_times-loop-k-preserved known =
+  let k = known.loop-k.k in
+  let old = known.loop-k.invariant in
+  let out = known.loop-k.output in
+  let new = specs.sum_with (specs.item out k) known.args.by (specs.item known.args.items.now k) in
+  let place : k < length out = grind auto in
+  let same : known.loop-k.k ≡ k = refl in
+  record {
+    inside = grind auto;
+    size = grind auto;
+    done = λ j less. elim (earlier j k (grind (auto, less))) [
+        | inl before ↦
+            let kept = get_or-set-ne out k j new specs.nought (λ equal. absurd (omega only (equal, before))) in
+            let was = old.done j before in grind (making, kept, was)
+        | inr last ↦
+            let written = get_or-set_same out k new specs.nought place in
+            let was = old.kept k (omega) in grind (making, written, was, last)
+      ];
+    kept = λ j from.
+      let after : k < j = grind (auto, from) in
+      let kept = get_or-set-ne out k j new specs.nought (λ equal. absurd (omega only (equal, after))) in
+      let was = old.kept j (omega only after) in grind (making, kept, was);
+  }
+
+pub raw-impl-Sparse-new-index-requires : needs.raw-impl-Sparse-new-index-requires-goal
+raw-impl-Sparse-new-index-requires known =
+  let i = known.loop-i.i in
+  let steps = climbs-steps known.args.ends (length known.args.entries) (grind auto) in
+  let here = steps.1 i (grind auto) in
+  grind (auto, here)
+
+pub raw-impl-Sparse-new-overflow_sub-end_of : needs.raw-impl-Sparse-new-overflow_sub-end_of-goal
+raw-impl-Sparse-new-overflow_sub-end_of known =
+  let i = known.loop-i.i in
+  let steps = climbs-steps known.args.ends (length known.args.entries) (grind auto) in
+  let here = steps.1 i (grind auto) in
+  grind (auto, here)
+
+pub raw-impl-Sparse-new-index-2-requires : needs.raw-impl-Sparse-new-index-2-requires-goal
+raw-impl-Sparse-new-index-2-requires known =
+  let i = known.loop-i.i in
+  let steps = climbs-steps known.args.ends (length known.args.entries) (grind auto) in
+  let here = steps.1 i (grind auto) in
+  grind (auto, here)
+
+pub raw-impl-Sparse-new-returns-then-not-rising : needs.raw-impl-Sparse-new-returns-then-not-rising-goal
+raw-impl-Sparse-new-returns-then-not-rising known =
+  let i = known.loop-i.i in
+  let late = fails-later known.args.cols known.args.ends known.args.entries i (length known.args.ends) (grind auto) (grind auto) in
+  grind (auto, late)
+
+pub raw-impl-Sparse-new-invariant_of-result : needs.raw-impl-Sparse-new-invariant_of-result-goal
+raw-impl-Sparse-new-invariant_of-result known =
+  let fine : specs.rows_rise known.args.cols known.args.ends known.args.entries (length known.args.ends) ≡ true = grind auto in
+  record {
+    steps = climbs-steps known.args.ends (length known.args.entries) (grind auto);
+    rises = λ i less. each-rises known.args.cols known.args.ends known.args.entries (length known.args.ends) i less fine;
+  }
+
+pub raw-impl-Sparse-apply_block-loop-at-init : needs.raw-impl-Sparse-apply_block-loop-at-init-goal
+raw-impl-Sparse-apply_block-loop-at-init known =
+  let self = known.args.self.now in
+  let inside = all-below 0 self.width self.width (specs.row self known.loop-i.i) (omega) (known.ranges.self-invariant.rises known.loop-i.i (grind auto)) in
+  let zeros = known.zeros-sums.ensures.value in
+  record {
+    inside = grind (auto, inside);
+    size = zeros.0;
+    cells = λ k less. let is = zeros.1 k less in grind (auto, is);
+  }
+
+pub raw-impl-Sparse-apply_block-loop-at-preserved : needs.raw-impl-Sparse-apply_block-loop-at-preserved-goal
+raw-impl-Sparse-apply_block-loop-at-preserved known =
+  let x = known.in-Some.field-0.now in
+  let old = known.loop-at.invariant in
+  let cols = known.args.cols in
+  let size = old.size in
+  record {
+    inside = grind auto;
+    size = grind (auto, size);
+    cells = λ k less.
+      let was = old.cells k less in
+      let new = known.add_times.ensures.cells k (grind (auto, less, size)) in
+      let there = item-part known.args.block.now (x.0 * cols) cols k less in grind (auto, was, new, there);
+  }
+
+pub raw-impl-Sparse-apply_block-loop-i-preserved : needs.raw-impl-Sparse-apply_block-loop-i-preserved-goal
+raw-impl-Sparse-apply_block-loop-i-preserved known =
+  let self = known.args.self.now in
+  let i = known.loop-i.i in
+  let cols = known.args.cols in
+  let old = known.loop-at.invariant in
+  let cell = λ (i k : ℕ). specs.block_cell (specs.row self i) known.args.block.now cols k specs.nought in
+  let list = as-listing cols (cell i) known.loop-at.sums (old.size, λ k less. (let is = old.cells k less in grind (auto, is))) in
+  record { inside = grind auto; built = grind (making, list); }

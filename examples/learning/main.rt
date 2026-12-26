@@ -1,38 +1,28 @@
-//! Fit two delivery adjustments per known zone in one least-squares step.
+//! Learn two delivery adjustments per known zone and score a fresh batch.
 use learning::{Error, OneHotEncoder};
-use sparse::Csr;
+use sparse::{Csr, LeastSquares};
 
 fn main() {
     let encoder = OneHotEncoder::fit(&["west", "south", "north", "west"]).unwrap();
     let labels = ["south", "west", "city", "sea", "south", "north", "new"];
     assert_eq!(encoder.indices(&labels).unwrap_err(), Error::UnknownCategory);
 
-    let indices = encoder.indices_or_zero(&labels);
-    let rows = Csr::from_optional(encoder.categories().len(), &indices).unwrap();
-    assert_eq!(rows.rows(), labels.len());
+    let width = encoder.categories().len();
+    let rows = Csr::from_optional(width, &encoder.indices_or_zero(&labels)).unwrap();
     assert_eq!(rows.offsets(), &[0usize, 1, 2, 2, 2, 3, 4, 4][..]);
 
-    // Each pair adjusts shipping cost and delivery time in days.
-    // Weight rows follow the fitted vocabulary, target rows follow labels.
-    let outputs = 2usize;
-    let mut weights = [-3., 1., 2.5, -1., 7., 4.];
-    let scores = rows.apply_block(outputs, &weights).unwrap();
-    assert_eq!(scores, vec![2.5, -1., 7., 4., 0., 0., 0., 0., 2.5, -1., -3., 1., 0., 0.]);
-
-    // For half the sum of squared errors, the gradient is Xᵀ(XW - Y).
-    // Unknown labels have residuals but no fitted column to update.
+    // Each row has a cost adjustment and a delivery time adjustment in days.
+    // South has two observations. A rate of 1/2 gives their mean in one step.
     let targets = [2., -2., 8., 5., 1., 1., 4., 3., 1., -1., -2., 3., 7., -2.];
-    let mut residuals = Vec::new();
-    for i in 0usize..scores.len() {
-        residuals.push(scores[i] - targets[i]);
-    }
-    let gradient = rows.apply_transpose_block(outputs, &residuals).unwrap();
-    assert_eq!(gradient, vec![-1., -2., 2., 1., -1., -1.]);
-    for j in 0usize..weights.len() {
-        weights[j] -= 0.5 * gradient[j];
-    }
-    assert_eq!(weights, [-2.5, 2., 1.5, -1.5, 7.5, 4.5]);
-    for i in 0usize..rows.cols() {
+    let model = LeastSquares::fit(&rows, 2, &targets, 0.5, 3).unwrap();
+    let weights = model.weights();
+    assert_eq!(weights, &[-1.75, 2.625, 1.5, -1.5, 7., 4.375][..]);
+    for i in 0usize..model.inputs() {
         println!("{} cost {:?}, days {:?}", encoder.categories()[i], weights[2 * i], weights[2 * i + 1]);
     }
+
+    // Keep the training vocabulary. An unknown zone gets zero adjustment.
+    let next = encoder.indices_or_zero(&["west", "city", "south"]);
+    let batch = Csr::from_optional(width, &next).unwrap();
+    assert_eq!(model.predict(&batch).unwrap(), vec![7., 4.375, 0., 0., 1.5, -1.5]);
 }

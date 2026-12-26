@@ -188,3 +188,27 @@ impl-Csr-2-from_triplets = record {
     checked : specs.Valid now.cols now.columns;
   };
 }
+
+abbrev pub finite : goal.finite-given {0}
+finite = record {
+  loop-i = λ now. record {
+    inside : now.i ≤ length now.xs.now;
+    remaining : specs.finite (drop now.i now.xs.now) ≡ specs.finite now.xs.now;
+  };
+}
+
+abbrev pub subtract_scaled : goal.subtract_scaled-given {0}
+subtract_scaled = record {
+  loop-i = λ now. record {
+    inside : now.i ≤ length now.xs.now;
+    done : specs.numbers now.out ≡ specs.difference now.xs.now now.ys.now now.scale now.i;
+  };
+}
+
+abbrev pub impl-LeastSquares-fit : goal.impl-LeastSquares-fit-given {0}
+impl-LeastSquares-fit = record {
+  loop-i = λ now. record {
+    inside : now.i ≤ now.steps;
+    trained : specs.Trained now.x.now now.outputs now.targets.now now.rate now.size now.i now.weights;
+  };
+}

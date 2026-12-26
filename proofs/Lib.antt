@@ -7,7 +7,7 @@ from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, drop_next, same_or_not
 from RattleGenerated.Prelude use None, Option, Some
 from Rattle.sparse.types.Error use Index
-from RattleIeee.Arithmetic use add, mul
+from RattleIeee.Arithmetic use add, mul, sub
 from RattleIeee.Float use Float, binary64
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
 from native.List use drop, drop_of_length-le, get_elem?, get_elem?-eq-get_or, get_or, get_or-append, get_or-replicate, get_or-set-ne, get_or-set_same, length, length-append, length-set, set, take
@@ -720,4 +720,24 @@ impl-Csr-product-loop-k-preserved known =
           ∙ ap₂ (plus (cond trans i (get_or self.columns j 0)) (cond trans (get_or self.columns j 0) i))
               (sym entry) (old.done r p row lane)
           ∙ ap step position ∙ sym (ap result next);
+    }
+
+pub subtract_scaled-loop-i-preserved : goal.subtract_scaled-loop-i-preserved-goal
+subtract_scaled-loop-i-preserved known =
+    let i = known.loop-i.i in
+    let out = known.loop-i.out in
+    let xs = known.args.xs.now in
+    let ys = known.args.ys.now in
+    let rate = known.args.scale in
+    let x = read xs i specs.nought known.element-xs.is in
+    let y = read ys i specs.nought known.element-ys.is in
+    let change = mul binary64 (specs.number rate) (specs.number (specs.item ys i)) in
+    let value = known.plain.result in
+    let diff : specs.number value ≡ sub binary64 (specs.number (specs.item xs i)) change = grind auto in
+    let next : known.i.result ≡ suc i = omega only known.i.is in
+    record {
+      inside = omega only (at_bound xs i known.element-xs.is, known.i.is);
+      done = ap specs.numbers known.push.ensures.value ∙ map-append specs.number out [ value ]
+        ∙ ap₂ (λ xs x. xs ++ [ x ]) known.loop-i.invariant.done diff
+        ∙ sym (ap (specs.difference xs ys rate) next);
     }

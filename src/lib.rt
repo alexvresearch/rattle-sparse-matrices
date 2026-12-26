@@ -499,3 +499,129 @@ impl Csr {
         Ok(Self { width: cols, offsets, columns, values })
     }
 }
+
+/// Errors from fitting or predicting with sparse rows.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum FitError {
+    /// Empty training dimensions, mismatched shapes or an oversized block.
+    Shape,
+    /// The step count or the finite learning rate is not positive.
+    Options,
+    /// A feature, target, prediction, residual or update is not finite.
+    NonFinite,
+}
+
+/// Linear least squares without an implicit intercept. Each input feature
+/// has one weight per output, stored together in output order.
+#[derive(Clone, Debug, Drop, PartialEq)]
+pub struct LeastSquares {
+    inputs: usize,
+    outputs: usize,
+    weights: Vec<f64>,
+}
+
+fn finite(xs: &[f64]) -> bool
+    ensures { result ≡ specs.finite xs.now }
+{
+    let mut i = 0usize;
+    while i < xs.len() {
+        if !xs[i].is_finite() { return false; }
+        i += 1;
+    }
+    true
+}
+
+fn checked(xs: Vec<f64>) -> Result<Vec<f64>, FitError>
+    ensures { result ≡ specs.checked xs }
+{
+    if !finite(&xs) { return Err(FitError::NonFinite); }
+    Ok(xs)
+}
+
+fn subtract_scaled(xs: &[f64], ys: &[f64], scale: f64) -> Result<Vec<f64>, FitError>
+    ensures { specs.Subtraction xs.now ys.now scale result }
+{
+    if xs.len() != ys.len() { return Err(FitError::Shape); }
+    let mut out = Vec::with_capacity(xs.len());
+    let factor = MaybeNan::new(scale);
+    let mut i = 0usize;
+    while i < xs.len() {
+        let change = factor * MaybeNan::new(ys[i]);
+        out.push(plain(MaybeNan::new(xs[i]) - change));
+        i += 1;
+    }
+    checked(out)
+}
+
+fn step(x: &Csr, outputs: usize, targets: &[f64], rate: f64, weights: &[f64]) -> Result<Vec<f64>, FitError>
+    ensures { specs.Step x.now outputs targets.now rate weights.now result }
+{
+    let Ok(scores) = x.apply_block(outputs, weights) else { return Err(FitError::Shape); };
+    let residuals = subtract_scaled(&scores, targets, 1.0)?;
+    let Ok(gradient) = x.apply_transpose_block(outputs, &residuals) else { return Err(FitError::Shape); };
+    subtract_scaled(weights, &gradient, rate)
+}
+
+fn dimensions(rows: usize, inputs: usize, outputs: usize, count: usize) -> Result<usize, FitError>
+    ensures { result ≡ specs.dimensions rows inputs outputs count }
+{
+    if rows == 0 { return Err(FitError::Shape); }
+    if inputs == 0 { return Err(FitError::Shape); }
+    if outputs == 0 { return Err(FitError::Shape); }
+    let Some(data) = block_size(rows, outputs) else { return Err(FitError::Shape); };
+    if count != data { return Err(FitError::Shape); }
+    let Some(size) = block_size(inputs, outputs) else { return Err(FitError::Shape); };
+    Ok(size)
+}
+
+fn validate(x: &Csr, outputs: usize, targets: &[f64], rate: f64, steps: usize) -> Result<usize, FitError>
+    ensures { result ≡ specs.validate x.now outputs targets.now rate steps }
+{
+    let size = dimensions(x.rows(), x.cols(), outputs, targets.len())?;
+    if steps == 0 { return Err(FitError::Options); }
+    if !rate.is_finite() { return Err(FitError::Options); }
+    if !(rate > 0.0) { return Err(FitError::Options); }
+    if !finite(x.values()) { return Err(FitError::NonFinite); }
+    if !finite(targets) { return Err(FitError::NonFinite); }
+    Ok(size)
+}
+
+impl LeastSquares {
+    /// Minimize half the sum of squared errors from zero weights. Each step
+    /// subtracts rate times Xᵀ(XW - Y). Supply targets in row-major order.
+    pub fn fit(x: &Csr, outputs: usize, targets: &[f64], rate: f64, steps: usize) -> Result<Self, FitError>
+        ensures { specs.Fit x.now outputs targets.now rate steps result }
+    {
+        let inputs = x.cols();
+        let size = validate(x, outputs, targets, rate, steps)?;
+        let mut weights = vec![0.0; size];
+        let mut i = 0usize;
+        while i < steps {
+            weights = step(x, outputs, targets, rate, &weights)?;
+            i += 1;
+        }
+        Ok(Self { inputs, outputs, weights })
+    }
+
+    pub fn inputs(&self) -> usize
+        ensures { result ≡ self.now.inputs }
+    { self.inputs }
+
+    pub fn outputs(&self) -> usize
+        ensures { result ≡ self.now.outputs }
+    { self.outputs }
+
+    /// The row-major inputs × outputs coefficient block.
+    pub fn weights(&self) -> &[f64]
+        ensures { result.now ≡ self.now.weights }
+    { &self.weights }
+
+    /// Return one row of predictions per observation.
+    pub fn predict(&self, x: &Csr) -> Result<Vec<f64>, FitError>
+        ensures { specs.Predict self.now x.now result }
+    {
+        if x.cols() != self.inputs { return Err(FitError::Shape); }
+        let Ok(scores) = x.apply_block(self.outputs, &self.weights) else { return Err(FitError::Shape); };
+        checked(scores)
+    }
+}

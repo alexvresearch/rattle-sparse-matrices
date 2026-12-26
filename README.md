@@ -6,6 +6,7 @@
   <a href="#compressed-sparse-rows">Compressed rows</a> ·
   <a href="#multiply-several-columns">Block products</a> ·
   <a href="#assemble-unsorted-triples">Triples</a> ·
+  <a href="#fit-a-linear-model">Least squares</a> ·
   <a href="#score-an-encoded-category">Learning</a> ·
   <a href="#verification">Verification</a> ·
   <a href="LICENSE">Apache 2.0</a>
@@ -16,7 +17,8 @@ Use `Csr` for weighted features, including observations with several active
 columns or none. Both multiply a sparse matrix by a column of weights.
 `Csr` also takes several columns of weights at once. Multiply by the
 transpose to turn prediction errors into a gradient for each feature and
-output.
+output. On `main`, `LeastSquares` uses both products to fit a linear model
+directly on sparse rows.
 
 ## Quick start
 
@@ -195,6 +197,55 @@ Inserting a new largest column in its row takes amortized constant time.
 Out-of-order entries can scan and shift earlier entries in that row.
 A single long row in reverse order takes quadratic time.
 
+## Fit a linear model
+
+On `main`, train one or more outputs with `LeastSquares`. For example,
+estimate the cost of two items from three purchases, then predict the cost
+of a basket containing both items.
+
+```rust
+use sparse::{Csr, LeastSquares};
+
+fn main() {
+    let purchases = Csr::from_optional(2, &[Some(0), Some(1), Some(0)]).unwrap();
+    let prices = LeastSquares::fit(&purchases, 1, &[3., 6., 5.], 0.5, 3).unwrap();
+    assert_eq!(prices.weights(), &[4., 5.25][..]);
+
+    let basket = Csr::from_triplets(1, 2, &[(0, 0, 2.), (0, 1, 1.)]).unwrap();
+    assert_eq!(prices.predict(&basket).unwrap(), vec![13.25]);
+}
+```
+
+`LeastSquares::fit(&x, outputs, &targets, rate, steps)` starts every weight
+at zero and runs exactly `steps` full-batch updates. The objective is half
+the sum of squared errors. Each step uses the block products above to compute
+
+```text
+residuals = X W − targets
+W         = W − rate × Xᵀ residuals
+```
+
+There is no implicit intercept or division by the row count. Choose a
+rate for the scale and frequency of your features. In the example the
+first item occurs twice, so a rate of 0.5 gives its average price in one
+step. The second item occurs once and moves halfway to 6 each step.
+A large rate can increase the loss even while every number stays finite.
+
+For `m` rows, `n` features and `p` outputs, use row-major targets of size
+`m × p`. Read `inputs()` and `outputs()` for `n` and `p`, and borrow
+`weights()` for the `n × p` coefficients. `predict(&x)` accepts any number
+of rows with the same feature width and returns one row of `p` scores
+per observation. An empty row always scores zero. The dense working storage
+scales with `(m + n) × p`. Training builds neither a dense feature matrix
+nor a matrix of pairwise feature products.
+
+- `FitError::Shape` covers zero training dimensions, a target count mismatch,
+  the block size limits above and a different feature width at prediction.
+- `FitError::Options` covers zero steps and rates that are nonpositive or
+  non-finite.
+- `FitError::NonFinite` covers non-finite data, including targets on empty
+  rows, or non-finite arithmetic during training or prediction.
+
 ## Score an encoded category
 
 On `main`, `Csr::from_optional(cols, &indices)` accepts a slice of
@@ -214,20 +265,25 @@ let indices = encoder.indices_or_zero(&labels);
 let rows = Csr::from_optional(encoder.categories().len(), &indices).unwrap();
 ```
 
-Each fitted zone has two weights. The example subtracts each target pair
-from the predictions returned by `apply_block(2, &weights)`. Passing the
-residuals to `apply_transpose_block(2, &residuals)` gives the gradient of
-half the sum of squared errors. Unknown zones have no fitted column to
-update.
+Each fitted zone has two weights. Fit both outputs together, then reuse
+the vocabulary to score a fresh batch. An unknown zone gets zero adjustment
+and contributes nothing to the gradient.
+
+```rust
+let model = LeastSquares::fit(&rows, 2, &targets, 0.5, 3).unwrap();
+let next = encoder.indices_or_zero(&["west", "city", "south"]);
+let batch = Csr::from_optional(encoder.categories().len(), &next).unwrap();
+assert_eq!(model.predict(&batch).unwrap(), vec![7., 4.375, 0., 0., 1.5, -1.5]);
+```
 
 ```sh
 ./examples/learning/run.sh ../rattle-machine-learning ../rattle-linear-algebra
 ```
 
 ```text
-north cost -2.5, days 2.0
+north cost -1.75, days 2.625
 south cost 1.5, days -1.5
-west cost 7.5, days 4.5
+west cost 7.0, days 4.375
 ```
 
 Use a local [Machine Learning checkout](https://github.com/alexvresearch/rattle-machine-learning)
@@ -241,7 +297,9 @@ Run `./run test` for the [runtime tests](tests) and `./run prove` for
 the AnTT checks on `//:sparse`. The [contracts](src/lib.rt) cover index
 validation, layout, shape, lookup, each selected weight, the arrays built
 from optional indices and unsorted triples, the operation order in vector and
-block products and duplicate sums, and the returned errors.
+block products and duplicate sums, each training step, predictions and the
+returned errors. The training contract describes the finite sequence of
+updates. Convergence depends on the data and learning rate.
 Storage and runtime bounds follow from the implementation and sit outside
 the contracts.
 The runner compiles examples and tests with `--unproved`.

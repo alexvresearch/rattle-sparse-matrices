@@ -1,11 +1,14 @@
 from Prim.Native.Nat use ℕ, suc, zero, ◌*◌, ◌+◌, ◌-◌, ◌<◌
-from Rattle.sparse.types use Error, OneHot, Csr
+from Rattle.sparse.types use Error, OneHot, Csr, FitError, LeastSquares
 from Rattle.sparse.types.Error use Index, Shape
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
 from RattleIeee.Convert use of_int
 from RattleIeee.Float use Float, binary64, fin, canonicalize
 from RattleIntegers.Integer use pos
-from RattleIeee.Arithmetic use add, mul
+from RattleIeee.Arithmetic use add, mul, sub
+from RattleIeee.Compare use lt
+from Rattle.core.specs.Numbers.F64.Plain use is_finite
+from Rattle.sparse.types.FitError use Shape as BadShape, Options, NonFinite
 from native.Bool use eqb, ltb
 from native.List use get_elem?, get_or, length, replicate, set, take, drop
 from std.Bool use Bool, cond, true, false, ◌&&◌
@@ -249,3 +252,105 @@ row_vals table (suc r) =
 abbrev pub row_starts : Table → ℕ → List ℕ
 row_starts table zero = [ 0 ]
 row_starts table (suc r) = row_starts table r ++ [ length (row_cols table (suc r)) ]
+
+abbrev pub finite : List Float → Bool
+finite [] = true
+finite (x ∷ xs) = cond (is_finite x) (finite xs) false
+
+abbrev pub dimensions : ℕ → ℕ → ℕ → ℕ → Result ℕ FitError
+dimensions rows inputs outputs count =
+    let bad = Err BadShape in
+    cond (eqb rows 0) bad
+      (cond (eqb inputs 0) bad
+        (cond (eqb outputs 0) bad
+          (cond (ltb (rows * outputs) 1152921504606846976)
+            (cond (eqb count (rows * outputs))
+              (cond (ltb (inputs * outputs) 1152921504606846976) (Ok (inputs * outputs)) bad)
+              bad) bad)))
+
+abbrev pub validate : Csr → ℕ → List Float → Float → ℕ → Result ℕ FitError
+validate x outputs targets rate steps =
+    elim (dimensions (length x.offsets - 1) x.width outputs (length targets)) [
+      | Err error ↦ Err error
+      | Ok size ↦
+          let bad = Err Options in
+          cond (eqb steps 0) bad
+            (cond (is_finite rate)
+              (cond (lt nought rate)
+                (cond (finite x.values) (cond (finite targets) (Ok size) (Err NonFinite)) (Err NonFinite))
+                bad) bad)
+      ]
+
+abbrev pub FitBlock : Type 0
+FitBlock = Result (List Float) FitError
+
+abbrev pub checked : List Float → FitBlock
+checked xs = cond (finite xs) (Ok xs) (Err NonFinite)
+
+-- Binary64 subtraction after a separately rounded multiplication.
+abbrev pub difference : List Float → List Float → Float → ℕ → List Float
+difference xs ys scale zero = []
+difference xs ys scale (suc i) =
+    difference xs ys scale i ++
+      [ sub binary64 (number (item xs i)) (mul binary64 (number scale) (number (item ys i))) ]
+
+abbrev pub Subtraction : List Float → List Float → Float → FitBlock → Type 0
+Subtraction xs ys scale result =
+    cond (eqb (length xs) (length ys))
+      ((out : List Float) × (numbers out ≡ difference xs ys scale (length xs)) × (result ≡ checked out))
+      (result ≡ Err BadShape)
+
+-- Keep the intermediate blocks as witnesses. This uses exactly the block
+-- product contract, including its row order and skipped implicit zeros.
+abbrev pub Update : Csr → ℕ → List Float → Float → List Float → FitBlock → Type 0
+Update x outputs residuals rate weights result =
+    (gradient : Result (List Float) Error) ×
+      BlockProduct x true outputs residuals gradient ×
+      elim gradient [
+        | Err _ ↦ result ≡ Err BadShape
+        | Ok g ↦ Subtraction weights g rate result
+        ]
+
+abbrev pub Step : Csr → ℕ → List Float → Float → List Float → FitBlock → Type 0
+Step x outputs targets rate weights result =
+    (prediction : Result (List Float) Error) ×
+      BlockProduct x false outputs weights prediction ×
+      elim prediction [
+        | Err _ ↦ result ≡ Err BadShape
+        | Ok scores ↦ (errors : FitBlock) × Subtraction scores targets (of_int binary64 (pos 1)) errors ×
+            elim errors [
+              | Err e ↦ result ≡ Err e
+              | Ok residuals ↦ Update x outputs residuals rate weights result
+              ]
+        ]
+
+-- At step zero all coefficients are positive zero. At each successor we
+-- require the entire previous run and one further successful update.
+abbrev pub Trained : Csr → ℕ → List Float → Float → ℕ → ℕ → List Float → Type 0
+Trained x outputs targets rate size zero weights = weights ≡ replicate size nought
+Trained x outputs targets rate size (suc i) weights =
+    (before : List Float) × Trained x outputs targets rate size i before ×
+        Step x outputs targets rate before (Ok weights)
+
+abbrev pub Fit : Csr → ℕ → List Float → Float → ℕ → Result LeastSquares FitError → Type 0
+Fit x outputs targets rate steps result =
+    elim (validate x outputs targets rate steps) [
+      | Err error ↦ result ≡ Err error
+      | Ok size ↦ elim result [
+          | Ok model ↦ (model.inputs ≡ x.width) × (model.outputs ≡ outputs) ×
+              Trained x outputs targets rate size steps model.weights
+          | Err error ↦ (i : ℕ) × (before : List Float) × (i < steps) ×
+              Trained x outputs targets rate size i before × Step x outputs targets rate before (Err error)
+          ]
+      ]
+
+abbrev pub Predict : LeastSquares → Csr → FitBlock → Type 0
+Predict model x result =
+    cond (eqb x.width model.inputs)
+      ((prediction : Result (List Float) Error) ×
+        BlockProduct x false model.outputs model.weights prediction ×
+        elim prediction [
+          | Err _ ↦ result ≡ Err BadShape
+          | Ok scores ↦ result ≡ checked scores
+          ])
+      (result ≡ Err BadShape)

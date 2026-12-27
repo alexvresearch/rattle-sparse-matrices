@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased (main)
+
+- `Sparse::gather_cols` takes columns in any order, including repeats. It keeps
+  stored zeros and needs no workspace proportional to the source width.
+
 ## 0.1.1
 
 - Every function is now proved to end. The documentation of 0.1.0 already said

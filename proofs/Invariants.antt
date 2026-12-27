@@ -22,6 +22,14 @@ rows-find = record {
   };
 }
 
+abbrev pub rows-pick : goal.rows-pick-given {0}
+rows-pick = record {
+  loop-col = λ now. record {
+    size : now.at + length now.col-iterator ≡ length now.cols.now;
+    same : now.output.old ++ specs.picked_cols now.row.now now.at now.col-iterator ≡ now.args.output.old ++ specs.picked_cols now.row.now 0 now.cols.now;
+  };
+}
+
 abbrev pub rows-copy : goal.rows-copy-given {0}
 rows-copy = record {
   loop-at = λ now. now.output.old ++ now.at-iterator ≡ now.args.output.old ++ now.row.now;
@@ -215,6 +223,15 @@ shape-impl-Sparse-select_cols = record {
   loop-i = λ now. record {
     inside : now.i ≤ length now.self.now.ends;
     built : specs.Built now.ends now.entries (λ i. specs.part now.start now.end now.start (specs.row now.self.now i)) now.i;
+  };
+}
+
+abbrev pub shape-impl-Sparse-gather_cols : goal.shape-impl-Sparse-gather_cols-given {0}
+shape-impl-Sparse-gather_cols = record {
+  loop-i-measure = λ now. length now.self.ends - now.i;
+  loop-i = λ now. record {
+    inside : now.i ≤ length now.self.now.ends;
+    built : specs.Built now.ends now.entries (λ i. specs.picked_cols (specs.row now.self.now i) 0 now.cols.now) now.i;
   };
 }
 

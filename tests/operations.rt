@@ -89,6 +89,11 @@ fn one_case(dice: &mut Dice) {
         for _ in 0..dice.next(10) { picks.push(dice.next(rows)); }
         same(&sa.select_rows(&picks).unwrap(), &build(picks.len(), cols, |i, j| a.at(picks[i], j)));
     }
+    if cols > 0 {
+        let mut picks = Vec::new();
+        for _ in 0..dice.next(10) { picks.push(dice.next(cols)); }
+        same(&sa.gather_cols(&picks).unwrap(), &build(rows, picks.len(), |i, j| a.at(i, picks[j])));
+    }
 
     // Products.
     let dot = |i: usize| { let mut sum = 0.0f64; for j in 0..cols { sum += a.at(i, j) * by_col[j]; } sum };
@@ -133,6 +138,24 @@ fn one_case(dice: &mut Dice) {
         }
         same(&Sparse::from_triplets(rows, cols, &items).unwrap(), &Full { rows, cols, cells });
     }
+}
+
+fn columns() {
+    let a = Sparse::from_dense(2, 3, &[1.0, 0.0, 2.0, 0.0, 3.0, 0.0]).unwrap();
+    let picked = a.gather_cols(&[2, 1, 2, 0]).unwrap();
+    assert_eq!(picked, Sparse::from_arrays(4, &[0, 3, 4], &[0, 2, 3, 1], &[2.0, 2.0, 1.0, 3.0]).unwrap());
+    let reordered = a.gather_cols(&[2, 0, 1]).unwrap();
+    assert_eq!(reordered.gather_cols(&[1, 2, 0]).unwrap(), a);
+    assert_eq!(a.gather_cols(&[]).unwrap(), Sparse::empty(2, 0));
+    assert_eq!(a.gather_cols(&[2, 0, 3]), Err(Error::Index));
+    assert_eq!(Sparse::empty(2, 0).gather_cols(&[0]), Err(Error::Index));
+    assert_eq!(Sparse::empty(0, 3).gather_cols(&[1, 0]).unwrap(), Sparse::empty(0, 2));
+    assert_eq!(Sparse::empty(0, 3).gather_cols(&[3]), Err(Error::Index));
+
+    // A stored zero is copied twice. The missing column stays absent.
+    let wide = Sparse::new(usize::MAX, vec![0, 1], vec![(usize::MAX - 1, 0.0)]).unwrap();
+    let result = wide.gather_cols(&[usize::MAX - 1, 0, usize::MAX - 1]).unwrap();
+    assert_eq!(result, Sparse::new(3, vec![0, 2], vec![(0, 0.0), (2, 0.0)]).unwrap());
 }
 
 fn faults() {
@@ -195,6 +218,7 @@ fn special() {
 fn main() {
     let mut dice = Dice { seed: 11 };
     for _ in 0..3000 { one_case(&mut dice); }
+    columns();
     faults();
     special();
     println!("operations ok");

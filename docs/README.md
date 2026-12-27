@@ -26,8 +26,20 @@ assert_eq!(orders.get(0, 0), Some(3.0));
 A matrix can't be changed cell by cell. Collect the triplets first, or `add`
 another matrix.
 
-Rows are quick to reach and columns aren't. For many columns, work on
-`transpose()` and its rows.
+## Select columns
+
+On `main` (unreleased), `gather_cols` takes product numbers in report order.
+For example, these totals show product 3 first, then product 0.
+
+```rust
+let report = orders.gather_cols(&[3, 0]).unwrap();
+assert_eq!(report.col_sums(), vec![1.0, 5.0]);
+```
+
+Each requested column costs one binary search per row. A repeat copies the
+same entries again. For a contiguous range use `select_cols(start, end)`.
+For many queries on the same columns, consider keeping the transpose and
+reading its rows.
 
 ## Choose a solver
 

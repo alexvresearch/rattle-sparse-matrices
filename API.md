@@ -50,6 +50,7 @@ helps to choose a solver.
 | `transpose()` | Rows become columns. |
 | `select_rows(rows)` | These rows in this order. A row can come more than once. |
 | `select_cols(start, end)` | The columns from `start` up to `end`, which is left out. |
+| `gather_cols(cols)` (unreleased on `main`) | Output column `j` copies column `cols[j]`, including stored zeros. Repeats are allowed. An empty list keeps all rows with zero columns. Any out-of-range index gives `Error::Index`, even with no rows. |
 | `stack(other)`, `beside(other)` | The other matrix below this one, or to its right. |
 | `lower()`, `upper()` | The entries on one side of the diagonal, with the diagonal. |
 | `prune(least)` | Without entries that are at most `least` from zero. `prune(0.0)` drops stored zeros. |

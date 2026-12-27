@@ -1,7 +1,7 @@
 //! Making matrices, and taking parts of them.
 
 use crate::matrix::{Error, Sparse};
-use crate::rows::{copy, gather, part, shift};
+use crate::rows::{copy, gather, part, pick, shift};
 
 ghost { from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌ };
 ghost { from native.List use drop, length, take };
@@ -148,6 +148,22 @@ impl Sparse {
             i += 1;
         }
         Ok(Sparse { width: end - start, ends, entries })
+    }
+
+    /// These columns, in this order. A column can come more than once.
+    pub fn gather_cols(&self, cols: &[usize]) -> Result<Sparse, Error>
+        ensures { specs.Gives (specs.cols_fault self.now.width cols.now) (length self.now.ends) (length cols.now) (λ i. specs.picked_cols (specs.row self.now i) 0 cols.now) result }
+    {
+        if !all_below(self.width, cols) { return Err(Error::Index); }
+        let mut ends = Vec::with_capacity(self.rows());
+        let mut entries = Vec::new();
+        let mut i = 0usize;
+        while i < self.rows() {
+            pick(self.row(i), cols, &mut entries);
+            ends.push(entries.len());
+            i += 1;
+        }
+        Ok(Sparse { width: cols.len(), ends, entries })
     }
 
     /// These rows, in this order. A row can come more than once.

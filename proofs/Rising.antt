@@ -1,6 +1,6 @@
 from Rattle.core.specs.Lemmas.Auto use auto
 from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
-from Rattle.sparse.specs use Entry, Row, all_below, all_inside, below, combine, cross, exceeds, gathered, hot_at, hot_row, at, part, pruned, rises, scaled, shifted, weighed
+from Rattle.sparse.specs use Entry, Row, all_below, all_inside, below, combine, cross, exceeds, find, picked_cols, put_entry, gathered, hot_at, hot_row, at, part, pruned, rises, scaled, shifted, weighed
 from RattleGenerated.Prelude use None, Option, Some
 from RattleIeee.Float use Float
 from native.Bool use leb, ltb
@@ -99,6 +99,16 @@ part-stays start end low width (e ∷ row) up =
   let rest = part-stays start end (e.0 + 1) width row (grind only up) in
   let sooner = from-less low (e.0 + 1) width (part start end 0 row) (grind only up) rest in
   grind only (rest, sooner, up)
+
+put-rises : (at width : ℕ) (entry : Option Float) (rest : Row) → at < width → rises (at + 1) width rest ≡ true → rises at width (put_entry at entry rest) ≡ true
+put-rises at width None rest less up = from-less at (at + 1) width rest (omega) up
+put-rises at width (Some value) rest less up = grind only (less, up)
+
+pub picked-rises : (row : Row) (at width : ℕ) (cols : List ℕ) → at + length cols ≤ width → rises at width (picked_cols row at cols) ≡ true
+picked-rises row at width [] room = refl
+picked-rises row at width (col ∷ cols) room =
+  put-rises at width (find row col) (picked_cols row (at + 1) cols) (grind only room)
+    (picked-rises row (at + 1) width cols (grind only room))
 
 pub gathered-rises : (at width : ℕ) (values : List Float) → at + length values ≤ width → rises at width (gathered at values) ≡ true
 gathered-rises at width [] room = refl

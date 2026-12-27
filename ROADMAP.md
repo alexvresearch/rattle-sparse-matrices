@@ -10,7 +10,7 @@ reference for what a sparse library covers.
 | Storage | Compressed rows of `f64` | For compressed columns, keep the transpose |
 | Building | Triplets, CSR arrays, all cells, one-hot, diagonals | |
 | Arithmetic | Sums, both kinds of products, scaling, transposes | One thread |
-| Selecting | Rows in any order, a range of columns, joining, triangles | |
+| Selecting | Rows and columns in any order, column ranges, joining, triangles | `gather_cols` is unreleased on `main` |
 | Direct solving | Elimination with row swaps, factors to use again | Columns stay in order, so factors can fill up |
 | Solving in rounds | Conjugate gradients, BiCGSTAB, least squares | No preconditioner |
 
@@ -21,7 +21,7 @@ reference for what a sparse library covers.
 3. GMRES, for matrices on which BiCGSTAB breaks down.
 4. The largest and smallest eigenvalues and singular values.
 5. Several right sides at once.
-6. Kronecker products, columns in any order, and single diagonals off the middle.
+6. Kronecker products and single diagonals off the middle.
 7. Matrix Market files.
 8. A comparison with SciPy's speed.
 9. Sparse rows in [Machine Learning](https://github.com/alexvresearch/rattle-machine-learning)'s linear models.

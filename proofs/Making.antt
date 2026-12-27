@@ -3,7 +3,7 @@ mod Making {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.sparse.crate.needs {𝓁} as needs
 use Rattle.sparse.specs as specs
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.sparse.crate.proofs.Rising use all-below, at-below, combine-rises, cross-rises, from-less, gathered-rises, hot-rises, joined-rises, moved-rises, part-rises, part-stays, pruned-rises, same-width, scaled-rises, weighed-rises
+from Rattle.sparse.crate.proofs.Rising use all-below, at-below, combine-rises, cross-rises, from-less, gathered-rises, hot-rises, joined-rises, moved-rises, part-rises, part-stays, picked-rises, pruned-rises, same-width, scaled-rises, weighed-rises
 from Rattle.sparse.crate.proofs.Tables use close, open-rows, rising
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌≤◌, ◌<◌, ◌^◌
 from native.List use drop, get_elem?-eq-get_or, length, take
@@ -236,6 +236,24 @@ shape-impl-Sparse-select_cols-invariant_of-result known =
   record {
     steps = known.loop-i.invariant.built.1;
     rises = rising (known.args.end - known.args.start) (λ i. specs.part start end start (specs.row self i)) known.loop-i.invariant.built (λ i less. from-less 0 (0 - start) (end - start) (specs.part start end start (specs.row self i)) (omega) (part-rises start end start 0 self.width (end - start) (specs.row self i) (omega) (omega) (known.ranges.self-invariant.rises i (grind auto))));
+  }
+
+pub shape-impl-Sparse-gather_cols-loop-i-preserved : needs.shape-impl-Sparse-gather_cols-loop-i-preserved-goal
+shape-impl-Sparse-gather_cols-loop-i-preserved known =
+  let self = known.args.self.now in
+  let cols = known.args.cols.now in
+  record {
+    inside = grind auto;
+    built = close (λ i. specs.picked_cols (specs.row self i) 0 cols) known.loop-i.i known.loop-i.invariant.built known.i.is (grind making) (grind making);
+  }
+
+pub shape-impl-Sparse-gather_cols-invariant_of-result : needs.shape-impl-Sparse-gather_cols-invariant_of-result-goal
+shape-impl-Sparse-gather_cols-invariant_of-result known =
+  let self = known.args.self.now in
+  let cols = known.args.cols.now in
+  record {
+    steps = known.loop-i.invariant.built.1;
+    rises = rising known.len-2.result (λ i. specs.picked_cols (specs.row self i) 0 cols) known.loop-i.invariant.built (λ i less. picked-rises (specs.row self i) 0 known.len-2.result cols (grind auto));
   }
 
 pub shape-impl-Sparse-select_rows-loop-i-preserved : needs.shape-impl-Sparse-select_rows-loop-i-preserved-goal

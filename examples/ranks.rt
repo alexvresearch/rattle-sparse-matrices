@@ -20,4 +20,11 @@ fn main() {
         ranks = next;
     }
     for i in 0..4 { println!("{:<10} {:.3}", pages[i], ranks[i]); }
+
+    // Of the visitors who follow a link, how many land on a documentation page?
+    let docs = clicks.gather_cols(&[1, 2]).unwrap();
+    let arrivals = docs.apply_transpose(&ranks).unwrap();
+    let share = arrivals[0] + arrivals[1];
+    assert!(share > 0.0 && share < 1.0);
+    println!("Clicks to the guide or reference: {:.1}%", 100.0 * share);
 }

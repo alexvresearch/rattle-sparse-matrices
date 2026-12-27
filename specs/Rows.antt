@@ -57,6 +57,15 @@ abbrev pub find : Row → ℕ → Option Float
 find [] col = None
 find (entry ∷ rest) col = cond (eqb entry.0 col) (Some entry.1) (find rest col)
 
+-- A requested column takes a position even when it has no entry.
+abbrev pub put_entry : ℕ → Option Float → Row → Row
+put_entry at None rest = rest
+put_entry at (Some value) rest = (at, value) ∷ rest
+
+abbrev pub picked_cols : Row → ℕ → List ℕ → Row
+picked_cols row at [] = []
+picked_cols row at (col ∷ cols) = put_entry at (find row col) (picked_cols row (at + 1) cols)
+
 abbrev pub scaled : Float → Row → Row
 scaled by [] = []
 scaled by (entry ∷ rest) = (entry.0, times by entry.1) ∷ scaled by rest

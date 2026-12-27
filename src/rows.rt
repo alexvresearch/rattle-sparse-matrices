@@ -24,6 +24,18 @@ pub(crate) fn find(row: &[(usize, f64)], col: usize) -> Option<f64>
     None
 }
 
+/// Copy stored entries to their positions in the requested column list.
+pub(crate) fn pick(row: &[(usize, f64)], cols: &[usize], output: &mut Vec<(usize, f64)>)
+    requires rises { (width : ℕ) × (specs.rises 0 width row.now ≡ true) }
+    ensures { output.new ≡ output.old ++ specs.picked_cols row.now 0 cols.now }
+{
+    let mut at = 0usize;
+    for col in cols {
+        if let Some(value) = find(row, *col) { output.push((at, value)); }
+        at += 1;
+    }
+}
+
 /// The row as it is.
 pub(crate) fn copy(row: &[(usize, f64)], output: &mut Vec<(usize, f64)>)
     ensures { output.new ≡ output.old ++ row.now }

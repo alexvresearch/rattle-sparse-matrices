@@ -45,6 +45,9 @@ all_below limit (it ∷ rest) = ltb it limit && all_below limit rest
 abbrev pub rows_fault : ℕ → List ℕ → Option matrix-Error
 rows_fault limit rows = needs matrix-Error.Index (all_below limit rows)
 
+abbrev pub cols_fault : ℕ → List ℕ → Option matrix-Error
+cols_fault width cols = needs matrix-Error.Index (all_below width cols)
+
 abbrev pub hot_inside : ℕ → Option ℕ → Bool
 hot_inside limit None = true
 hot_inside limit (Some at) = ltb at limit

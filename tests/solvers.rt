@@ -111,7 +111,20 @@ fn main() {
     direct("scattered", &scatter, &right);
     round_after_round("scattered, bicgstab", &scatter, &right, scatter.bicgstab(&right, 1e-10, 500), 1e-10);
     let weak = scattered(&mut dice, 300, 4, 0.0);
-    match weak.factor() { Ok(f) => println!("no diagonal: miss {:.1e}", miss(&weak, &f.solve(&right).unwrap(), &right)), Err(e) => println!("no diagonal: {:?}", e) }
+    // An empty column leaves one unknown unconstrained.
+    let columns = weak.transpose();
+    let mut empty_column = false;
+    for j in 0..weak.cols() {
+        if columns.row(j).is_empty() { empty_column = true; break; }
+    }
+    assert!(empty_column);
+    assert_eq!(weak.factor().unwrap_err(), Error::Singular);
+
+    // A zero diagonal can still allow pivots. This cycle maps (x, y, z) to (y, z, x).
+    let cycle = Sparse::from_triplets(3, 3, &[(0, 1, 1.0), (1, 2, 1.0), (2, 0, 1.0)]).unwrap();
+    let factors = cycle.factor().unwrap();
+    assert_eq!(factors.solve(&[2.0, -3.0, 5.0]).unwrap(), vec![5.0, 2.0, -3.0]);
+    assert_eq!(factors.solve(&[0.0, 7.0, -1.0]).unwrap(), vec![-1.0, 0.0, 7.0]);
 
     // Rows whose sizes are far apart, and an almost singular matrix.
     let mut weights = Vec::new();

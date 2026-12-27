@@ -1,5 +1,7 @@
 # Benchmarks
 
+[Latest comparison · Walking sparse rows in pairs](workload-pairs.md)
+
 See [personalized catalog scoring](workload.md) for a complete request compared with SciPy CSR.
 
 Times in milliseconds on one core. Lower is faster.

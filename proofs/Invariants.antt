@@ -266,19 +266,21 @@ shape-impl-Sparse-beside = record {
 
 abbrev pub vectors-dot : goal.vectors-dot-given {0}
 vectors-dot = record {
-  loop-at = λ now. record {
-    inside : specs.below (length now.values.now) now.at-iterator ≡ true;
-    same : specs.dot now.at-iterator (specs.item now.values.now) now.sum ≡ specs.dot now.row.now (specs.item now.values.now) specs.nought;
+  loop-row-measure = λ now. length now.row;
+  loop-row = λ now. record {
+    inside : specs.below (length now.values.now) now.row.now ≡ true;
+    same : specs.dot now.row.now (specs.item now.values.now) now.sum ≡ specs.dot now.args.row.now (specs.item now.values.now) specs.nought;
   };
 }
 
 abbrev pub vectors-spread : goal.vectors-spread-given {0}
 vectors-spread = record {
-  loop-at = λ now. record {
-    inside : specs.below (length now.output.old) now.at-iterator ≡ true;
+  loop-row-measure = λ now. length now.row;
+  loop-row = λ now. record {
+    inside : specs.below (length now.output.old) now.row.now ≡ true;
     size : length now.output.old ≡ length now.args.output.old;
     cells : (col : ℕ) → col < length now.args.output.old
-      → specs.spread now.at-iterator now.by col (specs.item now.output.old col) ≡ specs.spread now.row.now now.by col (specs.item now.args.output.old col);
+      → specs.spread now.row.now now.by col (specs.item now.output.old col) ≡ specs.spread now.args.row.now now.by col (specs.item now.args.output.old col);
   };
 }
 
@@ -289,7 +291,7 @@ abbrev pub vectors-plain : goal.vectors-plain-given {0}
 vectors-plain = record { loop-value = λ now. now.output ++ now.value-iterator ≡ now.values.now; }
 
 abbrev pub vectors-total : goal.vectors-total-given {0}
-vectors-total = record { loop-value = λ now. specs.summed now.value-iterator now.sum ≡ specs.summed now.row.now specs.nought; }
+vectors-total = record { loop-row-measure = λ now. length now.row; loop-row = λ now. specs.summed now.row.now now.sum ≡ specs.summed now.args.row.now specs.nought; }
 
 abbrev pub vectors-squares : goal.vectors-squares-given {0}
 vectors-squares = record { loop-value = λ now. specs.squares now.value-iterator now.sum ≡ specs.squares now.row.now specs.nought; }

@@ -1,5 +1,7 @@
 # Personalized catalog scoring
 
+[Latest comparison · Walking sparse rows in pairs](workload-pairs.md)
+
 A shopper has viewed items 17, 42, 305 and 8129. Which other products are
 likely to interest them? This benchmark scores every item from the histories of
 other shoppers. The fixture is synthetic and measures the cost of computing the scores. Recommendation quality requires separate evaluation.

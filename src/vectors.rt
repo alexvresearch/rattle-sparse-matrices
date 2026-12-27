@@ -16,7 +16,14 @@ pub(crate) fn dot(row: &[(usize, f64)], values: &[f64]) -> Number
     ensures { result ≡ specs.dot row.now (specs.item values.now) specs.nought }
 {
     let mut sum = read(0.0);
-    for (at, value) in row { sum = sum + read(*value) * read(values[*at]); }
+    let mut row = row;
+    while let Some((entry, rest)) = row.split_first() {
+        sum = sum + read(entry.1) * read(values[entry.0]);
+        row = rest;
+        let Some((entry, rest)) = row.split_first() else { break; };
+        sum = sum + read(entry.1) * read(values[entry.0]);
+        row = rest;
+    }
     sum
 }
 
@@ -28,7 +35,14 @@ pub(crate) fn spread(row: &[(usize, f64)], by: Number, output: &mut [Number])
         (col : ℕ) → col < length output.old → specs.item output.new col ≡ specs.spread row.now by col (specs.item output.old col)
     }
 {
-    for (at, value) in row { output[*at] = output[*at] + read(*value) * by; }
+    let mut row = row;
+    while let Some((entry, rest)) = row.split_first() {
+        output[entry.0] = output[entry.0] + read(entry.1) * by;
+        row = rest;
+        let Some((entry, rest)) = row.split_first() else { break; };
+        output[entry.0] = output[entry.0] + read(entry.1) * by;
+        row = rest;
+    }
 }
 
 pub(crate) fn zeros(size: usize) -> Vec<Number>
@@ -56,7 +70,14 @@ fn total(row: &[(usize, f64)]) -> Number
     ensures { result ≡ specs.summed row.now specs.nought }
 {
     let mut sum = read(0.0);
-    for (_, value) in row { sum = sum + read(*value); }
+    let mut row = row;
+    while let Some((entry, rest)) = row.split_first() {
+        sum = sum + read(entry.1);
+        row = rest;
+        let Some((entry, rest)) = row.split_first() else { break; };
+        sum = sum + read(entry.1);
+        row = rest;
+    }
     sum
 }
 

@@ -7,7 +7,9 @@ from Rattle.sparse.crate.proofs.Finding use split
 from Rattle.sparse.crate.proofs.Lists use push-number, spread-next
 from Rattle.sparse.crate.proofs.Rising use all-below
 from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌, ◌<◌
-from native.List use get_elem?-eq-get_or, length, length-set
+from RattleIeee.Arithmetic use add, mul
+from RattleIeee.Float use binary64
+from native.List use set, get_elem?-eq-get_or, length, length-set
 from std.Bool use true
 from std.List use append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
@@ -37,19 +39,35 @@ rows-find-loop-row-preserved known =
       }
     ]
 
-pub vectors-spread-loop-at-preserved : needs.vectors-spread-loop-at-preserved-goal
-vectors-spread-loop-at-preserved known =
-  let old = known.loop-at.invariant in
-  let entry = known.in-Some.field-0.now in
-  let out = known.loop-at.output in
+pub vectors-spread-loop-row-preserved : needs.vectors-spread-loop-row-preserved-goal
+vectors-spread-loop-row-preserved known =
+  let old = known.loop-row.invariant in
+  let entry = known.in-Some.field-0.0.now in
+  let second = known.in-Some-split_first.field-0.0.now in
+  let out = known.loop-row.output in
+  let mid = set out entry.0 (add binary64 known.element-output.value (mul binary64 (specs.number entry.1) known.args.by)) in
   let place : entry.0 < length out = grind auto in
   record {
     inside = grind auto;
     size = grind auto;
     cells = λ col less.
-      let next = spread-next known.borrow-next.new known.args.by entry.0 entry.1 known.element-output.value out col place (grind auto) (grind making) in
-      let before = old.cells col less in grind (auto, next, before);
+      let next = spread-next known.in-Some.field-0.1.now known.args.by entry.0 entry.1 known.element-output.value out col place (grind auto) (grind making) in
+      let after = spread-next known.in-Some-split_first.field-0.1.now known.args.by second.0 second.1 known.element-output-2.value mid col (grind making) (grind making) (grind making) in
+      let before = old.cells col less in grind (auto, next, after, before);
   }
+
+-- An odd row performs a final update before leaving the loop.
+pub vectors-spread-returns-clause-cells : needs.vectors-spread-returns-clause-cells-goal
+vectors-spread-returns-clause-cells known col less =
+  let before = known.loop-row.invariant.cells col less in
+  elim known.after-loop-row.branch [
+    | inl way ↦
+      let entry = way.in-Some.field-0.0.now in
+      let out = known.loop-row.output in
+      let next = spread-next way.in-Some.field-0.1.now known.args.by entry.0 entry.1 way.element-output.value out col (grind auto) (grind auto) (grind making) in
+      grind (auto, before, next)
+    | inr way ↦ grind (auto, before)
+    ]
 
 pub vectors-zeros-loop-i-preserved : needs.vectors-zeros-loop-i-preserved-goal
 vectors-zeros-loop-i-preserved known = record {

@@ -2,6 +2,10 @@
 
 ## Unreleased (main)
 
+- Process two stored entries per loop in sparse vector products and
+  sums. The order of additions stays the same. See the
+  [catalog scoring comparison](benches/workload-pairs.md).
+
 - `Sparse::gather_cols` takes columns in any order, including repeats. It keeps
   stored zeros and needs no workspace proportional to the source width.
 

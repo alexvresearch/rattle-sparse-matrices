@@ -1,5 +1,9 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+pub mod ZeroProduct
+pub mod SignZero
+pub mod ZeroAdd
+pub mod Neutral
 pub mod Tables
 pub mod Lists
 pub mod Placing

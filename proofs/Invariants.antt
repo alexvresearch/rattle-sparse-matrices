@@ -7,7 +7,7 @@ from Rattle.sparse.crate.proofs.Placing use Placed
 from RattleGenerated.Prelude use None
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
 from native.List use drop, length, take
-from std.Bool use true
+from std.Bool use true, ◌&&◌
 from std.List use List, [], ◌∷◌, ◌++◌
 from std.Path use ◌≡◌
 
@@ -361,6 +361,11 @@ vectors-impl-Sparse-to_dense = record {
 
 abbrev pub vectors-impl-Sparse-is_finite : goal.vectors-impl-Sparse-is_finite-given {0}
 vectors-impl-Sparse-is_finite = record { loop-value = λ now. specs.all_finite now.value-iterator ≡ specs.all_finite now.self.now.entries; }
+
+abbrev pub vectors-all_finite : goal.vectors-all_finite-given {0}
+vectors-all_finite = record {
+  loop-value = λ now. (now.ok && specs.all_finite now.value-iterator) ≡ specs.all_finite now.row.now;
+}
 
 -- ---- Moving entries
 

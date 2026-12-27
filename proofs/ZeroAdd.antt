@@ -1,0 +1,35 @@
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌
+from RattleIeee.Arithmetic use add, sum
+from RattleIeee.Float use Float, Format, down, fin, inf, nan, up
+from RattleIeee.Round use round
+from RattleIntegers.Integer use pos, ℤ
+from RattleFloats.Proofs.Shapes use round_snaps
+from RattleSep.Proofs.Ieee.Class use fits, zero_exp
+from RattleSep.Proofs.Ieee.Fits use down_pos, up_pos
+from RattleSep.Proofs.Ieee.Nan use Canonical
+from RattleTriples.Tests use T
+from native.Nat use mul-pos
+from std.Bool use Bool, false, true, true≢false
+from std.Logic use ◌≢◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+sum-zero : (f : Format) (s z : Bool) (a c : ℕ) → (s ≡ true → 0 < a)
+  → sum f s (a * 1) z (0 * c) (c * 1) ≡ round f s a c
+sum-zero f false false a c _ = grind_qf
+sum-zero f false true a c _ = grind_qf
+sum-zero f true true a c _ = grind_qf
+sum-zero f true false a c positive = grind_qf (positive refl)
+
+-- The exact sum has the same magnitude, so rounding fixes the fitted value.
+pub add-zero : (f : Format) (x : Float) (z : Bool) → T (fits f x) → Canonical x
+  → x ≢ fin true 0 (pos 0) → add f x (fin z 0 (pos 0)) ≡ x
+add-zero _ (nan _ _ _) _ _ canonical _ = sym (canonical tt)
+add-zero _ (inf _) _ _ _ _ = refl
+add-zero f (fin true zero e) z held _ ok =
+  absurd (ok (ap (fin true 0) (zero_exp f true e held)))
+add-zero f (fin false zero e) z held _ _ =
+  sum-zero f false z (0 * up e) (down e) (λ never. absurd (true≢false (sym never)))
+  ∙ round_snaps f false 0 e (0 * up e) (down e) held (down_pos e) (omega, omega)
+add-zero f (fin s (suc m) e) z held _ _ =
+  sum-zero f s z (suc m * up e) (down e) (λ _. mul-pos (omega) (up_pos e))
+  ∙ round_snaps f s (suc m) e (suc m * up e) (down e) held (down_pos e) (omega, omega)

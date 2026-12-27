@@ -1,0 +1,61 @@
+from Prim.Native.Nat use ℕ, suc, zero
+from Rattle.core.specs.Numbers.F64.Plain use is_finite
+from Rattle.sparse.crate.proofs.SignZero use Clean, add_clean
+from Rattle.sparse.crate.proofs.ZeroAdd use add-zero
+from Rattle.sparse.crate.proofs.ZeroProduct use zero-product
+from Rattle.sparse.specs use Row, all_finite, nought, number, row, spread, spreads
+from Rattle.sparse.types use matrix-Sparse
+from RattleIeee.Arithmetic use add, mul, unlike
+from RattleIeee.Compare use eq
+from RattleIeee.Float use Float, binary64, is_sign_negative
+from RattleSep.Proofs.Ieee.Class use fits
+from RattleSep.Proofs.Ieee.Fits use add-fits, mul-fits
+from RattleSep.Proofs.Ieee.Nan use Canonical, add_canonical
+from RattleTriples.Tests use T
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, true
+from std.List use [], ◌∷◌
+from std.Path use ap, refl, ◌≡◌, ◌∙◌
+
+-- Starting at positive zero excludes the one sum that adding positive zero
+-- would change. Every update rounds to binary64 and canonicalizes NaNs.
+abbrev Stable : Float → Type 0
+Stable x = T (fits binary64 x) × Canonical x × Clean x
+
+step : (hit : Bool) (x a by : Float) → Stable x →
+    Stable (cond hit (add binary64 x (mul binary64 a by)) x)
+step false _ _ _ ok = ok
+step true x a by ok =
+  let y = mul binary64 a by in
+  (add-fits binary64 x y, add_canonical binary64 x y, add_clean x y ok.0 (mul-fits binary64 a by) ok.2)
+
+stable-row : (entries : Row) (by : Float) (col : ℕ) (x : Float) → Stable x →
+    Stable (spread entries by col x)
+stable-row [] by col x ok = ok
+stable-row (e ∷ es) by col x ok = stable-row es by col _ (step (eqb e.0 col) x (number e.1) by ok)
+
+stable : (matrix : matrix-Sparse) (numbers : ℕ → Float) (col i : ℕ) →
+    Stable (spreads matrix numbers col i)
+unfolding fits
+stable _ _ _ zero = (tt, (λ bad. absurd bad), (λ bad. grind_qf only bad))
+stable matrix numbers col (suc i) =
+  stable-row (row matrix i) (number (numbers i)) col _ (stable matrix numbers col i)
+
+unchanged : (hit : Bool) (x a by : Float) → Stable x → is_finite a ≡ true → eq by nought ≡ true →
+    cond hit (add binary64 x (mul binary64 (number a) (number by))) x ≡ x
+unchanged false _ _ _ _ _ _ = refl
+unchanged true x a by ok finite empty =
+  ap (add binary64 x) (zero-product a by finite empty)
+  ∙ add-zero binary64 x (unlike (is_sign_negative a) (is_sign_negative by)) ok.0 ok.1 ok.2
+
+skip : (entries : Row) (by : Float) (col : ℕ) (x : Float) → Stable x →
+    all_finite entries ≡ true → eq by nought ≡ true → spread entries (number by) col x ≡ x
+skip [] _ _ _ _ _ _ = refl
+skip (e ∷ es) by col x ok finite empty =
+  let same = unchanged (eqb e.0 col) x e.1 by ok (grind_qf only finite) empty in
+  ap (spread es (number by) col) same ∙ skip es by col x ok (grind_qf only finite) empty
+
+pub skip-row : (matrix : matrix-Sparse) (numbers : ℕ → Float) (col i : ℕ) →
+    all_finite (row matrix i) ≡ true → eq (numbers i) nought ≡ true →
+    spreads matrix numbers col (suc i) ≡ spreads matrix numbers col i
+skip-row matrix numbers col i = skip (row matrix i) (numbers i) col _ (stable matrix numbers col i)

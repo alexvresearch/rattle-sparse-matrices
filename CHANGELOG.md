@@ -2,6 +2,9 @@
 
 ## Unreleased (main)
 
+- Skip updating the output of [transpose multiplication](benches/workload-zero.md)
+  for rows with a zero weight and finite entries. Infinities and NaNs still contribute.
+
 - Process two stored entries per loop in sparse vector products and
   sums. The order of additions stays the same. See the
   [catalog scoring comparison](benches/workload-pairs.md).

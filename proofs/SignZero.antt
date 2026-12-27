@@ -1,0 +1,96 @@
+from Prim.Native.Nat use compare, suc, zero, ◌%◌, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from RattleIeee.Arithmetic use add, sum
+from RattleIeee.Float use Float, Format, binary64, down, fin, inf, low, nan, prec, up
+from RattleIeee.Round use odd, round, units
+from RattleIntegers.Integer use pos, ℤ
+from RattleSep.Proofs.Ieee.Class use fits, fits→Proper, prec_pos, zero_exp
+from RattleSep.Proofs.Ieee.Digits use as_minus, minus_val
+from RattleSep.Proofs.Ieee.Exact use HasValue, odd_sign
+from RattleSep.Proofs.Ieee.Fits use down_pos, up_pos
+from RattleSep.Proofs.Ieee.Kept use drop, kept, kept-ge, round_is
+from RattleSep.Proofs.Ieee.Nearest use nearest-ge
+from RattleSep.Proofs.Ieee.Numbers use pow_pos
+from RattleTriples.Tests use T
+from native.Bool use ltb
+from native.Nat use le-div_iff_mul-le, mul-le-mul_right, mul-lt-mul_of_pos_right, mul-pos, sub-add_cancel
+from std.Bool use Bool, false, true, ◌&&◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌≡◌, ◌∙◌
+
+abbrev pub Clean : Float → Type 0
+Clean x = ¬ (x ≡ fin true 0 (pos 0))
+
+-- Each operand's magnitude is an integral number of the smallest steps.
+whole : (f : Format) (s : Bool) (m : ℕ) (e : ℤ) → T (fits f (fin s m e))
+    → (q : ℕ) × (m * up e * 2 ^ low f ≡ q * down e)
+whole f s zero e fit = (0, omega only)
+whole f s (suc m) e fit =
+  let (j, same) = as_minus (low f) e (fits→Proper f s m e fit).2 in
+  (suc m * 2 ^ j, rw same at (minus_val (suc m) j (low f)))
+
+odd_zero : (d : ℕ) (s : Bool) (q k l : ℕ) → odd d s q k l ≡ fin true 0 (pos 0)
+    → (true ≡ s) × (q ≡ 0)
+odd_zero d s q k l same =
+  let value = subst (λ x. HasValue x s (q * 2 ^ k) (2 ^ l)) same (odd_sign d s q k l) in
+  (value.0, grind_qf only (value.1, λ (p : 0 < q). mul-pos p (pow_pos k)))
+
+units_zero : (f : Format) (s : Bool) (q k : ℕ) → units f s q k ≡ fin true 0 (pos 0)
+    → (true ≡ s) × (q ≡ 0)
+units_zero f s q k same = odd_zero (suc (prec f)) s q k (low f) (grind_qf only same)
+
+-- If rounding kept no digits, none were dropped, and the input is below one step.
+tiny : (p n c : ℕ) → 0 < p → 0 < c → kept p n c ≡ 0 → n < c
+tiny p n c P C empty =
+  let none : drop p n c ≡ 0 =
+    grind_qf only (empty, kept-ge p n c P, pow_pos (p - 1)) in
+  let small : n / c ≡ 0 = grind_qf only (empty, none, nearest-ge (n / c) (compare (n % c * 2) c)) in
+  let high : c ≤ n → 1 ≤ n / c = λ h. (le-div_iff_mul-le C).1 omega in
+  grind_qf only (small, high)
+
+round_clean : (f : Format) (s : Bool) (a c : ℕ) → 0 < c → (true ≡ s → c ≤ a * 2 ^ low f)
+    → Clean (round f s a c)
+round_clean f s a c C enough same =
+  let (sign, empty) = units_zero f s (kept (prec f) (a * 2 ^ low f) c)
+        (drop (prec f) (a * 2 ^ low f) c) (sym (round_is f s a c) ∙ same) in
+  omega only (tiny (prec f) (a * 2 ^ low f) c (prec_pos f) C empty, enough sign)
+
+gap : (a b u v c z : ℕ) → 0 < z → a * z ≡ u * c → b * z ≡ v * c
+    → b < a → c ≤ (a - b) * z
+gap a b u v c z Z A B larger =
+  let more : v < u = grind_qf only (A, B, mul-lt-mul_of_pos_right larger Z,
+        λ (h : u ≤ v). mul-le-mul_right c h) in
+  let larger_v : suc v ≤ u = omega in
+  let larger_a : b ≤ a = omega in
+  omega only (A, B, mul-le-mul_right c larger_v, ap (◌* z) (sub-add_cancel larger_a))
+
+sum_clean : (f : Format) (s : Bool) (a : ℕ) (t : Bool) (b c u v : ℕ)
+    → 0 < c → (true ≡ s → 0 < a) → a * 2 ^ low f ≡ u * c → b * 2 ^ low f ≡ v * c
+    → Clean (sum f s a t b c)
+sum_clean f s a t b c u v C pos_a A B =
+  let Z = pow_pos (low f) in
+  let both = round_clean f s (a + b) c C (λ h.
+        let first = gap a 0 u 0 c _ Z A (omega only) (pos_a h) in
+        let le : a - 0 ≤ a + b = omega in
+        omega only (first, mul-le-mul_right (2 ^ low f) le)) in
+  let right = λ (h : a < b). round_clean f t (b - a) c C (λ _. gap b a v u c _ Z B A h) in
+  let left = round_clean f (s && ltb b a) (a - b) c C (λ h. gap a b u v c _ Z A B grind_qf) in
+  grind_qf only (both, right, left)
+
+positive : (s : Bool) (m : ℕ) (e d : ℤ) → Clean (fin s m e) → T (fits binary64 (fin s m e))
+    → true ≡ s → 0 < m * up e * down d
+positive s zero e d clean fit sign = absurd (clean (grind_qf (zero_exp binary64 s e fit)))
+positive s (suc m) e d clean fit sign = mul-pos (mul-pos omega (up_pos e)) (down_pos d)
+
+pub add_clean : (x y : Float) → T (fits binary64 x) → T (fits binary64 y) → Clean x
+    → Clean (add binary64 x y)
+add_clean (fin s m e) (fin t n d) X Y clean =
+  let (u, A) = whole binary64 s m e X in
+  let (v, B) = whole binary64 t n d Y in
+  sum_clean binary64 s (m * up e * down d) t (n * up d * down e) (down e * down d) u v
+    (mul-pos (down_pos e) (down_pos d)) (positive s m e d clean X)
+    (omega only (ap (◌* down d) A)) (omega only (ap (◌* down e) B))
+add_clean (fin _ _ _) (inf _) _ _ _ = grind_qf
+add_clean (inf _) (fin _ _ _) _ _ _ = grind_qf
+add_clean (inf _) (inf _) _ _ _ = grind_qf
+add_clean (nan _ _ _) _ _ _ _ = grind_qf
+add_clean _ (nan _ _ _) _ _ _ = grind_qf

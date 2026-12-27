@@ -1,0 +1,35 @@
+from Prim.Native.Nat use ℕ, suc, zero, ◌*◌, ◌<◌, ◌^◌
+from Rattle.core.specs.Numbers.F64.Plain use is_finite
+from Rattle.sparse.specs use nought, number
+from RattleIeee.Arithmetic use closest, mul, unlike
+from RattleIeee.Compare use eq
+from RattleIeee.Float use Float, binary64, down, fin, inf, is_sign_negative, nan, up
+from RattleIeee.Round use round, units
+from RattleIntegers.Integer use pos
+from RattleSep.Proofs.Ieee.Fits use down_pos, up_pos
+from RattleSep.Proofs.Ieee.Kept use drop, kept, round_is
+from RattleSep.Proofs.Ieee.Nearest use closest_whole
+from native.Nat use mul-one, mul-pos, mul-zero, zero-div, zero-mul
+from std.Bool use Bool, false≢true, true
+from std.Path use ap, refl, sym, ◌≡◌, ◌∙◌
+
+-- A zero numerator rounds to zero with the sign of the product.
+pub round-zero : (s : Bool) (d : ℕ) → 0 < d → round binary64 s 0 d ≡ fin s 0 (pos 0)
+round-zero s d positive =
+  let no_drop : drop 53 0 d ≡ 0 = rw (zero-div d) refl in
+  let whole : closest 0 d ≡ 0 = ap (λ n. closest n d) (sym (zero-mul d)) ∙ closest_whole 0 d positive in
+  let none : kept 53 0 d ≡ 0 = rw (no_drop, mul-one d) whole in
+  round_is binary64 s 0 d ∙ rw (zero-mul (2 ^ 1074), none, no_drop) refl
+
+pub zero-product : (x y : Float) → is_finite x ≡ true → eq y nought ≡ true →
+  mul binary64 (number x) (number y) ≡ fin (unlike (is_sign_negative x) (is_sign_negative y)) 0 (pos 0)
+zero-product (nan _ _ _) _ bad _ = absurd (false≢true bad)
+zero-product (inf _) _ bad _ = absurd (false≢true bad)
+zero-product (fin _ _ _) (nan _ _ _) _ bad = absurd (false≢true bad)
+zero-product (fin _ _ _) (inf _) _ bad = absurd (false≢true bad)
+zero-product (fin s m e) (fin t zero d) _ _ =
+  rw (zero-mul (up d), mul-zero (m * up e))
+    (round-zero (unlike s t) (down e * down d) (mul-pos (down_pos e) (down_pos d)))
+zero-product (fin _ _ _) (fin _ (suc n) d) _ bad =
+  let positive : 0 < suc n = omega in
+  absurd (grind_qf only (bad, mul-pos positive (up_pos d)))

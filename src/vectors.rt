@@ -144,7 +144,12 @@ impl Sparse {
         let mut output = zeros(self.width);
         let mut i = 0usize;
         while i < self.rows() {
-            spread(self.row(i), read(values[i]), &mut output);
+            let row = self.row(i);
+            let weight = values[i];
+            // Zero still multiplies infinities and NaNs.
+            if weight != 0.0 || !all_finite(row) {
+                spread(row, read(weight), &mut output);
+            }
             i += 1;
         }
         Ok(plain(&output))
@@ -225,4 +230,15 @@ impl Sparse {
         for (_, value) in &self.entries { if !value.is_finite() { return false; } }
         true
     }
+}
+
+#[inline(always)]
+fn all_finite(row: &[(usize, f64)]) -> bool
+    ensures { result ≡ specs.all_finite row.now }
+{
+    let mut ok = true;
+    for (_, value) in row {
+        ok = ok & value.is_finite();
+    }
+    ok
 }

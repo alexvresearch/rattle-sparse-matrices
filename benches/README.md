@@ -1,6 +1,8 @@
 # Benchmarks
 
-[Latest comparison · Walking sparse rows in pairs](workload-pairs.md)
+[Latest comparison · Skipping finite rows with zero weight](workload-zero.md)
+
+[Previous comparison · Walking sparse rows in pairs](workload-pairs.md)
 
 See [personalized catalog scoring](workload.md) for a complete request compared with SciPy CSR.
 

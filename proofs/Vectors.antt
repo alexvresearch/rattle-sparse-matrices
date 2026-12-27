@@ -5,6 +5,7 @@ use Rattle.sparse.specs as specs
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.sparse.crate.proofs.Finding use split
 from Rattle.sparse.crate.proofs.Lists use push-number, spread-next
+from Rattle.sparse.crate.proofs.Neutral use skip-row
 from Rattle.sparse.crate.proofs.Rising use all-below
 from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌, ◌<◌
 from RattleIeee.Arithmetic use add, mul
@@ -111,6 +112,21 @@ vectors-impl-Sparse-apply_transpose-spread-requires-clause-inside known =
   let self = known.args.self.now in
   let inside = all-below 0 self.width self.width (specs.row self known.loop-i.i) (omega) (known.ranges.self-invariant.rises known.loop-i.i (grind auto)) in
   grind (auto, inside)
+
+pub vectors-impl-Sparse-apply_transpose-loop-i-preserved : needs.vectors-impl-Sparse-apply_transpose-loop-i-preserved-goal
+vectors-impl-Sparse-apply_transpose-loop-i-preserved known =
+  let self = known.args.self.now in
+  let numbers = specs.item known.args.values.now in
+  elim known.after-if-weight-ne0.branch [
+    | inl way ↦ grind making
+    | inr way ↦ record {
+        inside = grind auto;
+        built = (grind auto, λ col less.
+          let unchanged = skip-row self numbers col known.loop-i.i (grind auto) (grind making) in
+          let before = known.loop-i.invariant.built.1 col less in
+          grind (auto, before, unchanged));
+      }
+    ]
 
 pub vectors-impl-Sparse-col_sums-spread-requires-clause-inside : needs.vectors-impl-Sparse-col_sums-spread-requires-clause-inside-goal
 vectors-impl-Sparse-col_sums-spread-requires-clause-inside known =

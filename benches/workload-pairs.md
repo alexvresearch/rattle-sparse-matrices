@@ -1,5 +1,7 @@
 # Walking sparse rows in pairs
 
+[Latest comparison · Skipping finite rows with zero weight](workload-zero.md)
+
 The [vector routines](../src/vectors.rt) consume up to two stored
 entries on each pass through a row. The second update uses the result
 of the first. This reduces loop overhead while keeping the order of

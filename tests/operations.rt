@@ -236,6 +236,36 @@ fn column_order() {
     assert!(weighted[4].is_nan());
 }
 
+// Either sign of zero may skip a finite row. An exceptional entry in the
+// same row still contributes, even when its column already has a value.
+fn zero_weights() {
+    let tiny = f64::from_bits(1);
+    let matrix = Sparse::from_triplets(6, 8, &[
+        (0, 0, -1.0), (0, 1, tiny), (0, 2, -tiny), (0, 3, -3.0), (0, 4, 1.0),
+        (1, 0, 1.0), (1, 6, -tiny), (1, 7, -tiny),
+        (2, 0, 4.0), (2, 1, -9.0), (2, 2, 9.0), (2, 3, -1.0), (2, 7, 8.0),
+        (3, 4, f64::INFINITY), (3, 5, f64::NAN), (3, 6, 1.0),
+        (4, 6, f64::INFINITY),
+        (5, 0, -1.0), (5, 4, 4.0), (5, 5, 7.0), (5, 6, 2.0),
+    ]).unwrap();
+    for z in [0.0, -0.0] {
+        let weights = [1.0, 1.0, z, z, 1.0, z];
+        let out = matrix.apply_transpose(&weights).unwrap();
+        assert_eq!(out[0].to_bits(), 0);
+        assert_eq!(out[1].to_bits(), tiny.to_bits());
+        assert_eq!(out[2].to_bits(), (-tiny).to_bits());
+        assert_eq!(out[3], -3.0);
+        assert!(out[4].is_nan());
+        assert!(out[5].is_nan());
+        assert_eq!(out[6], f64::INFINITY);
+        assert_eq!(out[7].to_bits(), (-tiny).to_bits());
+    }
+    let underflow = Sparse::from_diagonal(&[-tiny, -1.0]);
+    let out = underflow.apply_transpose(&[0.5, 0.0]).unwrap();
+    assert_eq!(out[0].to_bits(), 0);
+    assert_eq!(out[1].to_bits(), 0);
+}
+
 fn main() {
     let mut dice = Dice { seed: 11 };
     for _ in 0..3000 { one_case(&mut dice); }
@@ -243,5 +273,6 @@ fn main() {
     faults();
     special();
     column_order();
+    zero_weights();
     println!("operations ok");
 }

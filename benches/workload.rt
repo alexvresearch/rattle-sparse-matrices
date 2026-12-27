@@ -1,0 +1,55 @@
+//! Personalized catalog scores on a sparse graph of shopping histories.
+use sparse::Sparse;
+use std::time::Instant;
+
+fn histories() -> Sparse {
+    let mut events = Vec::with_capacity(98_304 * 24);
+    for user in 0..98_304usize {
+        for click in 0..24usize {
+            let x = ((user * 24 + click + 1) as u32).wrapping_mul(2654435761);
+            let y = (x ^ (x >> 16)).wrapping_mul(2246822519);
+            let item = (y >> 17) as usize;
+            // Most interactions are within the shopper's preferred department.
+            let col = if click < 20 { (user % 64) * 512 + item % 512 } else { item };
+            events.push((user, col, 1.0));
+        }
+    }
+    Sparse::from_triplets(98_304, 32_768, &events).unwrap()
+}
+
+fn normalize(mass: &mut [f64], degree: &[f64]) {
+    for i in 0..mass.len() {
+        if degree[i] > 0.0 { mass[i] = mass[i] / degree[i]; }
+    }
+}
+
+fn recommend(graph: &Sparse, seed: &[f64]) -> Vec<f64> {
+    let users = graph.row_sums();
+    let items = graph.col_sums();
+    let mut scores = seed.to_vec();
+    for _ in 0..3 {
+        normalize(&mut scores, &items);
+        let mut visits = graph.apply(&scores).unwrap();
+        normalize(&mut visits, &users);
+        scores = graph.apply_transpose(&visits).unwrap();
+        for i in 0..scores.len() { scores[i] = 0.8 * scores[i] + 0.2 * seed[i]; }
+    }
+    for i in 0..scores.len() {
+        if seed[i] > 0.0 { scores[i] = 0.0; }
+    }
+    scores
+}
+
+fn main() {
+    let graph = histories();
+    let mut seed = vec![0.0f64; graph.cols()];
+    for item in [17usize, 42, 305, 8129] { seed[item] = 0.25; }
+    let mut mass = 0.0f64;
+    for score in &recommend(&graph, &seed) { mass += *score; }
+    assert!(mass > 0.0 && mass < 1.0);
+
+    let start = Instant::now();
+    let scores = recommend(&graph, &seed);
+    println!("{}", start.elapsed().as_nanos());
+    for score in &scores { println!("{:.17e}", *score); }
+}

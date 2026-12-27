@@ -1,5 +1,7 @@
 # Benchmarks
 
+See [personalized catalog scoring](workload.md) for a complete request compared with SciPy CSR.
+
 Times in milliseconds on one core. Lower is faster.
 
 | A million entries in 100,000 × 100,000 | Rattle |

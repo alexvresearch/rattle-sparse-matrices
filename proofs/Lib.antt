@@ -13,6 +13,7 @@ pub mod Emitting
 pub mod Layouts
 pub mod Appending
 pub mod Compressed
+pub mod TransposeBlock
 pub mod Lengths
 pub mod Eliminating
 pub mod Rising

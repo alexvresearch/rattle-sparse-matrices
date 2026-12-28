@@ -7,12 +7,12 @@ reference for what a sparse library covers.
 
 | Area | Supported | Limits |
 | --- | --- | --- |
-| Storage | Compressed rows and columns of `f64` | Compressed columns are unreleased on `main`. Convert to rows for arithmetic. |
+| Storage | Compressed rows and columns of `f64` | Compressed columns are unreleased on `main`. Reuse columns for transpose block products. |
 | Reading | Borrow a row by index, including stored zeros | Checked access with `get_row` is unreleased on `main` |
 | Building | Triplets, CSR arrays, all cells, one-hot, diagonals | Signed 32-bit and 64-bit CSR import, unsigned 32-bit import, export and payload size are unreleased on `main`. |
 | Incremental construction | Append sorted rows or collect unsorted triplet batches on `main` (unreleased) | Batches stay in memory until assembly. No disk spill. |
 | Matrix Market | Read general and symmetric coordinate patterns on `main` (unreleased) | [Strict text layout](docs/README.md#read-matrix-market-patterns), read only |
-| Arithmetic | Sums, both kinds of products, scaling, transposes | One thread |
+| Arithmetic | Sums, products, scaling, transposes, forward and transpose blocks | Transpose blocks are unreleased on `main`. One thread. |
 | Selecting | Rows and columns in any order, column ranges, joining, triangles | `gather_cols` is unreleased on `main` |
 | Direct solving | Elimination with row swaps, factors to use again | Columns stay in order, so factors can fill up |
 | Solving in rounds | Conjugate gradients, BiCGSTAB, least squares | No preconditioner |

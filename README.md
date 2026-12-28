@@ -88,6 +88,7 @@ Row 99, middle: 0.34 degrees
 | --- | --- |
 | [factor.rt](examples/factor.rt) | One matrix taken apart once and solved for several orders |
 | [returns.rt](examples/returns.rt) | Combine sales and returns from several batches and retry a corrected batch (`main`) |
+| [gradients.rt](examples/gradients.rt) | Update two regression targets using the same compressed columns (`main`) |
 | [postings.rt](examples/postings.rt) | Find documents containing a term using compressed columns (`main`) |
 | [csr.rt](examples/csr.rt) | Round-trip unsigned 32-bit CSR arrays and score three records (`main`) |
 | [orders.rt](examples/orders.rt) | Count items in a single order and distinguish empty orders from unknown ones (`main`) |

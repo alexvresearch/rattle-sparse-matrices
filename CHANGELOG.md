@@ -2,6 +2,10 @@
 
 ## Unreleased (main)
 
+- Multiply a transpose by several vectors at once with
+  `apply_transpose_block`. Set an output cell limit and reuse compressed
+  columns for repeated gradient steps.
+
 - Read general and symmetric Matrix Market coordinate patterns from bytes
   with `Sparse::from_market_pattern`. Set limits for the dimensions and the
   number of entries after symmetry expansion.

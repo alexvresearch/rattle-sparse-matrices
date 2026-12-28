@@ -58,6 +58,7 @@ Both conversions allocate new storage and preserve the shape and stored entries.
 | `rows()`, `cols()`, `count()` | The original shape and number of stored entries, including zeros. |
 | `get_col(j)` | Borrow a slice of `(row, value)` pairs in constant time. An empty column gives an empty slice inside `Some`. An out-of-bounds index gives `None`. |
 | `offsets()`, `row_indices()`, `values()` | Copies of the three arrays in column order. |
+| `apply_transpose_block(block, cols, limit)` | Multiply the transpose by a row-major block using the stored columns. The limit counts output cells. |
 | `to_csr()` | Convert a `Csc` matrix to `Sparse` for arithmetic and solving. |
 
 ## Calculate
@@ -67,6 +68,7 @@ Both conversions allocate new storage and preserve the shape and stored entries.
 | `apply(values)` | The matrix times a vector. |
 | `apply_transpose(values)` | The transposed matrix times a vector. Either sign of zero skips a finite row. If any entry in the matrix is infinite or NaN, zero-weight rows are checked individually. |
 | `apply_block(block, cols)` | The matrix times a full matrix with that many columns. |
+| `apply_transpose_block(block, cols, limit)` | On `main` (unreleased), [multiply the transpose by a block](docs/README.md#fit-several-targets). Requires `rows() * cols` inputs. Returns `cols() * cols` output cells or `Error::Shape` on mismatched input, size overflow or excess output. |
 | `multiply(other)` | The matrix times another. |
 | `add(other)`, `subtract(other)` | A sum or difference. |
 | `combine(by, other, also)` | `by` times this one plus `also` times the other. |

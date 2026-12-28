@@ -212,6 +212,32 @@ Call `to_csr()` to return to row storage for arithmetic. Each conversion
 allocates space for the stored entries and the new offsets. Keep the same
 `Csc` for all your column lookups.
 
+## Fit several targets
+
+When the same features predict several targets, put the weights for each
+feature next to one another. For a matrix `x` with one row per sample,
+`x.apply_block(&weights, targets)` computes all predictions in sample
+order. Subtract the observations to get the residuals.
+
+On `main` (unreleased), use
+`x.apply_transpose_block(&residuals, targets, limit)` for the gradient
+of half the sum of squared residuals. Each feature gets one output row
+with one value per target. Each target uses the same product and sum
+order as `apply_transpose`. Stored zeros participate, including when a
+zero multiplies infinity.
+
+The input must have `x.rows() * targets` values. The limit counts
+`x.cols() * targets` output cells. A wrong length, size overflow or
+excess output gives `Error::Shape`. With zero targets, pass an empty
+slice and expect an empty result. The limit excludes temporary storage.
+
+The `Sparse` method builds a temporary transpose for a nonempty target
+set. For multiple updates, call `x.to_csc()` once and use the same
+`apply_transpose_block` method on the resulting `Csc`. The
+[two-target example](../examples/gradients.rt) does this for two
+gradient steps. [SciPy](../tests/scipy_gradients.py) checks the same
+weights independently.
+
 ## Choose a solver
 
 | Your matrix | Use |

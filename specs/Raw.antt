@@ -144,3 +144,11 @@ Blocks (Some error) rows cols cells (Ok _) = ⊥
 Blocks (Some error) rows cols cells (Err other) = other ≡ error
 Blocks None rows cols cells (Ok list) = list ≡ flat rows (λ i. listing cols (cells i))
 Blocks None rows cols cells (Err _) = ⊥
+
+-- The caller limits the number of output cells, independent of input length.
+abbrev pub transpose_fits : ℕ → ℕ → ℕ → ℕ → ℕ → Bool
+transpose_fits rows width cols size limit = eqb (rows * cols) size && leb (width * cols) limit
+
+abbrev pub transpose_block_fault : ℕ → ℕ → ℕ → ℕ → ℕ → Option matrix-Error
+transpose_block_fault rows width cols size limit =
+  needs matrix-Error.Shape (transpose_fits rows width cols size limit)

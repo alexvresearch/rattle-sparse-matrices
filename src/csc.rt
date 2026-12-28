@@ -2,6 +2,7 @@
 
 use crate::matrix::{Error, Sparse};
 
+ghost { from Prim.Native.Nat use ◌*◌, ◌+◌ };
 ghost { from native.List use length };
 ghost { from std.List use ◌∷◌ };
 ghost { from std.Path use ◌≡◌ };
@@ -12,7 +13,28 @@ pub struct Csc {
     storage: Sparse,
 }
 
+fn block_fits(rows: usize, width: usize, cols: usize, size: usize, limit: usize) -> bool
+    ensures { result ≡ specs.transpose_fits rows width cols size limit }
+{
+    if rows.checked_mul(cols) != Some(size) { return false; }
+    let Some(cells) = width.checked_mul(cols) else { return false; };
+    cells <= limit
+}
+
 impl Sparse {
+    /// Multiply the transpose by a row-major block. For repeated calls reuse a Csc.
+    pub fn apply_transpose_block(&self, block: &[f64], cols: usize, limit: usize) -> Result<Vec<f64>, Error>
+        ensures {
+            specs.Blocks (specs.transpose_block_fault (length self.now.ends) self.now.width cols (length block.now) limit)
+              self.now.width cols (λ j k. specs.spreads self.now (λ i. specs.item block.now (i * cols + k)) j (length self.now.ends)) result
+        }
+    {
+        if !block_fits(self.rows(), self.cols(), cols, block.len(), limit) { return Err(Error::Shape); }
+        if cols == 0 { return Ok(Vec::new()); }
+        let transposed = self.transpose();
+        transposed.apply_block(block, cols)
+    }
+
     /// Build compressed columns once for repeated column lookups.
     pub fn to_csc(&self) -> Csc
         ensures { specs.Is self.now.width (length self.now.ends) (specs.column self.now) result.storage }
@@ -22,6 +44,18 @@ impl Sparse {
 }
 
 impl Csc {
+    /// Multiply the transpose by a row-major block using the stored columns.
+    pub fn apply_transpose_block(&self, block: &[f64], cols: usize, limit: usize) -> Result<Vec<f64>, Error>
+        ensures {
+            specs.Blocks (specs.transpose_block_fault self.now.storage.width (length self.now.storage.ends) cols (length block.now) limit)
+              (length self.now.storage.ends) cols
+              (λ j k. specs.block_cell (specs.row self.now.storage j) block.now cols k specs.nought) result
+        }
+    {
+        if !block_fits(self.rows(), self.cols(), cols, block.len(), limit) { return Err(Error::Shape); }
+        self.storage.apply_block(block, cols)
+    }
+
     /// Import column offsets, row indices and values. Rows must rise within each column.
     pub fn from_arrays(rows: usize, offsets: &[usize], indices: &[usize], values: &[f64]) -> Result<Csc, Error>
         ensures { specs.CscImport rows offsets.now indices.now values.now result }

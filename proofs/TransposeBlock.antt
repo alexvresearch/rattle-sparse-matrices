@@ -1,0 +1,109 @@
+from RattleGenerated.Prelude use ThisTarget
+mod TransposeBlock {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.sparse.crate.needs {𝓁} as needs
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.sparse.crate.proofs.Columns use flat-same
+from Rattle.sparse.specs use Blocks, Is, Row, block_cell, column, find, flat, hit, item, listing, nought, number, rises, row, spread, spreads, sum_with
+from Rattle.sparse.types use matrix-Error, matrix-Sparse
+from RattleGenerated.Prelude use None, Ok, Err, Result
+from RattleIeee.Float use Float
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌*◌, ◌<◌
+from native.Bool use eqb
+from native.List use length
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌≡◌, ◌∙◌
+
+-- Once we have passed j in a sorted row, its accumulator cannot change.
+passed : (low w j : ℕ) (entries : Row) (by sum : Float) → rises low w entries ≡ true
+  → j < low → spread entries by j sum ≡ sum
+passed low w j [] by sum up early = refl
+passed low w j (e ∷ rest) by sum up early =
+  let tail = passed (e.0 + 1) w j rest by sum (grind only up) (grind only (early, up)) in
+  grind only (tail, early, up)
+
+-- For a fixed output, the vector scatter and the column dot product
+-- perform the same multiply and add, even for a zero weight.
+step : (low w i j : ℕ) (entries : Row) (block : List Float) (cols k : ℕ) (sum : Float)
+  → rises low w entries ≡ true
+  → block_cell (hit i (find entries j)) block cols k sum
+    ≡ spread entries (number (item block (i * cols + k))) j sum
+step low w i j [] block cols k sum up = refl
+step low w i j (e ∷ rest) block cols k sum up =
+  decide (step (e.0 + 1) w i j rest block cols k sum (grind only up)) (eqb e.0 j) refl
+  where
+    decide : block_cell (hit i (find rest j)) block cols k sum
+      ≡ spread rest (number (item block (i * cols + k))) j sum
+      → (same : Bool) → eqb e.0 j ≡ same
+      → block_cell (hit i (find (e ∷ rest) j)) block cols k sum
+        ≡ spread (e ∷ rest) (number (item block (i * cols + k))) j sum
+    decide previous true equal =
+      let weight = item block (i * cols + k) in
+      let next = sum_with sum (number e.1) weight in
+      let tail = passed (e.0 + 1) w j rest (number weight) next (grind only up) (grind only equal) in
+      grind only (equal, tail)
+    decide previous false differs = grind only (differs, previous)
+
+follow : (a b : Row) (block : List Float) (cols k : ℕ) (sum : Float)
+  → block_cell (a ++ b) block cols k sum ≡ block_cell b block cols k (block_cell a block cols k sum)
+follow [] b block cols k sum = refl
+follow (e ∷ rest) b block cols k sum =
+  follow rest b block cols k (sum_with sum (number e.1) (item block (e.0 * cols + k)))
+
+pub same-cell : (a : matrix-Sparse) (block : List Float) (cols k j n : ℕ)
+  → ((i : ℕ) → i < n → rises 0 a.width (row a i) ≡ true)
+  → block_cell (flat n (λ i. hit i (find (row a i) j))) block cols k nought
+    ≡ spreads a (λ i. item block (i * cols + k)) j n
+same-cell a block cols k j zero up = refl
+same-cell a block cols k j (suc n) up =
+  let part = λ (i : ℕ). hit i (find (row a i) j) in
+  let sum = spreads a (λ i. item block (i * cols + k)) j n in
+  follow (flat n part) (part n) block cols k nought
+    ∙ ap (block_cell (part n) block cols k) (same-cell a block cols k j n (λ i less. up i (omega only less)))
+    ∙ step 0 a.width n j (row a n) block cols k sum (up n (omega))
+
+empty-block : (rows : ℕ) (cells : ℕ → ℕ → Float) → flat rows (λ i. listing 0 (cells i)) ≡ []
+empty-block zero cells = refl
+empty-block (suc n) cells = ap (λ v. v ++ []) (empty-block n cells)
+
+converted : (a b : matrix-Sparse) (block : List Float) (cols : ℕ)
+  → ((i : ℕ) → i < length a.ends → rises 0 a.width (row a i) ≡ true)
+  → Is a.width (length a.ends) (column a) b
+  → flat (length b.ends) (λ j. listing cols (λ k. block_cell (row b j) block cols k nought))
+    ≡ flat a.width (λ j. listing cols (λ k. spreads a (λ i. item block (i * cols + k)) j (length a.ends)))
+converted a b block cols up transposed =
+  let f = λ (j k : ℕ). block_cell (row b j) block cols k nought in
+  let g = λ (j k : ℕ). spreads a (λ i. item block (i * cols + k)) j (length a.ends) in
+  ap (λ n. flat n (λ j. listing cols (f j))) transposed.1
+    ∙ flat-same a.width (λ j. listing cols (f j)) (λ j. listing cols (g j)) (λ j inside.
+      flat-same cols (λ k. [ f j k ]) (λ k. [ g j k ]) (λ k less.
+        ap (λ x. [ x ]) (ap (λ entries. block_cell entries block cols k nought) (transposed.2 j inside)
+          ∙ same-cell a block cols k j (length a.ends) up)))
+
+same-block : (m n cols : ℕ) (f g : ℕ → ℕ → Float) (result : Result (List Float) matrix-Error)
+  → flat m (λ j. listing cols (f j)) ≡ flat n (λ j. listing cols (g j))
+  → Blocks None m cols f result → Blocks None n cols g result
+same-block m n cols f g (Ok values) equal previous = previous ∙ equal
+same-block m n cols f g (Err error) equal previous = previous
+
+pub csc-impl-Sparse-apply_transpose_block-returns-then-cols-eq0 : needs.csc-impl-Sparse-apply_transpose_block-returns-then-cols-eq0-goal
+csc-impl-Sparse-apply_transpose_block-returns-then-cols-eq0 known =
+  let a = known.args.self.now in
+  let block = known.args.block.now in
+  let empty = empty-block a.width (λ j k. spreads a (λ i. item block (i * known.args.cols + k)) j (length a.ends)) in
+  grind (auto, empty)
+
+pub csc-impl-Sparse-apply_transpose_block-returns : needs.csc-impl-Sparse-apply_transpose_block-returns-goal
+csc-impl-Sparse-apply_transpose_block-returns known =
+  let a = known.args.self.now in
+  let b = known.transpose-transposed.result in
+  let transposed = known.transpose-transposed.ensures.value in
+  let block = known.args.block.now in
+  let cols = known.args.cols in
+  let f = λ (j k : ℕ). block_cell (row b j) block cols k nought in
+  let g = λ (j k : ℕ). spreads a (λ i. item block (i * cols + k)) j (length a.ends) in
+  let equal = converted a b block cols known.ranges.self-invariant.rises transposed in
+  let ok : Blocks None (length b.ends) cols f known.apply_block.result =
+    grind (auto, transposed.0, known.apply_block.ensures.value) in
+  let goal = same-block (length b.ends) a.width cols f g known.apply_block.result equal ok in
+  grind (auto, goal)

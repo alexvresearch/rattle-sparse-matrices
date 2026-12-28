@@ -219,6 +219,56 @@ fn append_rows() {
     assert_eq!(wide.push_row(&[(usize::MAX - 1, 1.0)], 1), Ok(0));
 }
 
+fn compare_transpose(matrix: &Sparse, block: &[f64], cols: usize) {
+    let size = cols * matrix.cols();
+    let sparse = matrix.apply_transpose_block(block, cols, size).unwrap();
+    let reused = matrix.to_csc().apply_transpose_block(block, cols, size).unwrap();
+    assert_eq!(sparse.len(), size);
+    assert_eq!(reused.len(), size);
+    for k in 0..cols {
+        let mut vector = Vec::new();
+        for i in 0..matrix.rows() { vector.push(block[i * cols + k]); }
+        let answer = matrix.apply_transpose(&vector).unwrap();
+        for j in 0..matrix.cols() {
+            let x = sparse[j * cols + k];
+            let y = reused[j * cols + k];
+            if answer[j].is_nan() {
+                assert!(x.is_nan() && y.is_nan());
+            } else {
+                assert_eq!(x.to_bits(), answer[j].to_bits());
+                assert_eq!(y.to_bits(), answer[j].to_bits());
+            }
+        }
+    }
+}
+
+fn transpose_blocks() {
+    let data = Sparse::from_dense(3, 2, &[1.0, 2.0, 0.0, 3.0, 4.0, 0.0]).unwrap();
+    let residuals = [1.0, 2.0, 3.0, 0.0, -1.0, 4.0];
+    let expected = vec![-3.0, 18.0, 11.0, 4.0];
+    assert_eq!(data.apply_transpose_block(&residuals, 2, 4).unwrap(), expected);
+    let columns = data.to_csc();
+    assert_eq!(columns.apply_transpose_block(&residuals, 2, 4).unwrap(), expected);
+    assert_eq!(data.apply_transpose_block(&residuals, 2, 3), Err(Error::Shape));
+    assert_eq!(columns.apply_transpose_block(&residuals, 2, 3), Err(Error::Shape));
+    assert_eq!(data.apply_transpose_block(&residuals[..5], 2, 4), Err(Error::Shape));
+    assert_eq!(columns.apply_transpose_block(&[], 2, 4), Err(Error::Shape));
+    assert_eq!(data.apply_transpose_block(&[], usize::MAX, 4), Err(Error::Shape));
+    let wide = Sparse::empty(0, usize::MAX);
+    assert_eq!(wide.apply_transpose_block(&[], 2, usize::MAX), Err(Error::Shape));
+    assert_eq!(wide.apply_transpose_block(&[], 1, 5), Err(Error::Shape));
+    assert!(wide.apply_transpose_block(&[], 0, 0).unwrap().is_empty());
+    assert_eq!(wide.apply_transpose_block(&[1.0], 0, 0), Err(Error::Shape));
+    compare_transpose(&Sparse::empty(0, 4), &[], 2);
+    compare_transpose(&Sparse::empty(1, 0), &[1.0, -0.0], 2);
+    compare_transpose(&data, &[], 0);
+    compare_transpose(&data, &residuals, 2);
+    let repeated = data.select_rows(&[2, 0, 2, 1]).unwrap();
+    compare_transpose(&repeated, &[1e16, 0.0, 1.0, -0.0, -1e16, -0.0, 5.0, 0.0], 2);
+    let odd = Sparse::new(5, vec![2, 2, 4], vec![(0, f64::INFINITY), (2, -0.0), (1, f64::NAN), (2, 4.0)]).unwrap();
+    compare_transpose(&odd, &[-0.0, 0.0, f64::INFINITY, 1.0, 2.0, 3.0, 0.0, -0.0, -1.0], 3);
+}
+
 fn compressed_columns() {
     let matrix = Sparse::from_triplets(4, 5, &[(3, 2, 4.0), (0, 2, 7.0), (0, 2, -7.0), (3, 1, 1.0)]).unwrap();
     let csc = matrix.to_csc();
@@ -599,6 +649,7 @@ fn main() {
     for _ in 0..3000 { one_case(&mut dice); }
     columns();
     append_rows();
+    transpose_blocks();
     compressed_columns();
     signed_boundaries();
     scipy_indices();

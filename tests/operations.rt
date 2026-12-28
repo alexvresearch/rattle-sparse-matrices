@@ -159,6 +159,43 @@ fn columns() {
     assert_eq!(result, Sparse::new(3, vec![0, 2], vec![(0, 0.0), (2, 0.0)]).unwrap());
 }
 
+// Reproduce the two index widths with tests/scipy_csr.py.
+fn scipy_indices() {
+    let data = [-0.0, 2.0, -3.0];
+    let small = Sparse::from_arrays_i32(5, &[0, 2, 2, 3], &[1, 3, 0], &data).unwrap();
+    let large = Sparse::from_arrays_i64(5, &[0, 2, 2, 3], &[1, 3, 0], &data).unwrap();
+    assert_eq!(small, large);
+    assert_eq!(small.offsets(), vec![0, 2, 2, 3]);
+    assert_eq!(small.columns(), vec![1, 3, 0]);
+    let (offsets, columns, values) = small.to_arrays_u32().unwrap();
+    assert_eq!(Sparse::from_arrays_u32(5, &offsets, &columns, &values).unwrap(), large);
+    assert_eq!(large.values()[0].to_bits(), (-0.0f64).to_bits());
+    assert_eq!(small.apply(&[1.0, 3.0, 0.0, 4.0, 2.0]).unwrap(), vec![8.0, 0.0, -3.0]);
+}
+
+fn signed_boundaries() {
+    let last = i64::MAX as usize;
+    let wide = Sparse::from_arrays_i64(last + 1, &[0, 1], &[i64::MAX], &[2.0]).unwrap();
+    assert_eq!(wide.get(0, last), Some(2.0));
+    assert_eq!(wide.to_arrays_u32(), Err(Error::Shape));
+    let edge = Sparse::from_arrays_i32(i32::MAX as usize + 1, &[0, 1], &[i32::MAX], &[0.0]).unwrap();
+    assert_eq!(edge.columns(), vec![i32::MAX as usize]);
+    assert_eq!(Sparse::from_arrays_i32(0, &[0], &[], &[]), Ok(Sparse::empty(0, 0)));
+    assert_eq!(Sparse::from_arrays_i64(0, &[0, 0], &[], &[]), Ok(Sparse::empty(1, 0)));
+    assert_eq!(Sparse::from_arrays_i32(3, &[], &[], &[]), Err(Error::Layout));
+    assert_eq!(Sparse::from_arrays_i64(3, &[-1], &[], &[]), Err(Error::Layout));
+    assert_eq!(Sparse::from_arrays_i32(3, &[0, i32::MIN, 1], &[0], &[2.0]), Err(Error::Layout));
+    assert_eq!(Sparse::from_arrays_i64(3, &[0, -1, 1], &[0], &[2.0]), Err(Error::Layout));
+    assert_eq!(Sparse::from_arrays_i32(usize::MAX, &[0, 1], &[-2], &[2.0]), Err(Error::Layout));
+    assert_eq!(Sparse::from_arrays_i64(usize::MAX, &[0, 1], &[i64::MIN], &[2.0]), Err(Error::Layout));
+    assert_eq!(Sparse::from_arrays_i32(3, &[0, 1, 0, 1], &[0], &[2.0]), Err(Error::Layout));
+    assert_eq!(Sparse::from_arrays_i64(3, &[0, i64::MAX], &[0], &[2.0]), Err(Error::Layout));
+    assert_eq!(Sparse::from_arrays_i32(3, &[0, 0], &[0], &[2.0]), Err(Error::Layout));
+    assert_eq!(Sparse::from_arrays_i64(3, &[0, 1], &[0], &[]), Err(Error::Layout));
+    assert_eq!(Sparse::from_arrays_i32(3, &[0, 2], &[1, 1], &[2.0, 3.0]), Err(Error::Layout));
+    assert_eq!(Sparse::from_arrays_i64(3, &[0, 1], &[3], &[2.0]), Err(Error::Layout));
+}
+
 fn compact_indices() {
     assert_eq!(Sparse::csr_u32_bytes(0, 0), Ok(4));
     let maximum = u32::MAX as usize;
@@ -448,6 +485,8 @@ fn main() {
     let mut dice = Dice { seed: 11 };
     for _ in 0..3000 { one_case(&mut dice); }
     columns();
+    signed_boundaries();
+    scipy_indices();
     compact_indices();
     checked_rows();
     faults();

@@ -45,6 +45,24 @@ two entries in the first row, none in the second and one in the third.
 The importer widens indices into the matrix's own storage. The
 `offsets()` and `columns()` methods return `usize` arrays.
 
+### From SciPy
+
+On `main` (unreleased), choose `Sparse::from_arrays_i32` for signed 32-bit
+indices and `Sparse::from_arrays_i64` for signed 64-bit indices. For a
+canonical SciPy CSR array `a`, pass `a.shape[1]` as the width, then
+`a.indptr`, `a.indices` and `a.data` in that order. Both index arrays must
+have the same signed type. Values must be `f64`.
+
+Both methods reject negative offsets or columns, decreasing offsets and
+mismatched counts with `Error::Layout` before allocating. They widen
+validated indices to `usize` on the supported 64-bit target. The usual
+column bounds and strict ordering checks still apply.
+
+The [SciPy fixture](../tests/scipy_csr.py) builds a 3 × 5 array with an
+empty row and a stored negative zero. Run `python3 tests/scipy_csr.py`
+with NumPy and SciPy installed, then `./run tests/operations.rt` to check
+the [same arrays and scores](../tests/operations.rt) in Rattle.
+
 ## Export compressed rows
 
 On `main`, `matrix.to_arrays_u32()` returns offsets, columns and values in

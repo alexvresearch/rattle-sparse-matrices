@@ -2,6 +2,10 @@
 
 ## Unreleased (main)
 
+- Import CSR arrays with signed 32-bit or 64-bit offsets and columns using
+  `Sparse::from_arrays_i32` and `Sparse::from_arrays_i64`. Both check for
+  negative indices and malformed offsets before allocating matrix storage.
+
 - Export unsigned 32-bit CSR buffers with `Sparse::to_arrays_u32` and
   estimate their payload with `Sparse::csr_u32_bytes`. Export rejects
   oversized offsets and columns before allocating the three buffers.

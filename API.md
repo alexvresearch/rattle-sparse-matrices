@@ -12,6 +12,7 @@ helps to choose a solver.
 | `Sparse::from_dense(rows, cols, cells)` | From every cell. Zeros aren't stored. |
 | `Sparse::from_arrays(cols, offsets, columns, values)` | From the three arrays that other tools call CSR. |
 | `Sparse::from_arrays_u32(cols, offsets, columns, values)` | On `main` (unreleased), import [CSR](docs/README.md#import-compressed-rows) with `u32` offsets and column indices, `usize` width and `f64` values. Invalid layout returns `Error::Layout`. |
+| `Sparse::from_arrays_i32(cols, offsets, columns, values)`, `Sparse::from_arrays_i64(…)` | On `main` (unreleased), import [signed CSR indices](docs/README.md#import-compressed-rows) from two `i32` or two `i64` arrays. Negative indices and malformed layouts give `Error::Layout`. |
 | `Sparse::new(cols, ends, entries)` | From where each row ends, and all `(column, value)` pairs. It takes both lists over. |
 | `Sparse::one_hot(cols, indices)` | A one in each row that has a column. `None` gives an empty row. |
 | `Sparse::empty(rows, cols)`, `identity(size)`, `from_diagonal(values)` | No entries, ones on the diagonal, or these numbers there. |

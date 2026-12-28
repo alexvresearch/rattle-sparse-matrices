@@ -2,12 +2,13 @@
 from Prim.Native.Nat use ℕ, suc, zero, ◌*◌, ◌+◌, ◌^◌
 from Rattle.sparse.specs.Numbers use item, number
 from Rattle.sparse.specs.Rows use Row, rises, row_in
-from Rattle.sparse.specs.Shapes use needs
+from Rattle.sparse.specs.Shapes use Gives, needs
 from Rattle.sparse.specs.Vectors use flat
-from Rattle.sparse.types use matrix-Error
+from Rattle.sparse.types use matrix-Error, matrix-Sparse
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
 from RattleIeee.Arithmetic use add, mul
 from RattleIeee.Float use Float, binary64
+from RattleIntegers.Integer use eqb_ℤ, ltb_ℤ, pos, positive_part, ℤ
 from native.Bool use eqb, leb, ltb
 from native.List use drop, length
 from std.Bool use Bool, cond, false, true, ◌&&◌
@@ -47,6 +48,32 @@ arrays_u32_fault width offsets columns values =
   cond (eqb (length columns) (length values) && starts_right offsets
         && climbs 0 (drop 1 offsets) (length columns))
     (layout_fault width (drop 1 offsets) (paired columns values)) (Some matrix-Error.Layout)
+
+-- Only use the positive parts after checking for negative input.
+abbrev pub natural_indices : List ℤ → List ℕ
+natural_indices [] = []
+natural_indices (i ∷ rest) = positive_part i ∷ natural_indices rest
+
+abbrev pub nonnegative_indices : List ℤ → Bool
+nonnegative_indices [] = true
+nonnegative_indices (i ∷ rest) = cond (ltb_ℤ i (pos 0)) false (nonnegative_indices rest)
+
+abbrev pub signed_ends : ℕ → List ℤ → ℕ → Bool
+signed_ends at ends count = nonnegative_indices ends && climbs at (natural_indices ends) count
+
+abbrev pub signed_fault : ℕ → List ℤ → List ℤ → List Float → Option matrix-Error
+signed_fault width [] columns values = Some matrix-Error.Layout
+signed_fault width (first ∷ ends) columns values =
+  cond (eqb_ℤ first (pos 0) && eqb (length columns) (length values)
+        && signed_ends 0 ends (length columns) && nonnegative_indices columns)
+    (layout_fault width (natural_indices ends) (paired (natural_indices columns) values))
+    (Some matrix-Error.Layout)
+
+abbrev pub SignedImport : ℕ → List ℤ → List ℤ → List Float → Result matrix-Sparse matrix-Error → Type 0
+SignedImport width offsets columns values =
+  let ends = natural_indices (drop 1 offsets) in
+  Gives (signed_fault width offsets columns values) (length ends) width
+    (row_in ends (paired (natural_indices columns) values))
 
 abbrev pub columns : Row → List ℕ
 columns [] = []

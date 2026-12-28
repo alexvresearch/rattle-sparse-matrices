@@ -541,6 +541,34 @@ raw-copied = record { loop-item = λ now. now.output ++ now.item-iterator ≡ no
 abbrev pub raw-widen : goal.raw-widen-given {0}
 raw-widen = record { loop-item = λ now. now.output ++ now.item-iterator ≡ now.items.now; }
 
+abbrev pub raw-ends_i32 : goal.raw-ends_i32-given {0}
+raw-ends_i32 = record { loop-end = λ now. specs.signed_ends now.at now.end-iterator now.count ≡ specs.signed_ends 0 now.ends.now now.count; }
+
+abbrev pub raw-nonnegative_i32 : goal.raw-nonnegative_i32-given {0}
+raw-nonnegative_i32 = record { loop-item = λ now. specs.nonnegative_indices now.item-iterator ≡ specs.nonnegative_indices now.items.now; }
+
+abbrev pub raw-widen_i32 : goal.raw-widen_i32-given {0}
+raw-widen_i32 = record {
+  loop-item = λ now. record {
+    valid : specs.nonnegative_indices now.item-iterator ≡ true;
+    result : now.output ++ specs.natural_indices now.item-iterator ≡ specs.natural_indices now.items.now;
+  };
+}
+
+abbrev pub raw-ends_i64 : goal.raw-ends_i64-given {0}
+raw-ends_i64 = record { loop-end = λ now. specs.signed_ends now.at now.end-iterator now.count ≡ specs.signed_ends 0 now.ends.now now.count; }
+
+abbrev pub raw-nonnegative_i64 : goal.raw-nonnegative_i64-given {0}
+raw-nonnegative_i64 = record { loop-item = λ now. specs.nonnegative_indices now.item-iterator ≡ specs.nonnegative_indices now.items.now; }
+
+abbrev pub raw-widen_i64 : goal.raw-widen_i64-given {0}
+raw-widen_i64 = record {
+  loop-item = λ now. record {
+    valid : specs.nonnegative_indices now.item-iterator ≡ true;
+    result : now.output ++ specs.natural_indices now.item-iterator ≡ specs.natural_indices now.items.now;
+  };
+}
+
 abbrev pub raw-offsets_fit : goal.raw-offsets_fit-given {0}
 raw-offsets_fit = record { loop-end = λ now. specs.fits_u32 now.end-iterator ≡ specs.fits_u32 now.ends.now; }
 

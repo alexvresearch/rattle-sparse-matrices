@@ -156,7 +156,8 @@ fn reversed(items: &[f64]) -> Vec<f64>
 
 impl Sparse {
     /// Solve with the entries on the diagonal and to its right. Others are
-    /// left out. `Error::Singular` if the diagonal has a zero.
+    /// left out. A zero on the diagonal gives `Error::Singular`. A nonfinite
+    /// diagonal or solution gives `Error::NonFinite`.
     pub fn solve_upper(&self, right: &[f64]) -> Result<Vec<f64>, Error>
         ensures {
             specs.Answers (specs.upper_fault self.now right.now) self.now.width
@@ -165,20 +166,24 @@ impl Sparse {
     {
         if self.rows() != self.width || right.len() != self.width { return Err(Error::Shape); }
         let mut output = Vec::with_capacity(self.width);
+        let mut finite = true;
         let mut done = 0usize;
         while done < self.width {
             let i = self.width - (done + 1);
             let row = self.row(i);
             let pivot = match find(row, i) { Some(value) => value, None => 0.0 };
             if pivot == 0.0 { return Err(Error::Singular); }
+            finite = finite & pivot.is_finite();
             output.push(over(reduced(row, i, &output, right[i]), pivot));
             done += 1;
         }
+        if !finite || !crate::solve::all_finite(&output) { return Err(Error::NonFinite); }
         Ok(reversed(&output))
     }
 
     /// Solve with the entries on the diagonal and to its left. Others are
-    /// left out. `Error::Singular` if the diagonal has a zero.
+    /// left out. A zero on the diagonal gives `Error::Singular`. A nonfinite
+    /// diagonal or solution gives `Error::NonFinite`.
     pub fn solve_lower(&self, right: &[f64]) -> Result<Vec<f64>, Error>
         ensures {
             specs.AnswersWith (specs.lower_fault self.now right.now) (specs.lower_values self.now right.now self.now.width) result
@@ -186,20 +191,24 @@ impl Sparse {
     {
         if self.rows() != self.width || right.len() != self.width { return Err(Error::Shape); }
         let mut output = Vec::with_capacity(self.width);
+        let mut finite = true;
         let mut i = 0usize;
         while i < self.width {
             let row = self.row(i);
             let pivot = match find(row, i) { Some(value) => value, None => 0.0 };
             if pivot == 0.0 { return Err(Error::Singular); }
+            finite = finite & pivot.is_finite();
             output.push(over(reduced_below(row, i, &output, right[i]), pivot));
             i += 1;
         }
+        if !finite || !crate::solve::all_finite(&output) { return Err(Error::NonFinite); }
         Ok(output)
     }
 
     /// Take a square matrix apart for solving. In each column the row whose
     /// value is farthest from zero is the pivot. It doesn't reorder columns, so
-    /// the factors can have many more entries than the matrix.
+    /// the factors can have many more entries than the matrix. Only the
+    /// pivots are checked for finiteness here.
     pub fn factor(&self) -> Result<Factors, Error>
         ensures { specs.Factored self.now result }
     {
@@ -235,6 +244,7 @@ impl Sparse {
     }
 
     /// Solve for one right side. For more of them, keep the result of `factor`.
+    /// A nonfinite solution gives `Error::NonFinite`.
     pub fn solve(&self, right: &[f64]) -> Result<Vec<f64>, Error>
         ensures { specs.Solves self.now right.now result }
     {
@@ -257,6 +267,7 @@ impl Factors {
         self.upper.count().saturating_add(self.steps.len())
     }
 
+    /// A nonfinite solution gives `Error::NonFinite`.
     pub fn solve(&self, right: &[f64]) -> Result<Vec<f64>, Error>
         ensures {
             specs.Answers (specs.factors_fault self.now right.now) self.now.upper.width (specs.solution self.now right.now) result

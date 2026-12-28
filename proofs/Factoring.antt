@@ -3,7 +3,7 @@ mod Factoring {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.sparse.crate.needs {𝓁} as needs
 use Rattle.sparse.specs as specs
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.sparse.crate.proofs.Eliminating use fault-stays, less-inside, line-at-inside, lower-fails, next-fault, next-below, next-first, next-lower, next-pivots, next-shelf, next-steps, next-upper, next-values, other-shelf, pivot-inside, pivots-below, pivots-size, place-shelf, push-shelf, rises-starts, shelves-inside, steps-below, upper-fails
+from Rattle.sparse.crate.proofs.Eliminating use upper-finite-step, lower-finite-step, fault-stays, less-inside, line-at-inside, lower-fails, next-fault, next-below, next-first, next-lower, next-pivots, next-shelf, next-steps, next-upper, next-values, other-shelf, pivot-inside, pivots-below, pivots-size, place-shelf, push-shelf, rises-starts, shelves-inside, steps-below, upper-fails
 from Rattle.sparse.crate.proofs.Lists use push-number
 from Rattle.sparse.crate.proofs.Rising use all-below
 from Rattle.sparse.crate.proofs.Tables use close, rising
@@ -78,6 +78,7 @@ factor-impl-Sparse-solve_upper-loop-done-preserved known =
   let old = known.loop-done.invariant in
   let size = old.size in
   record { inside = grind auto; size = grind auto; fine = grind (auto, next);
+    finite = let step = upper-finite-step self known.loop-done.done in grind (auto, step);
     built = let more = next-values self known.args.right.now known.loop-done.done in grind (making, size, more); }
 
 pub factor-impl-Sparse-solve_lower-returns-then-pivot-eq0 : needs.factor-impl-Sparse-solve_lower-returns-then-pivot-eq0-goal
@@ -90,6 +91,7 @@ factor-impl-Sparse-solve_lower-loop-i-preserved known =
   let self = known.args.self.now in
   let next = next-lower self known.loop-i.i in
   record { inside = grind auto; size = grind auto; fine = grind (auto, next);
+    finite = let step = lower-finite-step self known.loop-i.i in grind (auto, step);
     built = let more = next-below self known.args.right.now known.loop-i.i in grind (making, more); }
 
 pub factor-impl-Sparse-factor-returns-else-get : needs.factor-impl-Sparse-factor-returns-else-get-goal

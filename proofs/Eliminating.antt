@@ -2,9 +2,10 @@ from Rattle.core.specs.Lemmas.Auto use auto
 from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
 from Rattle.sparse.crate.proofs.Emitting use below-last
 from Rattle.sparse.crate.proofs.Rising use combine-rises, from-less
-from Rattle.sparse.specs use Line, Row, all_below, best_line, cell, first_lines, first_of, fitting, head, item, last_fine, leads, less_pivot, line_at, line_inside, lines_inside, lower_values, minus, nought, one, over, reduced, reduced_below, factor_of, pivot_fault, pivot_line, pivots_fine, pivots_of, rises, row, shelf_at, shelves_before, starts_below, steps_fault, steps_from, steps_inside, steps_of, strongest, sweep_adds, swept, tail, taken, upper_values
+from Rattle.sparse.specs use upper_finite, lower_finite, Line, Row, all_below, best_line, cell, first_lines, first_of, fitting, head, item, last_fine, leads, less_pivot, line_at, line_inside, lines_inside, lower_values, minus, nought, one, over, reduced, reduced_below, factor_of, pivot_fault, pivot_line, pivots_fine, pivots_of, rises, row, shelf_at, shelves_before, starts_below, steps_fault, steps_from, steps_inside, steps_of, strongest, sweep_adds, swept, tail, taken, upper_values
 from Rattle.sparse.types use matrix-Error, matrix-Sparse
 from RattleGenerated.Prelude use None, Option, Some
+from Rattle.core.specs.Numbers.F64.Plain use is_finite
 from RattleIeee.Compare use eq
 from RattleIeee.Float use Float
 from native.Bool use eqb, ltb
@@ -179,6 +180,12 @@ next-upper matrix done = ap (last_fine matrix) (sym (one-more done))
 
 pub next-lower : (matrix : matrix-Sparse) (i : ℕ) → pivots_fine matrix (i + 1) ≡ pivots_fine matrix i && not (eq (cell matrix i i) nought)
 next-lower matrix i = ap (pivots_fine matrix) (sym (one-more i))
+
+pub upper-finite-step : (matrix : matrix-Sparse) (done : ℕ) → upper_finite matrix (done + 1) ≡ upper_finite matrix done && is_finite (cell matrix (matrix.width - (done + 1)) (matrix.width - (done + 1)))
+upper-finite-step matrix done = ap (upper_finite matrix) (sym (one-more done))
+
+pub lower-finite-step : (matrix : matrix-Sparse) (i : ℕ) → lower_finite matrix (i + 1) ≡ lower_finite matrix i && is_finite (cell matrix i i)
+lower-finite-step matrix i = ap (lower_finite matrix) (sym (one-more i))
 
 pub next-values : (matrix : matrix-Sparse) (right : List Float) (done : ℕ) → upper_values matrix right (done + 1) ≡ upper_values matrix right done
   ++ [ over (reduced (row matrix (matrix.width - (done + 1))) (matrix.width - (done + 1)) (upper_values matrix right done) (item right (matrix.width - (done + 1))))

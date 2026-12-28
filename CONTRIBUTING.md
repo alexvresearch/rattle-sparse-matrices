@@ -37,7 +37,7 @@ bad indices, integer overflow, endless loops and panics.
 | [Moving](specs/Moving.antt) | Transposing and sorting triplets keep every value in its order |
 | [Vectors](specs/Vectors.antt), [products](specs/Products.antt) | Each cell as a chain of 64-bit products and sums in a fixed order |
 | [Solvers in rounds](specs/Solving.antt) | Every number after each round, when it stops, and `settled` |
-| [Elimination](specs/Factors.antt) | Which row is the pivot of each column, every step, and every number of the solution |
+| [Elimination](specs/Factors.antt) | Which row is the pivot of each column, every step, and the finite solution or exact error for direct, factored and triangular solves |
 
 ### What is not proved
 

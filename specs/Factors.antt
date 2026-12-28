@@ -5,7 +5,7 @@ from Rattle.core.specs.Numbers.F64.Plain use is_finite
 from Rattle.sparse.specs.Numbers use item, minus, nought, one, over, times
 from Rattle.sparse.specs.Rows use Is, Row, below, combine, rises, row
 from Rattle.sparse.specs.Shapes use needs
-from Rattle.sparse.specs.Solving use square_fits
+from Rattle.sparse.specs.Solving use finite, square_fits
 from Rattle.sparse.specs.Vectors use Answers, cell
 from Rattle.sparse.types use factor-Factors, matrix-Error, matrix-Sparse
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
@@ -117,13 +117,29 @@ abbrev pub last_fine : matrix-Sparse → ℕ → Bool
 last_fine matrix zero = true
 last_fine matrix (suc done) = last_fine matrix done && not (eq (cell matrix (matrix.width - (done + 1)) (matrix.width - (done + 1))) nought)
 
+abbrev pub upper_finite : matrix-Sparse → ℕ → Bool
+upper_finite matrix zero = true
+upper_finite matrix (suc done) = upper_finite matrix done && is_finite (cell matrix (matrix.width - (done + 1)) (matrix.width - (done + 1)))
+
+abbrev pub lower_finite : matrix-Sparse → ℕ → Bool
+lower_finite matrix zero = true
+lower_finite matrix (suc i) = lower_finite matrix i && is_finite (cell matrix i i)
+
 abbrev pub upper_fault : matrix-Sparse → List Float → Option matrix-Error
 upper_fault matrix right =
-  cond (square_fits matrix right) (needs matrix-Error.Singular (last_fine matrix matrix.width)) (Some matrix-Error.Shape)
+  cond (square_fits matrix right)
+    (cond (last_fine matrix matrix.width)
+      (needs matrix-Error.NonFinite (upper_finite matrix matrix.width && finite (upper_values matrix right matrix.width)))
+      (Some matrix-Error.Singular))
+    (Some matrix-Error.Shape)
 
 abbrev pub lower_fault : matrix-Sparse → List Float → Option matrix-Error
 lower_fault matrix right =
-  cond (square_fits matrix right) (needs matrix-Error.Singular (pivots_fine matrix matrix.width)) (Some matrix-Error.Shape)
+  cond (square_fits matrix right)
+    (cond (pivots_fine matrix matrix.width)
+      (needs matrix-Error.NonFinite (lower_finite matrix matrix.width && finite (lower_values matrix right matrix.width)))
+      (Some matrix-Error.Singular))
+    (Some matrix-Error.Shape)
 
 abbrev pub AnswersWith : Option matrix-Error → List Float → Result (List Float) matrix-Error → Type 0
 AnswersWith (Some error) values (Ok _) = ⊥

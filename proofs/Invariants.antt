@@ -703,6 +703,7 @@ factor-impl-Sparse-solve_upper = record {
     inside : now.done ≤ now.self.now.width;
     size : length now.output ≡ now.done;
     fine : specs.last_fine now.self.now now.done ≡ true;
+    finite : now.finite ≡ specs.upper_finite now.self.now now.done;
     built : now.output ≡ specs.upper_values now.self.now now.right.now now.done;
   };
 }
@@ -714,6 +715,7 @@ factor-impl-Sparse-solve_lower = record {
     inside : now.i ≤ now.self.now.width;
     size : length now.output ≡ now.i;
     fine : specs.pivots_fine now.self.now now.i ≡ true;
+    finite : now.finite ≡ specs.lower_finite now.self.now now.i;
     built : now.output ≡ specs.lower_values now.self.now now.right.now now.i;
   };
 }

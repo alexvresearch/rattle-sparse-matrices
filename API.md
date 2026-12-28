@@ -66,10 +66,24 @@ helps to choose a solver.
 | `bicgstab(right, tolerance, rounds)` | An `Answer` for any square matrix. It can break down. |
 | `least_squares(right, penalty, tolerance, rounds)` | An `Answer` for a matrix of any shape: the least sum of squared differences plus `penalty` times the squared values. |
 
+`Sparse::solve`, `Factors::solve`, `solve_lower` and `solve_upper` return only
+finite solutions. They report `NonFinite` if substitution produces an infinity
+or NaN, including overflow from finite inputs. The triangular solvers check
+the shape first, then report `Singular` for any zero on the diagonal. They
+reject infinite and NaN diagonal entries even when division would give zero.
+They ignore the opposite triangle, including any infinities and NaNs there.
+
 ### Factors
 
 `solve(right)` solves for a right side. `size()` is the number of rows, and `count()`
 is how many numbers the factors keep.
+
+`factor()` checks the pivots as it goes. A nonfinite pivot gives `NonFinite`,
+but a nonfinite entry above the diagonal can survive into the factors.
+For example, the matrix with rows `[1, ∞]` and `[0, 1]` factors successfully.
+Solving with right side `[1, 1]` then gives `NonFinite`. `Sparse::solve`
+factors first, so a factorization error takes precedence over a wrong length
+on the right.
 
 ### Answer
 

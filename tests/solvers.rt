@@ -79,7 +79,48 @@ fn round_after_round(label: &str, matrix: &Sparse, right: &[f64], found: Result<
     assert!(off < 100.0 * tolerance);
 }
 
+fn nonfinite_solves() {
+    let right = [1.0, 1.0];
+    for bad in [f64::INFINITY, f64::NAN] {
+        let upper = Sparse::from_dense(2, 2, &[1.0, bad, 0.0, 1.0]).unwrap();
+        let lower = upper.transpose();
+        assert_eq!(upper.solve(&right), Err(Error::NonFinite));
+        let factors = upper.factor().unwrap();
+        assert_eq!(factors.solve(&right), Err(Error::NonFinite));
+        assert_eq!(factors.solve(&[1.0]), Err(Error::Shape));
+        assert_eq!(upper.solve_upper(&right), Err(Error::NonFinite));
+        assert_eq!(lower.solve_lower(&right), Err(Error::NonFinite));
+        assert_eq!(upper.solve_lower(&right).unwrap(), vec![1.0, 1.0]);
+        assert_eq!(lower.solve_upper(&right).unwrap(), vec![1.0, 1.0]);
+
+        // Division by infinity alone would give a finite zero.
+        let diagonal = Sparse::from_diagonal(&[bad]);
+        assert_eq!(diagonal.solve_upper(&[1.0]), Err(Error::NonFinite));
+        assert_eq!(diagonal.solve_lower(&[1.0]), Err(Error::NonFinite));
+        assert_eq!(diagonal.solve_lower(&[]), Err(Error::Shape));
+        assert_eq!(Sparse::from_diagonal(&[bad, 0.0]).solve_lower(&right), Err(Error::Singular));
+        assert_eq!(Sparse::from_diagonal(&[0.0, bad]).solve_upper(&right), Err(Error::Singular));
+
+        let one = Sparse::identity(1);
+        assert_eq!(one.solve(&[bad]), Err(Error::NonFinite));
+        assert_eq!(one.factor().unwrap().solve(&[bad]), Err(Error::NonFinite));
+        assert_eq!(one.solve_upper(&[bad]), Err(Error::NonFinite));
+        assert_eq!(one.solve_lower(&[bad]), Err(Error::NonFinite));
+    }
+
+    // Finite inputs can overflow during division or elimination of the right side.
+    let tiny = Sparse::from_diagonal(&[1e-200]);
+    assert_eq!(tiny.solve_lower(&[1e200]), Err(Error::NonFinite));
+    assert_eq!(tiny.solve_upper(&[1e200]), Err(Error::NonFinite));
+    assert_eq!(tiny.solve(&[1e200]), Err(Error::NonFinite));
+    let lower = Sparse::from_dense(2, 2, &[1.0, 0.0, -1.0, 1.0]).unwrap();
+    let factors = lower.factor().unwrap();
+    assert_eq!(factors.solve(&[1e308, 1e308]), Err(Error::NonFinite));
+    assert_eq!(factors.solve(&right).unwrap(), vec![1.0, 2.0]);
+}
+
 fn main() {
+    nonfinite_solves();
     let mut dice = Dice { seed: 5 };
 
     // Small random systems, many of which need another pivot than the diagonal.

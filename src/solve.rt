@@ -70,7 +70,7 @@ fn blank(size: usize) -> Vec<f64>
     output
 }
 
-fn all_finite(items: &[f64]) -> bool
+pub(crate) fn all_finite(items: &[f64]) -> bool
     ensures { result ≡ specs.finite items.now }
 {
     for item in items { if !item.is_finite() { return false; } }

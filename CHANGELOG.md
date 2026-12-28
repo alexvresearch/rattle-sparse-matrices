@@ -2,6 +2,9 @@
 
 ## Unreleased (main)
 
+- Return `Error::NonFinite` when a direct, factored or triangular solve would
+  give an infinity or NaN. Triangular solves also reject infinite diagonals.
+
 - Skip trailing zero weights in `Sparse::apply` for finite matrices with
   enough entries per row. [Catalog scores](benches/workload-padding.md) include
   a comparison with the build before direct scatter.

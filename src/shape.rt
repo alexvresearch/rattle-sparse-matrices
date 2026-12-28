@@ -1,7 +1,7 @@
 //! Making matrices, and taking parts of them.
 
 use crate::matrix::{Error, Sparse, all_finite};
-use crate::rows::{copy, gather, part, pick, shift};
+use crate::rows::{copy, expand, gather, part, pick, shift};
 
 ghost { from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌ };
 ghost { from RattleIntegers.Integer use negative_part, positive_part };
@@ -250,6 +250,35 @@ impl Sparse {
         while i < self.rows() {
             copy(self.row(i), &mut entries);
             shift(other.row(i), self.width, &mut entries);
+            ends.push(entries.len());
+            i += 1;
+        }
+        Ok(Sparse { width, ends, finite: all_finite(&entries), entries })
+    }
+
+    /// Store every pair of stored entries in the Kronecker product.
+    /// The byte limit covers row ends and (column, value) pairs.
+    pub fn kronecker(&self, other: &Sparse, limit: usize) -> Result<Sparse, Error>
+        ensures {
+            specs.Gives (specs.kronecker_fault self.now other.now limit)
+              (length self.now.ends * length other.now.ends) (self.now.width * other.now.width)
+              (specs.kronecker_row self.now other.now) result
+        }
+    {
+        let Some(rows) = self.rows().checked_mul(other.rows()) else { return Err(Error::Shape); };
+        let Some(width) = self.width.checked_mul(other.width) else { return Err(Error::Shape); };
+        let Some(count) = self.entries.len().checked_mul(other.entries.len()) else { return Err(Error::Shape); };
+        let Some(index_bytes) = rows.checked_mul(8) else { return Err(Error::Shape); };
+        let Some(entry_bytes) = count.checked_mul(16) else { return Err(Error::Shape); };
+        let Some(bytes) = index_bytes.checked_add(entry_bytes) else { return Err(Error::Shape); };
+        if bytes > limit || bytes > i64::MAX as usize { return Err(Error::Shape); }
+        let mut ends = Vec::with_capacity(rows);
+        let mut entries = Vec::with_capacity(count);
+        let mut i = 0usize;
+        while i < rows {
+            let a = self.row(i / other.rows());
+            let b = other.row(i % other.rows());
+            expand(a, b, self.width, other.width, &mut entries);
             ends.push(entries.len());
             i += 1;
         }

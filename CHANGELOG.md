@@ -2,6 +2,9 @@
 
 ## Unreleased (main)
 
+- Use `a.kronecker(&b, limit)` to build a sparse Kronecker product within
+  a byte limit. The grid example combines two such products.
+
 - Build rectangular matrices with `Sparse::from_offset_diagonal`. The constructor
   checks the offset, exact value count and storage budget before allocating.
 

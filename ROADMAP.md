@@ -13,6 +13,7 @@ reference for what a sparse library covers.
 | Incremental construction | Append sorted rows or collect unsorted triplet batches on `main` (unreleased) | Batches stay in memory until assembly. No disk spill. |
 | Matrix Market | Read general and symmetric coordinate patterns on `main` (unreleased) | [Strict text layout](docs/README.md#read-matrix-market-patterns), read only |
 | Diagonals | Square main diagonal and rectangular offset diagonals | Offset diagonals are unreleased on `main`. |
+| Kronecker products | Build compressed rows directly under a payload limit | Unreleased on `main`. Both inputs and the result must fit in memory. |
 | Arithmetic | Sums, products, scaling, transposes, forward and transpose blocks | Transpose blocks are unreleased on `main`. One thread. |
 | Selecting | Rows and columns in any order, column ranges, joining, triangles | `gather_cols` is unreleased on `main` |
 | Direct solving | Elimination with row swaps, factors to use again | Columns stay in order, so factors can fill up |
@@ -25,7 +26,7 @@ reference for what a sparse library covers.
 3. GMRES, for matrices on which BiCGSTAB breaks down.
 4. The largest and smallest eigenvalues and singular values.
 5. Several right sides at once.
-6. Kronecker products.
+6. Diagonal and block-row interchange.
 7. Matrix Market numeric values, more input layouts and file export.
 8. A comparison with SciPy's speed.
 9. Sparse rows in [Machine Learning](https://github.com/alexvresearch/rattle-machine-learning)'s linear models.

@@ -2,7 +2,7 @@
 
 use crate::number::{exceeds, plus, times};
 
-ghost { from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌, ◌^◌ };
+ghost { from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌≤◌, ◌^◌ };
 ghost { from native.List use length };
 ghost { from std.List use ◌++◌ };
 ghost { from std.Bool use true };
@@ -134,5 +134,24 @@ pub(crate) fn gather(values: &[f64], output: &mut Vec<(usize, f64)>)
     for value in values {
         if exceeds(*value, 0.0) { output.push((at, *value)); }
         at += 1;
+    }
+}
+
+fn block(row: &[(usize, f64)], by: usize, weight: f64, output: &mut Vec<(usize, f64)>)
+    requires room { specs.below (2 ^ 64 - by) row.now ≡ true }
+    ensures { output.new ≡ output.old ++ specs.shifted by (specs.scaled weight row.now) }
+{
+    for (at, value) in row { output.push((*at + by, times(weight, *value))); }
+}
+
+pub(crate) fn expand(left: &[(usize, f64)], right: &[(usize, f64)], cols: usize, stride: usize, output: &mut Vec<(usize, f64)>)
+    requires one { specs.below cols left.now ≡ true }
+    requires two { specs.below stride right.now ≡ true }
+    requires fits { cols * stride ≤ 2 ^ 64 - 1 }
+    ensures { output.new ≡ output.old ++ specs.expanded stride left.now right.now }
+{
+    if right.is_empty() { return; }
+    for (col, weight) in left {
+        block(right, *col * stride, *weight, output);
     }
 }

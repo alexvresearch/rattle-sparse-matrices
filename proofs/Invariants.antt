@@ -853,3 +853,30 @@ market-records = record {
   loop-left = λ now. specs.market_records now.left now.rows now.cols now.sym now.limit now.data.now now.items
     ≡ specs.market_records now.count now.rows now.cols now.sym now.limit now.bytes.now [];
 }
+
+abbrev pub rows-block : goal.rows-block-given {0}
+rows-block = record {
+  loop-at = λ now. record {
+    inside : specs.below (2 ^ 64 - now.by) now.at-iterator ≡ true;
+    same : now.output.old ++ specs.shifted now.by (specs.scaled now.weight now.at-iterator)
+      ≡ now.args.output.old ++ specs.shifted now.by (specs.scaled now.weight now.row.now);
+  };
+}
+
+abbrev pub rows-expand : goal.rows-expand-given {0}
+rows-expand = record {
+  loop-col = λ now. record {
+    inside : specs.below now.cols now.col-iterator ≡ true;
+    same : now.output.old ++ specs.expanded now.stride now.col-iterator now.right.now
+      ≡ now.args.output.old ++ specs.expanded now.stride now.left.now now.right.now;
+  };
+}
+
+abbrev pub shape-impl-Sparse-kronecker : goal.shape-impl-Sparse-kronecker-given {0}
+shape-impl-Sparse-kronecker = record {
+  loop-i-measure = λ now. now.rows - now.i;
+  loop-i = λ now. record {
+    inside : now.i ≤ length now.self.now.ends * length now.other.now.ends;
+    built : specs.Built now.ends now.entries (specs.kronecker_row now.self.now now.other.now) now.i;
+  };
+}

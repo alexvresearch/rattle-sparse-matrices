@@ -88,6 +88,7 @@ Row 99, middle: 0.34 degrees
 | --- | --- |
 | [factor.rt](examples/factor.rt) | One matrix taken apart once and solved for several orders |
 | [returns.rt](examples/returns.rt) | Combine sales and returns from several batches and retry a corrected batch (`main`) |
+| [grid.rt](examples/grid.rt) | Combine horizontal and vertical differences into a five-point stencil (`main`) |
 | [differences.rt](examples/differences.rt) | Build a first difference operator and apply the path Laplacian (`main`) |
 | [gradients.rt](examples/gradients.rt) | Update two regression targets using the same compressed columns (`main`) |
 | [postings.rt](examples/postings.rt) | Find documents containing a term using compressed columns (`main`) |

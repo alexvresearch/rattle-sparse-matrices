@@ -1,7 +1,7 @@
 -- The sizes that fit together, and rows by number.
-from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌^◌
+from Prim.Native.Nat use ℕ, ◌/◌, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌^◌
 from Rattle.sparse.specs.Numbers use item, one
-from Rattle.sparse.specs.Rows use Is, Row, row
+from Rattle.sparse.specs.Rows use Is, Row, row, scaled, shifted
 from Rattle.sparse.types use matrix-Error, matrix-Sparse
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
 from RattleIntegers.Integer use negative_part, positive_part, ℤ
@@ -9,7 +9,7 @@ from RattleIeee.Float use Float
 from native.Bool use eqb, leb, ltb
 from native.List use get_elem?, get_or, length
 from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
-from std.List use List, [], ◌∷◌
+from std.List use List, [], ◌∷◌, ◌++◌
 from std.Path use ◌≡◌
 
 -- The error, or a matrix of this size with these rows.
@@ -91,3 +91,18 @@ band_row offset values i =
   let r = negative_part offset in
   let k = i - r in
   cond (leb r i && ltb k (length values)) [ (positive_part offset + k, item values k) ] []
+
+abbrev pub expanded : ℕ → Row → Row → Row
+expanded stride [] right = []
+expanded stride (e ∷ left) right =
+  shifted (e.0 * stride) (scaled e.1 right) ++ expanded stride left right
+
+abbrev pub kronecker_row : matrix-Sparse → matrix-Sparse → ℕ → Row
+kronecker_row a b i = expanded b.width (row a (i / length b.ends)) (row b (i % length b.ends))
+
+abbrev pub kronecker_fault : matrix-Sparse → matrix-Sparse → ℕ → Option matrix-Error
+kronecker_fault a b limit =
+  let rows = length a.ends * length b.ends in
+  let count = length a.entries * length b.entries in
+  let bytes = rows * 8 + count * 16 in
+  needs matrix-Error.Shape (ltb (a.width * b.width) (2 ^ 64) && leb bytes limit && ltb bytes (2 ^ 63))

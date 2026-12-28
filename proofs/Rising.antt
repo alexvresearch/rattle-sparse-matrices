@@ -1,9 +1,10 @@
 from Rattle.core.specs.Lemmas.Auto use auto
-from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
-from Rattle.sparse.specs use Entry, Row, all_below, all_inside, below, combine, cross, exceeds, find, picked_cols, put_entry, gathered, hot_at, hot_row, at, part, pruned, rises, scaled, shifted, weighed
+from Prim.Native.Nat use ℕ, ◌*◌, suc, zero, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from Rattle.sparse.specs use Entry, Row, expanded, all_below, all_inside, below, combine, cross, exceeds, find, picked_cols, put_entry, gathered, hot_at, hot_row, at, part, pruned, rises, scaled, shifted, weighed
 from RattleGenerated.Prelude use None, Option, Some
 from RattleIeee.Float use Float
 from native.Bool use leb, ltb
+from native.Nat use mul-le-mul_right, suc-mul
 from native.List use get_elem?, get_or, length
 from std.Bool use Bool, false, true
 from std.List use List, [], ◌++◌, ◌∷◌
@@ -145,3 +146,29 @@ moved-rises by from width wide row start end up = let moved = shifted-rises by 0
 
 pub same-width : (width other : ℕ) (row : Row) → width ≡ other → rises 0 width row ≡ true → rises 0 other row ≡ true
 same-width width other row same up = subst (λ w. rises 0 w row ≡ true) same up
+
+-- Each block ends before the next block begins, even with empty columns.
+pub expanded-rises : (low width stride : ℕ) (left right : Row)
+  → rises low width left ≡ true → rises 0 stride right ≡ true
+  → rises (low * stride) (width * stride) (expanded stride left right) ≡ true
+expanded-rises low width stride [] right one two = refl
+expanded-rises low width stride (e ∷ left) right one two =
+  let start = e.0 * stride in
+  let stop = (e.0 + 1) * stride in
+  let chunk = shifted start (scaled e.1 right) in
+  let higher : low ≤ e.0 = grind only one in
+  let fits : e.0 + 1 ≤ width = grind only one in
+  let next = suc-mul e.0 stride in
+  let front = moved-rises start start stride stop (scaled e.1 right) refl (omega only next)
+        (scaled-rises e.1 0 stride right two) in
+  let rest = expanded-rises (e.0 + 1) width stride left right (grind only one) two in
+  from-less (low * stride) start (width * stride) (chunk ++ expanded stride left right)
+    (mul-le-mul_right stride higher)
+    (joined-rises start stop (width * stride) chunk (expanded stride left right)
+      (omega only next) (mul-le-mul_right stride fits) front rest)
+
+pub below-more : (low high : ℕ) (row : Row)
+  → low ≤ high → below low row ≡ true → below high row ≡ true
+below-more low high [] large ok = refl
+below-more low high (e ∷ rest) large ok =
+  let tail = below-more low high rest large (grind only ok) in grind only (tail, large, ok)

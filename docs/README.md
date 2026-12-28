@@ -26,6 +26,29 @@ assert_eq!(orders.get(0, 0), Some(3.0));
 A matrix can't be changed cell by cell. Collect the triplets first, or `add`
 another matrix.
 
+## Build a grid operator
+
+On `main` (unreleased), `a.kronecker(&b, limit)` replaces each stored
+entry in `a` with a scaled copy of `b`. For a grid with two rows and
+three columns, the [grid example](../examples/grid.rt) repeats a three-point
+operator along each row with `Sparse::identity(2).kronecker(&x, 272)`.
+Adding `y.kronecker(&Sparse::identity(3), 240)` couples adjacent rows.
+The [SciPy check](../tests/scipy_grid.py) applies the same stencil.
+
+If `b` has `m` rows and `n` columns, stored entries `a[i,j]` and `b[k,l]`
+produce a stored entry at `(i*m + k, j*n + l)`. Each row visits the stored
+columns of `a` in order, then those of `b` in order within each block.
+Absent entries produce no products. Explicit zeros participate in ordinary
+`f64` multiplication, including the sign of zero and NaN for zero times
+infinity. NaNs are canonicalized. No product is dropped.
+
+The row count, column count and stored count are each the product of the
+corresponding input counts. Even an empty result must have representable
+dimensions. Before allocating, the method checks those counts and the
+payload of `8 * rows + 16 * stored` bytes. Overflow or a payload above
+`limit` or `i64::MAX` returns `Error::Shape`. Allow extra memory for the
+inputs, allocator overhead and spare capacity. Each call has its own limit.
+
 ## Build an offset diagonal
 
 On `main` (unreleased), use

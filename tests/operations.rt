@@ -66,6 +66,13 @@ fn one_case(dice: &mut Dice) {
     let b = Full::random(dice, rows, cols, share);
     let (sa, sb) = (a.sparse(), b.sparse());
     same(&sa, &a);
+    let count = sa.entries().len() * sb.entries().len();
+    let bytes = 8 * rows * rows + 16 * count;
+    let blocks = sa.kronecker(&sb, bytes).unwrap();
+    assert_eq!(blocks.entries().len(), count);
+    same(&blocks, &build(rows * rows, cols * cols, |i, j| {
+        a.at(i / rows, j / cols) * b.at(i % rows, j % cols)
+    }));
     same(&sa.add(&sb).unwrap(), &build(rows, cols, |i, j| a.at(i, j) + b.at(i, j)));
     same(&sa.subtract(&sb).unwrap(), &build(rows, cols, |i, j| a.at(i, j) - b.at(i, j)));
     same(&sa.combine(2.0, &sb, -3.0).unwrap(), &build(rows, cols, |i, j| 2.0 * a.at(i, j) - 3.0 * b.at(i, j)));
@@ -682,6 +689,7 @@ fn main() {
     columns();
     append_rows();
     offset_diagonals();
+    kronecker();
     transpose_blocks();
     compressed_columns();
     signed_boundaries();
@@ -697,4 +705,34 @@ fn main() {
     zero_weights();
     finite_results();
     println!("operations ok");
+}
+
+fn kronecker() {
+    let a = Sparse::from_dense(2, 3, &[2.0, 0.0, -1.0, 0.0, 0.0, 0.0]).unwrap();
+    let b = Sparse::from_dense(2, 1, &[3.0, -4.0]).unwrap();
+    let product = a.kronecker(&b, 96).unwrap();
+    assert_eq!(product.offsets(), vec![0, 2, 4, 4, 4]);
+    assert_eq!(product.columns(), vec![0, 2, 0, 2]);
+    assert_eq!(product.values(), vec![6.0, -3.0, -8.0, 4.0]);
+    assert_eq!(a.kronecker(&b, 95), Err(Error::Shape));
+    let row = Sparse::new(4, vec![2], vec![(1, -0.0), (3, 3.0)]).unwrap();
+    let col = Sparse::from_diagonal(&[2.0, f64::INFINITY]);
+    let pairs = row.kronecker(&col, 80).unwrap();
+    assert_eq!(pairs.columns(), vec![2, 6, 3, 7]);
+    let values = pairs.values();
+    assert_eq!(values[0].to_bits(), (-0.0f64).to_bits());
+    assert_eq!(values[1], 6.0);
+    assert!(values[2].is_nan());
+    assert_eq!(values[3], f64::INFINITY);
+    assert!(!pairs.is_finite());
+    let missing = Sparse::empty(1, 3).kronecker(&col, 16).unwrap();
+    assert_eq!(missing, Sparse::empty(2, 6));
+    assert_eq!(a.kronecker(&Sparse::empty(0, 7), 0), Ok(Sparse::empty(0, 21)));
+    assert_eq!(Sparse::empty(2, 0).kronecker(&b, 32), Ok(Sparse::empty(4, 0)));
+    let huge = Sparse::empty(0, usize::MAX);
+    assert_eq!(huge.kronecker(&col, usize::MAX), Err(Error::Shape));
+    assert_eq!(huge.kronecker(&b, 0), Ok(huge));
+    let far = Sparse::new(usize::MAX / 2, vec![1], vec![(usize::MAX / 2 - 1, -1.0)]).unwrap();
+    let last = far.kronecker(&col, 48).unwrap();
+    assert_eq!(last.columns(), vec![usize::MAX - 3, usize::MAX - 2]);
 }

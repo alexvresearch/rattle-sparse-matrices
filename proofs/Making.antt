@@ -3,9 +3,10 @@ mod Making {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.sparse.crate.needs {𝓁} as needs
 use Rattle.sparse.specs as specs
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.sparse.crate.proofs.Rising use all-below, at-below, combine-rises, cross-rises, from-less, gathered-rises, hot-rises, joined-rises, moved-rises, part-rises, part-stays, picked-rises, pruned-rises, same-width, scaled-rises, weighed-rises
+from Rattle.sparse.crate.proofs.Rising use all-below, expanded-rises, below-more, at-below, combine-rises, cross-rises, from-less, gathered-rises, hot-rises, joined-rises, moved-rises, part-rises, part-stays, picked-rises, pruned-rises, same-width, scaled-rises, weighed-rises
 from Rattle.sparse.crate.proofs.Tables use close, open-rows, rising
-from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌≤◌, ◌<◌, ◌^◌
+from Prim.Native.Nat use ℕ, zero, suc, ◌/◌, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌≤◌, ◌<◌, ◌^◌
+from native.Nat use div-lt_iff_lt-mul, mod-lt, mul-le-mul_right, mul-zero, suc-mul, zero-mul
 from native.List use drop, get_elem?-eq-get_or, length, take
 from std.Bool use true
 from std.List use [], append-nil, append_assoc, ◌++◌, ◌∷◌
@@ -349,3 +350,108 @@ shape-impl-Sparse-from_offset_diagonal-invariant_of-result known =
     checked = grind auto;
     rises = rising known.args.cols rows known.loop-i.invariant.built (λ i less. grind (auto, less));
   }
+
+positive-height : (i m n : ℕ) → i < m * n → 0 < n
+positive-height i m zero less = omega only (less, mul-zero m)
+positive-height i m (suc n) less = omega
+
+outer-bound : (i m n : ℕ) → i < m * n → i / n < m
+outer-bound i m n less = (div-lt_iff_lt-mul (positive-height i m n less)).1 less
+
+inner-bound : (i m n : ℕ) → i < m * n → i % n < n
+inner-bound i m n less = mod-lt i (positive-height i m n less)
+
+pub shape-impl-Sparse-kronecker-loop-i-preserved : needs.shape-impl-Sparse-kronecker-loop-i-preserved-goal
+shape-impl-Sparse-kronecker-loop-i-preserved known =
+  let rows = specs.kronecker_row known.args.self.now known.args.other.now in
+  record {
+    inside = grind auto;
+    built = close rows known.loop-i.i known.loop-i.invariant.built known.i.is (grind making) (grind making);
+  }
+
+empty-right : (stride : ℕ) (left : specs.Row) → specs.expanded stride left [] ≡ []
+empty-right stride [] = refl
+empty-right stride (e ∷ rest) = empty-right stride rest
+
+pub shape-impl-Sparse-kronecker-invariant_of-result : needs.shape-impl-Sparse-kronecker-invariant_of-result-goal
+shape-impl-Sparse-kronecker-invariant_of-result known =
+  let a = known.args.self.now in
+  let b = known.args.other.now in
+  let m = length a.ends in
+  let n = length b.ends in
+  record {
+    steps = known.loop-i.invariant.built.1;
+    checked = grind auto;
+    rises = rising known.in-Some-checked_mul.field-0 (specs.kronecker_row a b) known.loop-i.invariant.built (λ i less.
+      let first = specs.row a (i / n) in
+      let second = specs.row b (i % n) in
+      let one = known.ranges.self-invariant.rises (i / n) (outer-bound i m n (grind (auto, less))) in
+      let two = known.ranges.other-invariant.rises (i % n) (inner-bound i m n (grind (auto, less))) in
+      let sorted = expanded-rises 0 a.width b.width first second one two in
+      grind (auto, sorted, zero-mul b.width));
+  }
+
+pub rows-expand-returns-then-is_empty : needs.rows-expand-returns-then-is_empty-goal
+rows-expand-returns-then-is_empty known =
+  grind (making, empty-right known.args.stride known.args.left.now)
+
+pub rows-expand-block-requires-clause-room : needs.rows-expand-block-requires-clause-room-goal
+rows-expand-block-requires-clause-room known =
+  let c = known.in-Some.field-0.now.0 in
+  let n = known.args.stride in
+  let fits : c + 1 ≤ known.args.cols = grind auto in
+  let end = mul-le-mul_right n fits in
+  let step = suc-mul c n in
+  below-more n (2 ^ 64 - c * n) known.args.right.now (grind (auto, end, step)) (grind auto)
+
+pub shape-impl-Sparse-kronecker-nonzero_div-a : needs.shape-impl-Sparse-kronecker-nonzero_div-a-goal
+shape-impl-Sparse-kronecker-nonzero_div-a known =
+  let a = known.args.self.now in
+  let b = known.args.other.now in
+  let i = known.loop-i.i in
+  let bound = positive-height i (length a.ends) (length b.ends) (grind auto) in
+  grind (auto, bound)
+
+pub shape-impl-Sparse-kronecker-nonzero_rem-b : needs.shape-impl-Sparse-kronecker-nonzero_rem-b-goal
+shape-impl-Sparse-kronecker-nonzero_rem-b known =
+  let a = known.args.self.now in
+  let b = known.args.other.now in
+  let i = known.loop-i.i in
+  let bound = positive-height i (length a.ends) (length b.ends) (grind auto) in
+  grind (auto, bound)
+
+pub shape-impl-Sparse-kronecker-row-a-requires-clause-inside : needs.shape-impl-Sparse-kronecker-row-a-requires-clause-inside-goal
+shape-impl-Sparse-kronecker-row-a-requires-clause-inside known =
+  let a = known.args.self.now in
+  let b = known.args.other.now in
+  let i = known.loop-i.i in
+  let bound = outer-bound i (length a.ends) (length b.ends) (grind auto) in
+  grind (auto, bound)
+
+pub shape-impl-Sparse-kronecker-row-b-requires-clause-inside : needs.shape-impl-Sparse-kronecker-row-b-requires-clause-inside-goal
+shape-impl-Sparse-kronecker-row-b-requires-clause-inside known =
+  let a = known.args.self.now in
+  let b = known.args.other.now in
+  let i = known.loop-i.i in
+  let bound = inner-bound i (length a.ends) (length b.ends) (grind auto) in
+  grind (auto, bound)
+
+pub shape-impl-Sparse-kronecker-expand-requires-clause-one : needs.shape-impl-Sparse-kronecker-expand-requires-clause-one-goal
+shape-impl-Sparse-kronecker-expand-requires-clause-one known =
+  let a = known.args.self.now in
+  let b = known.args.other.now in
+  let i = known.loop-i.i in
+  let bound = outer-bound i (length a.ends) (length b.ends) (grind auto) in
+  let j = i / length b.ends in
+  let inside = all-below 0 a.width a.width (specs.row a j) (omega) (known.ranges.self-invariant.rises j bound) in
+  grind (auto, inside)
+
+pub shape-impl-Sparse-kronecker-expand-requires-clause-two : needs.shape-impl-Sparse-kronecker-expand-requires-clause-two-goal
+shape-impl-Sparse-kronecker-expand-requires-clause-two known =
+  let a = known.args.self.now in
+  let b = known.args.other.now in
+  let i = known.loop-i.i in
+  let bound = inner-bound i (length a.ends) (length b.ends) (grind auto) in
+  let j = i % length b.ends in
+  let inside = all-below 0 b.width b.width (specs.row b j) (omega) (known.ranges.other-invariant.rises j bound) in
+  grind (auto, inside)

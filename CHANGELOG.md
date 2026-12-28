@@ -2,6 +2,9 @@
 
 ## Unreleased (main)
 
+- Borrow the stored entries of a row with `Sparse::get_row`. An out-of-range
+  index returns `None`. The existing `row` still requires a valid index.
+
 - Return `Error::NonFinite` when a direct, factored or triangular solve would
   give an infinity or NaN. Triangular solves also reject infinite diagonals.
 

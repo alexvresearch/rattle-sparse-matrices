@@ -87,6 +87,13 @@ impl Sparse {
         &self.ends
     }
 
+    /// Borrow the stored pairs, or return None if the row is outside the matrix.
+    pub fn get_row(&self, i: usize) -> Option<&[(usize, f64)]>
+        ensures { specs.contents result (λ slice. slice.now) ≡ specs.row_at self.now i }
+    {
+        if i < self.rows() { Some(self.row(i)) } else { None }
+    }
+
     /// The entries of a row, as pairs of a column and a value.
     pub fn row(&self, i: usize) -> &[(usize, f64)]
         requires inside { i < length self.now.ends }

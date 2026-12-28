@@ -8,6 +8,7 @@ reference for what a sparse library covers.
 | Area | Supported | Limits |
 | --- | --- | --- |
 | Storage | Compressed rows of `f64` | For compressed columns, keep the transpose |
+| Reading | Borrow a row by index, including stored zeros | Checked access with `get_row` is unreleased on `main` |
 | Building | Triplets, CSR arrays, all cells, one-hot, diagonals | |
 | Arithmetic | Sums, both kinds of products, scaling, transposes | One thread |
 | Selecting | Rows and columns in any order, column ranges, joining, triangles | `gather_cols` is unreleased on `main` |

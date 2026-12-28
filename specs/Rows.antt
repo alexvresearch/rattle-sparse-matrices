@@ -41,6 +41,14 @@ Steps ends count = (start_of ends (length ends) ≡ count)
 abbrev pub row : matrix-Sparse → ℕ → Row
 row matrix i = row_in matrix.ends matrix.entries i
 
+mod _ {A : Type 0} where
+  abbrev pub contents : Option A → (A → Row) → Option Row
+  contents None read = None
+  contents (Some slice) read = Some (read slice)
+
+abbrev pub row_at : matrix-Sparse → ℕ → Option Row
+row_at matrix i = cond (ltb i (length matrix.ends)) (Some (row matrix i)) None
+
 -- The first rows are these.
 abbrev pub Built : List ℕ → Row → (ℕ → Row) → ℕ → Type 0
 Built ends entries rows count = (length ends ≡ count) × Steps ends (length entries)

@@ -1,0 +1,32 @@
+//! Count items in one order without visiting every product.
+
+use sparse::Sparse;
+
+fn items(orders: &Sparse, number: usize) -> Option<f64> {
+    let row = match orders.get_row(number) {
+        Some(row) => row,
+        None => return None,
+    };
+    let mut total = 0.0;
+    for (_, quantity) in row { total += *quantity; }
+    Some(total)
+}
+
+fn main() {
+    let sales = [(2, 3, 1.0), (0, 2, 1.0), (2, 0, 2.0), (0, 0, 1.0), (0, 0, 2.0)];
+    let orders = Sparse::from_triplets(3, 4, &sales).unwrap();
+    assert_eq!(orders.get_row(0), Some(orders.row(0)));
+    assert!(orders.get_row(1).unwrap().is_empty());
+    assert_eq!(orders.get_row(3), None);
+
+    assert_eq!(items(&orders, 0), Some(4.0));
+    assert_eq!(items(&orders, 1), Some(0.0));
+    assert_eq!(items(&orders, 2), Some(3.0));
+    assert_eq!(items(&orders, 3), None);
+    for number in 0..4 {
+        match items(&orders, number) {
+            Some(total) => println!("Order {} has {} items", number, total),
+            None => println!("Unknown order {}", number),
+        }
+    }
+}

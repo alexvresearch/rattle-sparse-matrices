@@ -26,6 +26,22 @@ assert_eq!(orders.get(0, 0), Some(3.0));
 A matrix can't be changed cell by cell. Collect the triplets first, or `add`
 another matrix.
 
+## Read one order
+
+On `main` (unreleased), use `get_row` when a customer supplies an order
+number. It borrows the stored pairs in increasing column order without
+copying them. For the orders above, order 1 exists but has no items.
+
+```rust
+assert_eq!(orders.get_row(0), Some(orders.row(0)));
+assert!(orders.get_row(1).unwrap().is_empty());
+assert_eq!(orders.get_row(3), None);
+```
+
+See [order totals](../examples/orders.rt) for a calculation that visits only
+the stored products. If you already know the index is valid, `row(i)`
+returns the slice directly.
+
 ## Select columns
 
 On `main` (unreleased), `gather_cols` takes product numbers in report order.

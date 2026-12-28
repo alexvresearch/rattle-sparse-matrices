@@ -119,4 +119,5 @@ Run `./run prove` in the library checkout to check it.
 ## Call the library from proved code
 
 The same target works in a proved library. Only `row(i)` has a condition: the row
-must exist. To name terms from the contracts, use `Rattle.sparse.specs`.
+must exist. On `main`, `get_row(i)` accepts any index and returns `None` for
+a missing row. To name terms from the contracts, use `Rattle.sparse.specs`.

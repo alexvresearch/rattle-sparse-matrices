@@ -21,6 +21,7 @@ helps to choose a solver.
 | --- | --- |
 | `rows()`, `cols()`, `count()` | The size, and how many entries are stored. A stored zero counts. |
 | `get(row, col)` | The cell, or `None` outside the matrix. |
+| `get_row(i)` | On `main` (unreleased), borrow the same pairs as `row(i)` in constant time. Returns `Some` with an empty slice for an empty row and `None` outside the matrix. |
 | `row(i)` | The `(column, value)` pairs of a row, columns rising. **It panics if there is no such row**, like an index. |
 | `entries()`, `ends()` | All pairs, and where each row ends in them. |
 | `offsets()`, `columns()`, `values()` | The arrays that `from_arrays` takes. |

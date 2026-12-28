@@ -12,7 +12,7 @@ reference for what a sparse library covers.
 | Building | Triplets, CSR arrays, all cells, one-hot, diagonals | Signed 32-bit and 64-bit CSR import, unsigned 32-bit import, export and payload size are unreleased on `main`. |
 | Incremental construction | Append sorted rows or collect unsorted triplet batches on `main` (unreleased) | Batches stay in memory until assembly. No disk spill. |
 | Matrix Market | Read general and symmetric coordinate patterns on `main` (unreleased) | [Strict text layout](docs/README.md#read-matrix-market-patterns), read only |
-| Diagonals | Square main diagonal and rectangular offset diagonals | Offset diagonals are unreleased on `main`. |
+| Diagonals | Square main diagonal, rectangular offset diagonals and [DIA import](docs/README.md#import-padded-diagonals) | Offset diagonals and full-width DIA import are unreleased on `main`. |
 | Kronecker products | Build compressed rows directly under a payload limit | Unreleased on `main`. Both inputs and the result must fit in memory. |
 | Row batches | [Score selected rows directly](docs/README.md#score-a-batch-of-rows) in the requested order | Single weight vector, unreleased on `main`. |
 | Arithmetic | Sums, products, scaling, transposes, forward and transpose blocks | Transpose blocks are unreleased on `main`. One thread. |
@@ -28,7 +28,7 @@ reference for what a sparse library covers.
 3. GMRES, for matrices on which BiCGSTAB breaks down.
 4. The largest and smallest eigenvalues and singular values.
 5. Several right sides at once.
-6. Diagonal and block-row interchange.
+6. DIA export and block-row interchange.
 7. Matrix Market numeric values, more input layouts and file export.
 8. A comparison with SciPy's speed.
 9. Train more linear models on sparse rows and test prediction after a process restart.

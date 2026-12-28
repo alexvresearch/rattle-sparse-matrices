@@ -2,6 +2,9 @@
 
 ## Unreleased (main)
 
+- Import full-width DIA data with `Sparse::from_dia`. In-bounds zeros stay
+  stored and values in padding are ignored.
+
 - Score a list of rows with `apply_rows`. The delivery example uses this
   to predict held-out costs without copying the test rows.
 

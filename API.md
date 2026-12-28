@@ -18,6 +18,7 @@ helps to choose a solver.
 | `Sparse::new(cols, ends, entries)` | From where each row ends, and all `(column, value)` pairs. It takes both lists over. |
 | `Sparse::one_hot(cols, indices)` | A one in each row that has a column. `None` gives an empty row. |
 | [`a.kronecker(&b, limit)`](docs/README.md#build-a-grid-operator) | On `main` (unreleased), multiply every stored pair into compressed rows within a byte limit. |
+| [`Sparse::from_dia(rows, cols, offsets, cells, limit)`](docs/README.md#import-padded-diagonals) | Read full-width DIA rows on `main` (unreleased). The limit counts both dimensions and all padded input cells. |
 | [`Sparse::from_offset_diagonal(rows, cols, offset, values, limit)`](docs/README.md#build-an-offset-diagonal) | Store a complete diagonal within a byte limit. Positive offsets start above the main diagonal (`main`). |
 | `Sparse::empty(rows, cols)`, `identity(size)`, `from_diagonal(values)` | No entries, ones on the diagonal, or these numbers there. |
 

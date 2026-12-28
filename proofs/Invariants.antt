@@ -890,3 +890,24 @@ shape-impl-Sparse-kronecker = record {
     built : specs.Built now.ends now.entries (specs.kronecker_row now.self.now now.other.now) now.i;
   };
 }
+
+abbrev pub dia-repeated : goal.dia-repeated-given {0}
+dia-repeated = record {
+  loop-item = λ now. specs.repeated now.offset now.item-iterator ≡ specs.repeated now.offset now.rest.now;
+}
+
+abbrev pub dia-unpack : goal.dia-unpack-given {0}
+dia-unpack = record {
+  loop-value = λ now. record {
+    size : now.j + length now.value-iterator ≡ length now.band.now;
+    same : specs.unpad now.rows now.r now.c now.j now.value-iterator now.items.old
+      ≡ specs.unpad now.rows now.r now.c 0 now.band.now now.args.items.old;
+  };
+}
+
+abbrev pub dia-decode : goal.dia-decode-given {0}
+dia-decode = record {
+  loop-remaining-measure = λ now. length now.remaining;
+  loop-remaining = λ now. specs.dia_rows now.rows now.cols now.remaining.now now.values.now now.items
+    ≡ specs.dia_rows now.rows now.cols now.offsets.now now.cells.now [];
+}

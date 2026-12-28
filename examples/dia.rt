@@ -1,0 +1,18 @@
+//! Import the full-width data rows and offsets of a SciPy DIA difference operator.
+use sparse::Sparse;
+
+fn main() {
+    // Column zero of the upper diagonal and column four of the main diagonal
+    // are padding. Neither sentinel contributes to the four differences.
+    let offsets = [1i64, 0];
+    let data = [
+        99., 1., 1., 1., 1.,
+        -1., -1., -1., -1., 99.,
+    ];
+    let difference = Sparse::from_dia(4, 5, &offsets, &data, 19).unwrap();
+    assert_eq!(difference.count(), 8);
+    let samples = [2., 5., 8., 7., 9.];
+    let slopes = difference.apply(&samples).unwrap();
+    assert_eq!(slopes, vec![3., 3., -1., 2.]);
+    for slope in &slopes { println!("{}", *slope); }
+}

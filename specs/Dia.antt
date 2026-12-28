@@ -1,0 +1,37 @@
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌^◌
+from Rattle.sparse.specs.Moving use Triple
+from Rattle.sparse.types use matrix-Error
+from RattleGenerated.Prelude use Err, Ok, Result
+from RattleIeee.Float use Float
+from RattleIntegers.Integer use eqb_ℤ, negative_part, positive_part, ℤ
+from native.Bool use eqb, leb, ltb
+from native.List use drop, length, take
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+
+abbrev pub repeated : ℤ → List ℤ → Bool
+repeated offset [] = false
+repeated offset (x ∷ rest) = cond (eqb_ℤ x offset) true (repeated offset rest)
+
+-- Starting at (r,c), the value in column j belongs to row r + j - c.
+abbrev pub unpad : ℕ → ℕ → ℕ → ℕ → List Float → List Triple → List Triple
+unpad rows r c j [] acc = acc
+unpad rows r c j (x ∷ rest) acc =
+  let next = cond (leb c j && ltb (r + (j - c)) rows) (acc ++ [ (r + (j - c), j, x) ]) acc in
+  unpad rows r c (j + 1) rest next
+
+abbrev pub dia_rows : ℕ → ℕ → List ℤ → List Float → List Triple → Result (List Triple) matrix-Error
+dia_rows rows cols [] cells acc = cond (eqb (length cells) 0) (Ok acc) (Err matrix-Error.Layout)
+dia_rows rows cols (d ∷ rest) cells acc =
+  let r = negative_part d in
+  let c = positive_part d in
+  cond (leb rows r || leb cols c) (Err matrix-Error.Index)
+    (cond (ltb (length cells) cols || repeated d rest) (Err matrix-Error.Layout)
+      (dia_rows rows cols rest (drop cols cells) (unpad rows r c 0 (take cols cells) acc)))
+
+abbrev pub dia_input : ℕ → ℕ → List ℤ → List Float → ℕ → Result (List Triple) matrix-Error
+dia_input rows cols offsets cells limit =
+  let units = rows + cols + length cells in
+  cond (leb units limit && ltb units (2 ^ 57))
+    (cond (eqb (cols * length offsets) (length cells)) (dia_rows rows cols offsets cells []) (Err matrix-Error.Layout))
+    (Err matrix-Error.Shape)

@@ -11,7 +11,7 @@ ghost { from std.List use [], ◌∷◌, ◌++◌ };
 ghost { from std.Path use ◌≡◌ };
 
 // Subtract one before negation so the smallest signed offset also fits.
-fn diagonal_start(offset: i64) -> (usize, usize)
+pub(crate) fn diagonal_start(offset: i64) -> (usize, usize)
     ensures { result ≡ (negative_part offset, positive_part offset) }
 {
     if offset < 0 { ((-(offset + 1)) as usize + 1, 0) } else { (0, offset as usize) }

@@ -1,8 +1,7 @@
 -- The supported Matrix Market banners, including the line feed.
 from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌*◌, ◌^◌
-from Rattle.sparse.specs.Moving use Triple, added, triplet_fault
+from Rattle.sparse.specs.Moving use Triple, TripletsRead
 from Rattle.sparse.specs.Numbers use one
-from Rattle.sparse.specs.Shapes use Gives
 from Rattle.sparse.types use matrix-Error, matrix-Sparse
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
 from native.Bool use eqb, leb, ltb
@@ -61,10 +60,6 @@ market_records (suc left) rows cols sym limit bytes acc =
         (cond (leb limit (length acc) || (mirror && leb limit (length acc + 1))) (Err matrix-Error.Shape)
           (market_records left rows cols sym limit pair.3 both))))
 
-abbrev pub MarketRead : ℕ → ℕ → Result (List Triple) matrix-Error → Result matrix-Sparse matrix-Error → Type 0
-MarketRead rows cols (Err e) result = result ≡ Err e
-MarketRead rows cols (Ok items) result = Gives (triplet_fault rows cols items) rows cols (λ i. added cols i items) result
-
 abbrev pub layout : Bool → ℕ → ℕ → List ℕ → ℕ × ℕ × Result (List Triple) matrix-Error
 layout sym extent limit bytes =
   let r = field 32 (comments false bytes) in
@@ -82,4 +77,4 @@ market_file bytes extent limit =
       (layout true extent limit (drop 51 bytes)) (0, 0, Err matrix-Error.Layout))
 
 abbrev pub PatternRead : (ℕ × ℕ × Result (List Triple) matrix-Error) → Result matrix-Sparse matrix-Error → Type 0
-PatternRead info = MarketRead info.0 info.1 info.2
+PatternRead info = TripletsRead info.0 info.1 info.2

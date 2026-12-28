@@ -11,6 +11,7 @@
 mod arithmetic;
 mod build;
 mod csc;
+mod dia;
 mod factor;
 mod market;
 mod matrix;

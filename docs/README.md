@@ -49,6 +49,41 @@ payload of `8 * rows + 16 * stored` bytes. Overflow or a payload above
 `limit` or `i64::MAX` returns `Error::Shape`. Allow extra memory for the
 inputs, allocator overhead and spare capacity. Each call has its own limit.
 
+## Import padded diagonals
+
+On `main` (unreleased), `Sparse::from_dia(rows, cols, offsets, cells, limit)`
+accepts a SciPy DIA array with one full-width data row per signed `i64`
+offset. Pass the offsets in their original order and flatten the data in
+row-major order. For an array `a` in Python, check that
+`a.data.shape == (len(a.offsets), a.shape[1])` before copying
+`a.offsets.tolist()` and `a.data.ravel(order="C").tolist()`. Shorter or
+longer data rows need to be adjusted to the full column count first.
+
+For offset `d`, slot `j` goes to matrix row `j - d` and column `j`.
+Slots outside the matrix are padding and their values are ignored. Every
+slot inside the matrix is stored, including signed zeros. For example,
+the [difference operator](../examples/dia.rt) uses these two padded rows
+for a 4 by 5 matrix.
+
+```rust
+let data = [99., 1., 1., 1., 1., -1., -1., -1., -1., 99.];
+let difference = Sparse::from_dia(4, 5, &[1, 0], &data, 19).unwrap();
+```
+
+Both 99s are padding. The [SciPy check](../tests/scipy_dia.py) uses the
+same inputs. For a single unpadded diagonal, use `from_offset_diagonal`.
+
+The limit counts `rows + cols + cells.len()`, including padding. The sum
+must fit the limit and be below `2^57` to leave room for triplet storage
+and vector growth. A size violation returns `Error::Shape`. This budget
+counts elements. The triplet conversion also needs temporary arrays, so
+allow extra memory. Duplicate checking compares each offset with the
+remaining offsets and takes quadratic time in the number of bands.
+
+A data length other than `cols * offsets.len()` or a duplicate offset
+gives `Error::Layout`. Each offset must intersect the matrix or the call
+returns `Error::Index`. Use empty offsets and data for an empty axis.
+
 ## Build an offset diagonal
 
 On `main` (unreleased), use

@@ -1,0 +1,63 @@
+//! Read full-width DIA rows. The position in each band is the matrix column.
+
+use crate::matrix::{Error, Sparse};
+use crate::shape::diagonal_start;
+
+ghost { from std.List use [] };
+ghost { from std.Path use ◌≡◌ };
+
+fn repeated(offset: i64, rest: &[i64]) -> bool
+    ensures { result ≡ specs.repeated offset rest.now }
+{
+    for item in rest { if *item == offset { return true; } }
+    false
+}
+
+fn unpack(rows: usize, r: usize, c: usize, band: &[f64], items: &mut Vec<(usize, usize, f64)>)
+    ensures { items.new ≡ specs.unpad rows r c 0 band.now items.old }
+{
+    let mut j = 0usize;
+    for value in band {
+        if j >= c && r < rows && j - c < rows - r {
+            items.push((r + (j - c), j, *value));
+        }
+        j += 1;
+    }
+}
+
+fn decode(rows: usize, cols: usize, offsets: &[i64], cells: &[f64]) -> Result<Vec<(usize, usize, f64)>, Error>
+    ensures { result ≡ specs.dia_rows rows cols offsets.now cells.now [] }
+{
+    let mut items = Vec::new();
+    let mut remaining = offsets;
+    let mut values = cells;
+    while let Some((offset, rest)) = remaining.split_first() {
+        let (r, c) = diagonal_start(*offset);
+        if r >= rows || c >= cols { return Err(Error::Index); }
+        if values.len() < cols || repeated(*offset, rest) { return Err(Error::Layout); }
+        let (band, tail) = values.split_at(cols);
+        unpack(rows, r, c, band, &mut items);
+        remaining = rest;
+        values = tail;
+    }
+    if !values.is_empty() { return Err(Error::Layout); }
+    Ok(items)
+}
+
+impl Sparse {
+    /// Read one padded row of length cols per unique offset, in any order.
+    /// The limit counts rows + cols + cells.len(), including padding.
+    pub fn from_dia(rows: usize, cols: usize, offsets: &[i64], cells: &[f64], limit: usize) -> Result<Sparse, Error>
+        ensures { specs.TripletsRead rows cols (specs.dia_input rows cols offsets.now cells.now limit) result }
+    {
+        let Some(axes) = rows.checked_add(cols) else { return Err(Error::Shape); };
+        let Some(units) = axes.checked_add(cells.len()) else { return Err(Error::Shape); };
+        // Leave room for the 24-byte triplets and vector growth on a 64-bit target.
+        if units > limit || units >= (1usize << 57) { return Err(Error::Shape); }
+        if cols.checked_mul(offsets.len()) != Some(cells.len()) { return Err(Error::Layout); }
+        match decode(rows, cols, offsets, cells) {
+            Ok(items) => Sparse::from_triplets(rows, cols, &items),
+            Err(error) => Err(error),
+        }
+    }
+}

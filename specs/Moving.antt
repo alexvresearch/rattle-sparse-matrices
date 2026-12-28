@@ -2,7 +2,7 @@
 from Prim.Native.Nat use ℕ, suc, zero, ◌+◌
 from Rattle.sparse.specs.Numbers use plus
 from Rattle.sparse.specs.Rows use Row, find, row, row_in
-from Rattle.sparse.specs.Shapes use needs
+from Rattle.sparse.specs.Shapes use Gives, needs
 from Rattle.sparse.specs.Vectors use flat
 from Rattle.sparse.types use build-TripletBuilder, matrix-Error, matrix-Sparse
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
@@ -103,3 +103,7 @@ crossed ends entries n = flat n (λ i. turned i (row_in ends entries i))
 
 abbrev pub crossing : List ℕ → Row → List Triple
 crossing ends entries = crossed ends entries (length ends)
+
+abbrev pub TripletsRead : ℕ → ℕ → Result (List Triple) matrix-Error → Result matrix-Sparse matrix-Error → Type 0
+TripletsRead rows cols (Err e) result = result ≡ Err e
+TripletsRead rows cols (Ok items) result = Gives (triplet_fault rows cols items) rows cols (λ i. added cols i items) result

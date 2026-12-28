@@ -19,3 +19,6 @@ pub from Rattle.sparse.specs.Factors use *
 
 pub mod Market
 pub from Rattle.sparse.specs.Market use *
+
+pub mod Dia
+pub from Rattle.sparse.specs.Dia use *

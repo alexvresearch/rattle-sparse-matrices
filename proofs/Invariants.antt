@@ -5,7 +5,7 @@ use Rattle.sparse.specs as specs
 from Rattle.sparse.crate.proofs.Emitting use Emitted
 from Rattle.sparse.crate.proofs.Placing use Placed
 from RattleGenerated.Prelude use None
-from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
+from Prim.Native.Nat use ℕ, suc, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
 from native.List use drop, length, take
 from std.Bool use true, ◌&&◌
 from std.List use List, [], ◌∷◌, ◌++◌
@@ -370,40 +370,65 @@ abbrev pub build-scatter : goal.build-scatter-given {0}
 build-scatter = record {
   loop-key = λ now. record {
     size : length now.places ≡ now.height;
-    inside : specs.keys now.height now.key-iterator ≡ true;
-    counts : (i : ℕ) → i < now.height → specs.at now.places i + length (specs.picked i now.key-iterator) ≡ length (specs.picked i now.items.now);
+    inside : specs.keys now.height (specs.swapped now.key-iterator) ≡ true;
+    counts : (i : ℕ) → i < now.height → specs.at now.places i + length (specs.picked i (specs.swapped now.key-iterator)) ≡ length (specs.picked i (specs.swapped now.items.now));
   };
   loop-i-measure = λ now. now.height - now.i;
   loop-i = λ now. record {
     inside : now.i ≤ now.height;
     size : length now.places ≡ now.height;
-    total : now.total ≡ specs.before now.i now.items.now;
-    done : (i : ℕ) → i < now.i → specs.at now.places i ≡ specs.before i now.items.now;
-    counts : (i : ℕ) → now.i ≤ i → i < now.height → specs.at now.places i ≡ length (specs.picked i now.items.now);
+    total : now.total ≡ specs.before now.i (specs.swapped now.items.now);
+    done : (i : ℕ) → i < now.i → specs.at now.places i ≡ specs.before i (specs.swapped now.items.now);
+    counts : (i : ℕ) → now.i ≤ i → i < now.height → specs.at now.places i ≡ length (specs.picked i (specs.swapped now.items.now));
   };
-  loop-key-2 = λ now. record {
-    inside : specs.keys now.height now.key-iterator ≡ true;
-    placed : (done : List specs.Triple) × (done ++ now.key-iterator ≡ now.items.now) × Placed now.height now.items.now done now.places now.output;
+  loop-other = λ now. record {
+    inside : specs.keys now.height (specs.swapped now.other-iterator) ≡ true;
+    placed : (done : List specs.Triple) × (done ++ (specs.swapped now.other-iterator) ≡ (specs.swapped now.items.now)) × Placed now.height (specs.swapped now.items.now) done now.places now.output;
+  };
+}
+
+abbrev pub build-flip : goal.build-flip-given {0}
+build-flip = record {
+  loop-key = λ now. record {
+    size : length now.places ≡ now.height;
+    inside : specs.keys now.height (specs.turned 0 now.key-iterator) ≡ true;
+    counts : (i : ℕ) → i < now.height → specs.at now.places i + length (specs.picked i (specs.turned 0 now.key-iterator)) ≡ length (specs.picked i (specs.crossing now.ends.now now.entries.now));
+  };
+  loop-i-measure = λ now. now.height - now.i;
+  loop-i = λ now. record {
+    inside : now.i ≤ now.height;
+    size : length now.places ≡ now.height;
+    total : now.total ≡ specs.before now.i (specs.crossing now.ends.now now.entries.now);
+    done : (i : ℕ) → i < now.i → specs.at now.places i ≡ specs.before i (specs.crossing now.ends.now now.entries.now);
+    counts : (i : ℕ) → now.i ≤ i → i < now.height → specs.at now.places i ≡ length (specs.picked i (specs.crossing now.ends.now now.entries.now));
+  };
+  loop-row-measure = λ now. length now.ends - now.row;
+  loop-row = λ now. record {
+    inside : now.row ≤ length now.ends.now;
+    placed : Placed now.height (specs.crossing now.ends.now now.entries.now) (specs.crossed now.ends.now now.entries.now now.row) now.places now.output;
+  };
+  loop-col = λ now. record {
+    size : length now.places ≡ now.height;
+    inside : specs.keys now.height (specs.turned now.row now.col-iterator) ≡ true;
+    placed : (done : List specs.Triple) × (done ++ specs.turned now.row now.col-iterator ≡ specs.crossed now.ends.now now.entries.now (suc now.row))
+      × Placed now.height (specs.crossing now.ends.now now.entries.now) done now.places now.output;
   };
 }
 
 abbrev pub build-turn : goal.build-turn-given {0}
-build-turn = record { loop-at = λ now. now.output.old ++ specs.turned now.i now.at-iterator ≡ now.args.output.old ++ specs.turned now.i now.row.now; }
+build-turn = record { loop-at = λ now. now.output.old ++ specs.swapped (specs.turned now.i now.at-iterator) ≡ now.args.output.old ++ specs.swapped (specs.turned now.i now.row.now); }
 
 abbrev pub build-unroll : goal.build-unroll-given {0}
 build-unroll = record {
   loop-i-measure = λ now. length now.ends - now.i;
   loop-i = λ now. record {
     inside : now.i ≤ length now.ends.now;
-    built : now.output ≡ specs.flat now.i (λ i. specs.turned i (specs.row_in now.ends.now now.entries.now i));
+    built : now.output ≡ specs.swapped (specs.flat now.i (λ i. specs.turned i (specs.row_in now.ends.now now.entries.now i)));
   };
 }
 
 abbrev pub build-fits : goal.build-fits-given {0}
 build-fits = record { loop-row = λ now. specs.fits now.rows now.cols now.row-iterator ≡ specs.fits now.rows now.cols now.items.now; }
-
-abbrev pub build-swap : goal.build-swap-given {0}
-build-swap = record { loop-row = λ now. now.output ++ specs.swapped now.row-iterator ≡ specs.swapped now.items.now; }
 
 abbrev pub build-merge : goal.build-merge-given {0}
 build-merge = record { loop-next = λ now. now.output.old ++ specs.joined now.at now.sum now.next-iterator ≡ now.args.output.old ++ specs.merged now.row.now; }

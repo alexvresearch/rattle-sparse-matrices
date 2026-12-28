@@ -1,6 +1,8 @@
 # Benchmarks
 
-[Latest comparison · Checking stored values once per matrix](workload-finite.md)
+[Latest comparison · Building a sparse catalog from triplets](workload-triplets.md)
+
+[Previous comparison · Checking stored values once per matrix](workload-finite.md)
 
 [Previous comparison · Skipping finite rows with zero weight](workload-zero.md)
 

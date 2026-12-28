@@ -1,6 +1,6 @@
 # Walking sparse rows in pairs
 
-[Latest comparison · Checking stored values once per matrix](workload-finite.md)
+[Latest comparison · Building a sparse catalog from triplets](workload-triplets.md)
 
 The [vector routines](../src/vectors.rt) consume up to two stored
 entries on each pass through a row. The second update uses the result

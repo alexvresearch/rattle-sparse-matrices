@@ -9,14 +9,14 @@ ghost { from std.Bool use true };
 ghost { from std.List use ◌++◌ };
 ghost { from std.Path use ◌≡◌ };
 
-/// Put each value in the row that its first number names, in the order they
-/// come. It counts how long each row is, and so takes one pass more.
+/// Group triplets by column, preserving input order within each column.
+/// Count first so the second pass writes directly to the final positions.
 fn scatter(height: usize, items: &[(usize, usize, f64)]) -> (Vec<usize>, Vec<(usize, f64)>)
-    requires inside { specs.keys height items.now ≡ true }
-    ensures { specs.Built result.0 result.1 (λ i. specs.picked i items.now) height }
+    requires inside { specs.keys height (specs.swapped items.now) ≡ true }
+    ensures { specs.Built result.0 result.1 (λ i. specs.picked i (specs.swapped items.now)) height }
 {
     let mut places = vec![0usize; height];
-    for (key, _, _) in items { places[*key] += 1; }
+    for (_, key, _) in items { places[*key] += 1; }
     let mut total = 0usize;
     let mut i = 0usize;
     while i < height {
@@ -26,7 +26,7 @@ fn scatter(height: usize, items: &[(usize, usize, f64)]) -> (Vec<usize>, Vec<(us
         i += 1;
     }
     let mut output = vec![(0usize, 0.0f64); items.len()];
-    for (key, other, value) in items {
+    for (other, key, value) in items {
         let at = places[*key];
         output[at] = (*other, *value);
         places[*key] = at + 1;
@@ -34,17 +34,48 @@ fn scatter(height: usize, items: &[(usize, usize, f64)]) -> (Vec<usize>, Vec<(us
     (places, output)
 }
 
-/// The entries of one row, each with its column first.
-fn turn(row: &[(usize, f64)], i: usize, output: &mut Vec<(usize, usize, f64)>)
-    ensures { output.new ≡ output.old ++ specs.turned i row.now }
+/// Scatter compressed rows without materializing a triplet for each entry.
+/// A row can contain repeated keys until the final merge in from_triplets.
+fn flip(height: usize, ends: &[usize], entries: &[(usize, f64)]) -> (Vec<usize>, Vec<(usize, f64)>)
+    requires steps { specs.Steps ends.now (length entries.now) }
+    requires inside { specs.keys height (specs.crossing ends.now entries.now) ≡ true }
+    ensures { specs.Built result.0 result.1 (λ c. specs.picked c (specs.crossing ends.now entries.now)) height }
 {
-    for (at, value) in row { output.push((*at, i, *value)); }
+    let mut places = vec![0usize; height];
+    for (key, _) in entries { places[*key] += 1; }
+    let mut total = 0usize;
+    let mut i = 0usize;
+    while i < height {
+        let count = places[i];
+        places[i] = total;
+        total += count;
+        i += 1;
+    }
+    let mut output = vec![(0usize, 0.0f64); entries.len()];
+    let mut row = 0usize;
+    while row < ends.len() {
+        let start = start_of(ends, row);
+        for (col, value) in &entries[start..][..end_of(ends, row) - start] {
+            let at = places[*col];
+            output[at] = (row, *value);
+            places[*col] = at + 1;
+        }
+        row += 1;
+    }
+    (places, output)
 }
 
-/// All entries, each with its column first.
+/// The entries of one row, each with its row first.
+fn turn(row: &[(usize, f64)], i: usize, output: &mut Vec<(usize, usize, f64)>)
+    ensures { output.new ≡ output.old ++ specs.swapped (specs.turned i row.now) }
+{
+    for (at, value) in row { output.push((i, *at, *value)); }
+}
+
+/// All entries, each with its row first.
 fn unroll(ends: &[usize], entries: &[(usize, f64)]) -> Vec<(usize, usize, f64)>
     requires steps { specs.Steps ends.now (length entries.now) }
-    ensures { result ≡ specs.flat (length ends.now) (λ i. specs.turned i (specs.row_in ends.now entries.now i)) }
+    ensures { result ≡ specs.swapped (specs.crossing ends.now entries.now) }
 {
     let mut output = Vec::with_capacity(entries.len());
     let mut i = 0usize;
@@ -62,15 +93,6 @@ fn fits(rows: usize, cols: usize, items: &[(usize, usize, f64)]) -> bool
 {
     for (row, col, _) in items { if *row >= rows || *col >= cols { return false; } }
     true
-}
-
-/// The same triplets with the column first.
-fn swap(items: &[(usize, usize, f64)]) -> Vec<(usize, usize, f64)>
-    ensures { result ≡ specs.swapped items.now }
-{
-    let mut output = Vec::with_capacity(items.len());
-    for (row, col, value) in items { output.push((*col, *row, *value)); }
-    output
 }
 
 /// Add up neighbours that have the same column.
@@ -97,8 +119,7 @@ impl Sparse {
     pub fn transpose(&self) -> Sparse
         ensures { specs.Is self.now.width (length self.now.ends) (λ col. specs.column self.now col) result }
     {
-        let items = unroll(&self.ends, &self.entries);
-        let (ends, entries) = scatter(self.width, &items);
+        let (ends, entries) = flip(self.width, &self.ends, &self.entries);
         Sparse { width: self.rows(), ends, finite: all_finite(&entries), entries }
     }
 
@@ -108,8 +129,8 @@ impl Sparse {
         ensures { specs.Gives (specs.triplet_fault rows cols items.now) rows cols (λ i. specs.added cols i items.now) result }
     {
         if !fits(rows, cols, items) { return Err(Error::Index); }
-        let (turned_ends, turned) = scatter(cols, &swap(items));
-        let (all_ends, all) = scatter(rows, &unroll(&turned_ends, &turned));
+        let (turned_ends, turned) = scatter(cols, items);
+        let (all_ends, all) = flip(rows, &turned_ends, &turned);
         let mut ends = Vec::with_capacity(rows);
         let mut entries = Vec::new();
         let mut i = 0usize;
@@ -126,6 +147,6 @@ impl Sparse {
     pub fn to_triplets(&self) -> Vec<(usize, usize, f64)>
         ensures { result ≡ specs.triplets self.now }
     {
-        swap(&unroll(&self.ends, &self.entries))
+        unroll(&self.ends, &self.entries)
     }
 }

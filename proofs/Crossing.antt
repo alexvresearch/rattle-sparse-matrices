@@ -1,0 +1,103 @@
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.sparse.specs use Row, Steps, Triple, crossed, crossing, end_of, keys, picked, row_in, start_of, turned
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from native.Bool use eqb
+from native.List use length, take, drop, take-length
+from std.Bool use Bool, false, true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌≡◌, ◌∙◌
+
+-- Erasing the source row of each logical triplet recovers the original entries.
+abbrev erase : List Triple → Row
+erase [] = []
+erase (x ∷ xs) = (x.0, x.2) ∷ erase xs
+
+erase-append : (a b : List Triple) → erase (a ++ b) ≡ erase a ++ erase b
+erase-append [] b = refl
+erase-append (x ∷ a) b = ap (λ l. (x.0, x.2) ∷ l) (erase-append a b)
+
+erase-turned : (n : ℕ) (row : Row) → erase (turned n row) ≡ row
+erase-turned n [] = refl
+erase-turned n (x ∷ row) = ap (λ l. x ∷ l) (erase-turned n row)
+
+take-more : (i j : ℕ) (xs : Row) → i ≤ j → take i xs ++ take (j - i) (drop i xs) ≡ take j xs
+take-more zero j xs less = grind only
+take-more (suc i) zero xs less = absurd (omega only less)
+take-more (suc i) (suc j) [] less = grind only
+take-more (suc i) (suc j) (x ∷ xs) less = let rest = take-more i j xs (omega only less) in grind only rest
+
+mod _ (ends : List ℕ) (entries : Row) (steps : Steps ends (length entries)) where
+  prefix : (i : ℕ) → i ≤ length ends → erase (crossed ends entries i) ≡ take (start_of ends i) entries
+  prefix zero less = refl
+  prefix (suc i) less =
+    erase-append (crossed ends entries i) (turned i (row_in ends entries i))
+    ∙ ap₂ (λ a b. a ++ b) (prefix i (omega only less)) (erase-turned i (row_in ends entries i))
+    ∙ take-more (start_of ends i) (end_of ends i) entries (steps.1 i (omega only less)).0
+
+  erased : erase (crossing ends entries) ≡ entries
+  erased = prefix (length ends) (omega) ∙ ap (λ n. take n entries) steps.0 ∙ take-length entries
+
+erase-size : (xs : List Triple) → length xs ≡ length (erase xs)
+erase-size [] = refl
+erase-size (x ∷ xs) = let rest = erase-size xs in grind only rest
+
+erase-keys : (h : ℕ) (xs : List Triple) → keys h (turned 0 (erase xs)) ≡ keys h xs
+erase-keys h [] = refl
+erase-keys h (x ∷ xs) = let rest = erase-keys h xs in grind only rest
+
+erase-count : (i : ℕ) (xs : List Triple) → length (picked i (turned 0 (erase xs))) ≡ length (picked i xs)
+erase-count i [] = refl
+erase-count i (x ∷ xs) = decide (erase-count i xs) (eqb x.0 i) refl
+  where
+    decide : length (picked i (turned 0 (erase xs))) ≡ length (picked i xs)
+      → (same : Bool) → eqb x.0 i ≡ same → length (picked i (turned 0 (erase (x ∷ xs)))) ≡ length (picked i (x ∷ xs))
+    decide rest true equal = grind only (rest, equal)
+    decide rest false differs = grind only (rest, differs)
+
+mod _ (ends : List ℕ) (entries : Row) (steps : Steps ends (length entries)) where
+  pub crossing-size : length (crossing ends entries) ≡ length entries
+  crossing-size = erase-size (crossing ends entries) ∙ ap length (erased ends entries steps)
+
+  pub crossing-keys : (h : ℕ) → keys h (turned 0 entries) ≡ keys h (crossing ends entries)
+  crossing-keys h = ap (λ l. keys h (turned 0 l)) (sym (erased ends entries steps)) ∙ erase-keys h (crossing ends entries)
+
+  pub crossing-count : (i : ℕ) → length (picked i (turned 0 entries)) ≡ length (picked i (crossing ends entries))
+  crossing-count i = ap (λ l. length (picked i (turned 0 l))) (sym (erased ends entries steps)) ∙ erase-count i (crossing ends entries)
+
+-- Every partially visited row leaves a suffix of the full traversal.
+mod _ (ends : List ℕ) (entries : Row) where
+  suffix : (i n : ℕ) → i ≤ n → (rest : List Triple) × (crossed ends entries i ++ rest ≡ crossed ends entries n)
+  suffix zero zero less = ([], refl)
+  suffix (suc i) zero less = absurd (omega only less)
+  suffix i (suc n) less = elim (earlier less) [
+    | inl before ↦ let tail = suffix i n before in
+      let row = turned n (row_in ends entries n) in
+      (tail.0 ++ row, sym (append_assoc (crossed ends entries i) tail.0 row) ∙ ap (λ l. l ++ row) tail.1)
+    | inr last ↦ ([], append-nil (crossed ends entries i) ∙ ap (crossed ends entries) last)
+  ]
+    where
+      earlier : i ≤ suc n → (i ≤ n) ⊎ (i ≡ suc n)
+      earlier is = omega only is
+
+right-keys : (h : ℕ) (a b : List Triple) → keys h (a ++ b) ≡ true → keys h b ≡ true
+right-keys h [] b ok = ok
+right-keys h (x ∷ a) b ok = right-keys h a b (grind only ok)
+
+left-keys : (h : ℕ) (a b : List Triple) → keys h (a ++ b) ≡ true → keys h a ≡ true
+left-keys h [] b ok = refl
+left-keys h (x ∷ a) b ok = let rest = left-keys h a b (grind only ok) in grind only (rest, ok)
+
+mod _ (ends : List ℕ) (entries : Row) (i : ℕ) (less : i < length ends) where
+  pub row-keys : (h : ℕ) → keys h (crossing ends entries) ≡ true → keys h (turned i (row_in ends entries i)) ≡ true
+  row-keys h ok =
+    let tail = suffix ends entries (suc i) (length ends) (omega only less) in
+    let here = left-keys h (crossed ends entries (suc i)) tail.0 (ap (keys h) tail.1 ∙ ok) in
+    right-keys h (crossed ends entries i) (turned i (row_in ends entries i)) here
+
+  pub continue-from : (done : List Triple) (x : Triple) (more : List Triple)
+    → done ++ (x ∷ more) ≡ crossed ends entries (suc i)
+    → (rest : List Triple) × (done ++ (x ∷ rest) ≡ crossing ends entries)
+  continue-from done x more here =
+    let tail = suffix ends entries (suc i) (length ends) (omega only less) in
+    (more ++ tail.0, sym (append_assoc done (x ∷ more) tail.0) ∙ ap (λ l. l ++ tail.0) here ∙ tail.1)

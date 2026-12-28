@@ -2,6 +2,10 @@
 
 ## Unreleased (main)
 
+- Build sparse matrices without two temporary triplet arrays. Transpose
+  and triplet export each avoid a copy. The [catalog benchmark](benches/workload-triplets.md)
+  separates construction, first use and repeated scoring.
+
 - Check the final entries of each matrix once so that `is_finite()` takes
   constant time. [Transpose multiplication](benches/workload-finite.md)
   skips zero-weight rows of finite matrices without scanning their entries.

@@ -1,7 +1,7 @@
 -- Entries that move to another row, and triplets.
 from Prim.Native.Nat use ℕ, suc, zero, ◌+◌
 from Rattle.sparse.specs.Numbers use plus
-from Rattle.sparse.specs.Rows use Row, find, row
+from Rattle.sparse.specs.Rows use Row, find, row, row_in
 from Rattle.sparse.specs.Shapes use needs
 from Rattle.sparse.specs.Vectors use flat
 from Rattle.sparse.types use matrix-Error, matrix-Sparse
@@ -81,3 +81,10 @@ joined at sum (entry ∷ rest) = cond (eqb entry.0 at) (joined at (plus sum entr
 abbrev pub merged : Row → Row
 merged [] = []
 merged (entry ∷ rest) = joined entry.0 entry.1 rest
+
+-- Logical triplets visited by the compressed transpose, through n rows.
+abbrev pub crossed : List ℕ → Row → ℕ → List Triple
+crossed ends entries n = flat n (λ i. turned i (row_in ends entries i))
+
+abbrev pub crossing : List ℕ → Row → List Triple
+crossing ends entries = crossed ends entries (length ends)

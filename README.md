@@ -95,11 +95,13 @@ Run one with `./run examples/factor.rt`. For the last one use
 
 ## Benchmarks
 
-Scoring 32,768 products from 98,304 shopping histories took
-**14.66–14.98 ms** in Rattle and **16.00–16.41 ms** in SciPy CSR.
-Those are medians from two seven-round runs on an existing matrix.
-All scores matched exactly. The [catalog comparison](benches/workload-finite.md)
-also measures the cost of building the matrix.
+[Building a catalog](benches/workload-triplets.md) from 2,359,296 triplets took
+**61.25–69.89 ms**, down from 65.87–74.56 ms in the previous version.
+The two twelve-round runs showed a 6.3–7.0% drop in median build time.
+
+On the existing matrix, scoring 32,768 products from 98,304 shopping
+histories took **14.90–14.99 ms** in Rattle and **16.35–16.52 ms** in SciPy CSR.
+Those are medians from two seven-round runs. All scores matched exactly.
 
 The following earlier benchmarks compare sparse storage with dense NumPy.
 Times are in milliseconds on one core.

@@ -1,5 +1,7 @@
 # Checking stored values once per matrix
 
+[Latest comparison · Building a sparse catalog from triplets](workload-triplets.md)
+
 A sparse matrix now records whether all its stored entries are finite.
 The [constructor invariant](../src/matrix.rt) checks the final values.
 Two finite triplets can sum to infinity, and selecting rows can remove

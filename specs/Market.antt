@@ -1,0 +1,85 @@
+-- The supported Matrix Market banners, including the line feed.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌*◌, ◌^◌
+from Rattle.sparse.specs.Moving use Triple, added, triplet_fault
+from Rattle.sparse.specs.Numbers use one
+from Rattle.sparse.specs.Shapes use Gives
+from Rattle.sparse.types use matrix-Error, matrix-Sparse
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
+from native.Bool use eqb, leb, ltb
+from native.List use drop, length
+from std.Bool use Bool, cond, false, true, not, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+abbrev pub general_banner : List ℕ
+general_banner = [ 37, 37, 77, 97, 116, 114, 105, 120, 77, 97, 114, 107, 101, 116, 32, 109, 97, 116, 114, 105, 120, 32, 99, 111, 111, 114, 100, 105, 110, 97, 116, 101, 32, 112, 97, 116, 116, 101, 114, 110, 32, 103, 101, 110, 101, 114, 97, 108, 10 ]
+
+abbrev pub symmetric_banner : List ℕ
+symmetric_banner = [ 37, 37, 77, 97, 116, 114, 105, 120, 77, 97, 114, 107, 101, 116, 32, 109, 97, 116, 114, 105, 120, 32, 99, 111, 111, 114, 100, 105, 110, 97, 116, 101, 32, 112, 97, 116, 116, 101, 114, 110, 32, 115, 121, 109, 109, 101, 116, 114, 105, 99, 10 ]
+
+abbrev pub prefix : List ℕ → List ℕ → Bool
+prefix bytes [] = true
+prefix [] (x ∷ xs) = false
+prefix (b ∷ bs) (x ∷ xs) = eqb b x && prefix bs xs
+
+abbrev pub comments : Bool → List ℕ → List ℕ
+comments active [] = []
+comments active (b ∷ bs) =
+  cond (active || eqb b 37) (comments (not (eqb b 10)) bs) (b ∷ bs)
+
+-- Return success, the unsigned value and the suffix after the separator.
+abbrev pub decimal : ℕ → Bool → ℕ → List ℕ → Bool × ℕ × List ℕ
+decimal stop seen n [] = (false, 0, [])
+decimal stop seen n (b ∷ bs) =
+  let next = n * 10 + (b - 48) in
+  cond (eqb b stop) (seen, n, bs)
+    (cond (leb 48 b && leb b 57 && ltb next (2 ^ 64))
+      (decimal stop true next bs) (false, 0, bs))
+
+abbrev pub field : ℕ → List ℕ → Bool × ℕ × List ℕ
+field stop bytes = decimal stop false 0 bytes
+
+abbrev pub coordinate : List ℕ → Bool × ℕ × ℕ × List ℕ
+coordinate bytes =
+  let i = field 32 bytes in
+  let j = field 10 i.2 in
+  (i.0 && j.0, i.1, j.1, j.2)
+
+abbrev pub market_records : ℕ → ℕ → ℕ → Bool → ℕ → List ℕ → List Triple → Result (List Triple) matrix-Error
+market_records zero rows cols sym limit bytes acc =
+  cond (eqb (length bytes) 0) (Ok acc) (Err matrix-Error.Layout)
+market_records (suc left) rows cols sym limit bytes acc =
+  let pair = coordinate bytes in
+  let i = pair.1 in
+  let j = pair.2 in
+  let mirror = sym && not (eqb i j) in
+  let first = acc ++ [ (i - 1, j - 1, one) ] in
+  let both = cond mirror (first ++ [ (j - 1, i - 1, one) ]) first in
+  cond (not pair.0) (Err matrix-Error.Layout)
+    (cond (eqb i 0 || eqb j 0 || ltb rows i || ltb cols j) (Err matrix-Error.Index)
+      (cond (sym && ltb i j) (Err matrix-Error.Layout)
+        (cond (leb limit (length acc) || (mirror && leb limit (length acc + 1))) (Err matrix-Error.Shape)
+          (market_records left rows cols sym limit pair.3 both))))
+
+abbrev pub MarketRead : ℕ → ℕ → Result (List Triple) matrix-Error → Result matrix-Sparse matrix-Error → Type 0
+MarketRead rows cols (Err e) result = result ≡ Err e
+MarketRead rows cols (Ok items) result = Gives (triplet_fault rows cols items) rows cols (λ i. added cols i items) result
+
+abbrev pub layout : Bool → ℕ → ℕ → List ℕ → ℕ × ℕ × Result (List Triple) matrix-Error
+layout sym extent limit bytes =
+  let r = field 32 (comments false bytes) in
+  let c = field 32 r.2 in
+  let n = field 10 c.2 in
+  (r.1, c.1, cond (not (r.0 && c.0 && n.0)) (Err matrix-Error.Layout)
+    (cond (ltb extent r.1 || ltb extent c.1 || ltb limit n.1 || (sym && not (eqb r.1 c.1)))
+      (Err matrix-Error.Shape) (market_records n.1 r.1 c.1 sym limit n.2 [])))
+
+abbrev pub market_file : List ℕ → ℕ → ℕ → ℕ × ℕ × Result (List Triple) matrix-Error
+market_file bytes extent limit =
+  cond (leb 49 (length bytes) && prefix bytes general_banner)
+    (layout false extent limit (drop 49 bytes))
+    (cond (leb 51 (length bytes) && prefix bytes symmetric_banner)
+      (layout true extent limit (drop 51 bytes)) (0, 0, Err matrix-Error.Layout))
+
+abbrev pub PatternRead : (ℕ × ℕ × Result (List Triple) matrix-Error) → Result matrix-Sparse matrix-Error → Type 0
+PatternRead info = MarketRead info.0 info.1 info.2

@@ -10,6 +10,7 @@ into it. To use your own build of the compiler instead, set
 | Command | What it checks |
 | --- | --- |
 | `./run test` | [Every operation](tests/operations.rt) against the same work on all cells, and [the solvers](tests/solvers.rt) on awkward systems |
+| `./run tests/market.rt` | Matrix Market patterns, malformed records and limits. Compare the same fixtures with `python3 tests/scipy_market.py` using SciPy. |
 | `./run prove` | The proofs of the whole library |
 | `./run check` | Tests, examples and proofs |
 | `./run benches/speed.rt` | [Times of common tasks](benches/README.md) |

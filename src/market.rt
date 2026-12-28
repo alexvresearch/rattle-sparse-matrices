@@ -1,0 +1,114 @@
+//! Read Matrix Market coordinate patterns with explicit size limits.
+
+use crate::matrix::{Error, Sparse};
+
+ghost { from std.List use [] };
+ghost { from std.Bool use false };
+ghost { from std.Path use ◌≡◌ };
+
+fn prefix(bytes: &[u8], expected: &[u8]) -> bool
+    ensures { result ≡ specs.prefix bytes.now expected.now }
+{
+    let mut data = bytes;
+    let mut wanted = expected;
+    while let Some((first, rest)) = wanted.split_first() {
+        let Some((actual, tail)) = data.split_first() else { return false; };
+        if *actual != *first { return false; }
+        data = tail;
+        wanted = rest;
+    }
+    true
+}
+
+fn comments(bytes: &[u8]) -> &[u8]
+    ensures { result.now ≡ specs.comments false bytes.now }
+{
+    let mut data = bytes;
+    let mut active = false;
+    while let Some((byte, rest)) = data.split_first() {
+        if !active && *byte != 37 { return data; }
+        active = *byte != 10;
+        data = rest;
+    }
+    data
+}
+
+fn field(bytes: &[u8], stop: u8) -> (bool, usize, &[u8])
+    ensures { (result.0, result.1, result.2.now) ≡ specs.field stop bytes.now }
+{
+    let mut data = bytes;
+    let mut value = 0usize;
+    let mut seen = false;
+    while let Some((byte, rest)) = data.split_first() {
+        if *byte == stop { return (seen, value, rest); }
+        if *byte < 48 || *byte > 57 { return (false, 0, rest); }
+        let Some(tens) = value.checked_mul(10) else { return (false, 0, rest); };
+        let Some(next) = tens.checked_add((*byte - 48) as usize) else { return (false, 0, rest); };
+        value = next;
+        seen = true;
+        data = rest;
+    }
+    (false, 0, data)
+}
+
+fn coordinate(bytes: &[u8]) -> (bool, usize, usize, &[u8])
+    ensures { (result.0, result.1, result.2, result.3.now) ≡ specs.coordinate bytes.now }
+{
+    let (a, i, more) = field(bytes, 32);
+    let (b, j, rest) = field(more, 10);
+    (a && b, i, j, rest)
+}
+
+fn records(bytes: &[u8], rows: usize, cols: usize, count: usize, sym: bool, limit: usize)
+    -> Result<Vec<(usize, usize, f64)>, Error>
+    ensures { result ≡ specs.market_records count rows cols sym limit bytes.now [] }
+{
+    let mut data = bytes;
+    let mut items = Vec::new();
+    let mut left = count;
+    while left > 0 {
+        let (ok, i, j, rest) = coordinate(data);
+        if !ok { return Err(Error::Layout); }
+        if i == 0 || j == 0 || i > rows || j > cols { return Err(Error::Index); }
+        if sym && i < j { return Err(Error::Layout); }
+        let mirror = sym && i != j;
+        if items.len() >= limit || (mirror && items.len() + 1 >= limit) { return Err(Error::Shape); }
+        items.push((i - 1, j - 1, 1.0));
+        if mirror { items.push((j - 1, i - 1, 1.0)); }
+        data = rest;
+        left -= 1;
+    }
+    if !data.is_empty() { return Err(Error::Layout); }
+    Ok(items)
+}
+
+fn body(bytes: &[u8], sym: bool, extent: usize, limit: usize) -> Result<Sparse, Error>
+    ensures { specs.PatternRead (specs.layout sym extent limit bytes.now) result }
+{
+    let (a, rows, more) = field(comments(bytes), 32);
+    let (b, cols, tail) = field(more, 32);
+    let (c, count, data) = field(tail, 10);
+    if !a || !b || !c { return Err(Error::Layout); }
+    if rows > extent || cols > extent || count > limit || (sym && rows != cols) { return Err(Error::Shape); }
+    match records(data, rows, cols, count, sym, limit) {
+        Ok(items) => Sparse::from_triplets(rows, cols, &items),
+        Err(error) => Err(error),
+    }
+}
+
+impl Sparse {
+    /// Read pattern coordinates. Bound each dimension and the expanded triplet count.
+    pub fn from_market_pattern(bytes: &[u8], extent: usize, limit: usize) -> Result<Sparse, Error>
+        ensures { specs.PatternRead (specs.market_file bytes.now extent limit) result }
+    {
+        let general = b"%%MatrixMarket matrix coordinate pattern general\n";
+        let symmetric = b"%%MatrixMarket matrix coordinate pattern symmetric\n";
+        if bytes.len() >= general.len() && prefix(bytes, general) {
+            return body(&bytes[general.len()..], false, extent, limit);
+        }
+        if bytes.len() >= symmetric.len() && prefix(bytes, symmetric) {
+            return body(&bytes[symmetric.len()..], true, extent, limit);
+        }
+        Err(Error::Layout)
+    }
+}

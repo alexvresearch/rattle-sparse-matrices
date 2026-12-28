@@ -2,6 +2,10 @@
 
 ## Unreleased (main)
 
+- Read general and symmetric Matrix Market coordinate patterns from bytes
+  with `Sparse::from_market_pattern`. Set limits for the dimensions and the
+  number of entries after symmetry expansion.
+
 - Collect unsorted batches with `TripletBuilder` and a limit on total input
   triplets. Retry a rejected batch without duplicating its valid entries.
   Final assembly adds values in arrival order across batch boundaries.

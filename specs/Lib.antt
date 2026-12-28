@@ -16,3 +16,6 @@ pub from Rattle.sparse.specs.Products use *
 pub from Rattle.sparse.specs.Raw use *
 pub from Rattle.sparse.specs.Solving use *
 pub from Rattle.sparse.specs.Factors use *
+
+pub mod Market
+pub from Rattle.sparse.specs.Market use *

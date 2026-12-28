@@ -26,6 +26,40 @@ assert_eq!(orders.get(0, 0), Some(3.0));
 A matrix can't be changed cell by cell. Collect the triplets first, or `add`
 another matrix.
 
+## Read Matrix Market patterns
+
+On `main` (unreleased), `Sparse::from_market_pattern` reads the positions
+of stored entries in a [Matrix Market](https://math.nist.gov/MatrixMarket/formats.html)
+coordinate file. Each occurrence contributes one. Repeated coordinates
+add up, so this document has two occurrences of the fourth term in row 3.
+
+```rust
+let text = b"%%MatrixMarket matrix coordinate pattern general\n% document terms\n3 5 4\n3 4\n1 2\n3 4\n1 4\n";
+let matrix = Sparse::from_market_pattern(text, 5, 4).unwrap();
+assert_eq!(matrix.values(), vec![1.0, 1.0, 2.0]);
+```
+
+Use the exact banner shown above or replace `general` with `symmetric`.
+Optional comment lines start with `%` immediately after the banner.
+Next come the row count, column count and record count, then one pair
+of one-based coordinates per record. Use unsigned decimal digits,
+one ASCII space between fields and a line feed after every line,
+including the last. Blank lines, trailing spaces, tabs, CRLF, numeric
+value fields and other banners are unsupported.
+
+For symmetric input, supply a square matrix and only the lower triangle.
+Off-diagonal coordinates produce two entries. Each diagonal produces one.
+
+- `Error::Shape` means either dimension exceeds the second argument, the
+  declared or expanded count exceeds the third, or a symmetric shape is
+  rectangular. The entry limit counts duplicates before merging. It does
+  not cover source bytes, spare capacity or CSR assembly workspace.
+- `Error::Index` means a coordinate was zero or exceeded its dimension.
+- `Error::Layout` covers unsupported input, numbers outside `usize`,
+  records above the diagonal in symmetric mode and mismatched record counts.
+
+See [the reader tests](../tests/market.rt) and [SciPy comparison](../tests/scipy_market.py).
+
 ## Collect unsorted chunks
 
 On `main` (unreleased), use `TripletBuilder::new(rows, cols, limit)` for

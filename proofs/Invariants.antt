@@ -8,7 +8,7 @@ from Rattle.sparse.crate.proofs.Neutral use Stable
 from RattleGenerated.Prelude use None
 from Prim.Native.Nat use ℕ, suc, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
 from native.List use drop, length, take
-from std.Bool use true, ◌&&◌
+from std.Bool use false, true, ◌&&◌
 from std.List use List, [], ◌∷◌, ◌++◌
 from std.Path use ◌≡◌
 
@@ -817,3 +817,30 @@ factor-impl-Factors-solve = record {
   };
 }
 
+
+-- ---- Matrix Market patterns
+
+abbrev pub market-prefix : goal.market-prefix-given {0}
+market-prefix = record {
+  loop-wanted-measure = λ now. length now.wanted;
+  loop-wanted = λ now. specs.prefix now.data.now now.wanted.now ≡ specs.prefix now.bytes.now now.expected.now;
+}
+
+abbrev pub market-comments : goal.market-comments-given {0}
+market-comments = record {
+  loop-data-measure = λ now. length now.data;
+  loop-data = λ now. specs.comments now.active now.data.now ≡ specs.comments false now.bytes.now;
+}
+
+abbrev pub market-field : goal.market-field-given {0}
+market-field = record {
+  loop-data-measure = λ now. length now.data;
+  loop-data = λ now. specs.decimal now.stop now.seen now.value now.data.now ≡ specs.field now.stop now.bytes.now;
+}
+
+abbrev pub market-records : goal.market-records-given {0}
+market-records = record {
+  loop-left-measure = λ now. now.left;
+  loop-left = λ now. specs.market_records now.left now.rows now.cols now.sym now.limit now.data.now now.items
+    ≡ specs.market_records now.count now.rows now.cols now.sym now.limit now.bytes.now [];
+}

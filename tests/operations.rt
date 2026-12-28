@@ -160,9 +160,29 @@ fn columns() {
 }
 
 fn compact_indices() {
+    assert_eq!(Sparse::csr_u32_bytes(0, 0), Ok(4));
+    let maximum = u32::MAX as usize;
+    assert_eq!(Sparse::csr_u32_bytes(1, maximum), Ok(8 + 12 * maximum));
+    assert_eq!(Sparse::csr_u32_bytes(1, maximum + 1), Err(Error::Shape));
+    let rows = usize::MAX / 4 - 1;
+    assert_eq!(Sparse::csr_u32_bytes(rows, 0), Ok(usize::MAX - 3));
+    assert_eq!(Sparse::csr_u32_bytes(rows, 1), Err(Error::Shape));
+    assert_eq!(Sparse::csr_u32_bytes(rows + 1, 0), Err(Error::Shape));
+    assert_eq!(Sparse::csr_u32_bytes(usize::MAX, 0), Err(Error::Shape));
+    assert_eq!(Sparse::csr_u32_bytes(3, 3), Ok(52));
     let width = u32::MAX as usize + 1;
     let wide = Sparse::from_arrays_u32(width, &[0, 1], &[u32::MAX], &[7.0]).unwrap();
+    let too_wide = Sparse::new(width + 1, vec![2], vec![(0, 1.0), (width, 0.0)]).unwrap();
+    assert_eq!(too_wide.to_arrays_u32(), Err(Error::Shape));
+    assert_eq!(too_wide.columns(), vec![0, width]);
+    let empty = Sparse::empty(0, usize::MAX);
+    let (offsets, columns, values) = empty.to_arrays_u32().unwrap();
+    assert_eq!(offsets, vec![0u32]);
+    assert!(columns.is_empty() && values.is_empty());
     assert_eq!(wide.get(0, width - 1), Some(7.0));
+    let (offsets, columns, values) = wide.to_arrays_u32().unwrap();
+    assert_eq!(columns, vec![u32::MAX]);
+    assert_eq!(Sparse::from_arrays_u32(width, &offsets, &columns, &values).unwrap(), wide);
     assert_eq!(wide, Sparse::from_arrays(width, &wide.offsets(), &wide.columns(), &wide.values()).unwrap());
     assert_eq!(Sparse::from_arrays_u32(width - 1, &[0, 1], &[u32::MAX], &[7.0]), Err(Error::Layout));
     assert_eq!(Sparse::from_arrays_u32(0, &[0], &[], &[]), Ok(Sparse::empty(0, 0)));
@@ -180,6 +200,11 @@ fn compact_indices() {
     assert_eq!(matrix.offsets(), vec![0, 0, 2]);
     assert_eq!(matrix.columns(), vec![1, 4]);
     assert_eq!(matrix.values()[1].to_bits(), (-0.0f64).to_bits());
+    let (offsets, columns, values) = matrix.to_arrays_u32().unwrap();
+    assert_eq!(offsets, vec![0u32, 0, 2]);
+    assert_eq!(columns, vec![1u32, 4]);
+    assert_eq!(values[1].to_bits(), (-0.0f64).to_bits());
+    assert_eq!(Sparse::from_arrays_u32(5, &offsets, &columns, &values).unwrap(), matrix);
 }
 
 fn checked_rows() {

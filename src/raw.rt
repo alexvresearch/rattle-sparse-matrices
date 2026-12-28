@@ -94,6 +94,40 @@ fn widen(items: &[u32]) -> Vec<usize>
     output
 }
 
+fn offsets_fit(ends: &[usize]) -> bool
+    ensures { result ≡ specs.fits_u32 ends.now }
+{
+    for end in ends { if *end > u32::MAX as usize { return false; } }
+    true
+}
+
+fn columns_fit(entries: &[(usize, f64)]) -> bool
+    ensures { result ≡ specs.fits_u32 (specs.columns entries.now) }
+{
+    for (at, _) in entries { if *at > u32::MAX as usize { return false; } }
+    true
+}
+
+fn offsets_u32(ends: &[usize]) -> Vec<u32>
+    requires fits { specs.fits_u32 ends.now ≡ true }
+    ensures { result ≡ 0 ∷ ends.now }
+{
+    let size = match ends.len().checked_add(1) { Some(n) => n, None => ends.len() };
+    let mut output = Vec::with_capacity(size);
+    output.push(0);
+    for end in ends { output.push(*end as u32); }
+    output
+}
+
+fn columns_u32(entries: &[(usize, f64)]) -> Vec<u32>
+    requires fits { specs.fits_u32 (specs.columns entries.now) ≡ true }
+    ensures { result ≡ specs.columns entries.now }
+{
+    let mut output = Vec::with_capacity(entries.len());
+    for (at, _) in entries { output.push(*at as u32); }
+    output
+}
+
 /// Add `by` times one list to another.
 fn add_times(items: &[f64], by: Number, output: &mut [Number])
     requires size { length items.now ≡ length output.old }
@@ -157,6 +191,25 @@ impl Sparse {
         let Some((first, ends)) = offsets.split_first() else { return Err(Error::Layout); };
         if *first != 0 || !climbs_u32(ends, columns.len()) { return Err(Error::Layout); }
         Sparse::new(cols, widen(ends), pair_u32(columns, values))
+    }
+
+    /// Payload size of the three CSR buffers, excluding capacity and metadata.
+    pub fn csr_u32_bytes(rows: usize, count: usize) -> Result<usize, Error>
+        ensures { result ≡ specs.csr_u32_bytes rows count }
+    {
+        if count > u32::MAX as usize { return Err(Error::Shape); }
+        let Some(offsets) = rows.checked_add(1) else { return Err(Error::Shape); };
+        let Some(bytes) = offsets.checked_mul(4) else { return Err(Error::Shape); };
+        let Some(total) = bytes.checked_add(count * 12) else { return Err(Error::Shape); };
+        Ok(total)
+    }
+
+    /// Export CSR offsets, columns and values. Reject narrowing before allocating.
+    pub fn to_arrays_u32(&self) -> Result<(Vec<u32>, Vec<u32>, Vec<f64>), Error>
+        ensures { result ≡ specs.export_u32 self.now.ends self.now.entries }
+    {
+        if !offsets_fit(&self.ends) || !columns_fit(&self.entries) { return Err(Error::Shape); }
+        Ok((offsets_u32(&self.ends), columns_u32(&self.entries), self.values()))
     }
 
     /// Where each row starts, and where the last one ends.

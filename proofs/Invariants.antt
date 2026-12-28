@@ -541,6 +541,28 @@ raw-copied = record { loop-item = λ now. now.output ++ now.item-iterator ≡ no
 abbrev pub raw-widen : goal.raw-widen-given {0}
 raw-widen = record { loop-item = λ now. now.output ++ now.item-iterator ≡ now.items.now; }
 
+abbrev pub raw-offsets_fit : goal.raw-offsets_fit-given {0}
+raw-offsets_fit = record { loop-end = λ now. specs.fits_u32 now.end-iterator ≡ specs.fits_u32 now.ends.now; }
+
+abbrev pub raw-columns_fit : goal.raw-columns_fit-given {0}
+raw-columns_fit = record { loop-at = λ now. specs.fits_u32 (specs.columns now.at-iterator) ≡ specs.fits_u32 (specs.columns now.entries.now); }
+
+abbrev pub raw-offsets_u32 : goal.raw-offsets_u32-given {0}
+raw-offsets_u32 = record {
+  loop-end = λ now. record {
+    fits : specs.fits_u32 now.end-iterator ≡ true;
+    result : now.output ++ now.end-iterator ≡ 0 ∷ now.ends.now;
+  };
+}
+
+abbrev pub raw-columns_u32 : goal.raw-columns_u32-given {0}
+raw-columns_u32 = record {
+  loop-at = λ now. record {
+    fits : specs.fits_u32 (specs.columns now.at-iterator) ≡ true;
+    result : now.output ++ specs.columns now.at-iterator ≡ specs.columns now.entries.now;
+  };
+}
+
 abbrev pub raw-add_times : goal.raw-add_times-given {0}
 raw-add_times = record {
   loop-k-measure = λ now. length now.items - now.k;

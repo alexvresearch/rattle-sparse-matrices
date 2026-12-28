@@ -45,6 +45,25 @@ two entries in the first row, none in the second and one in the third.
 The importer widens indices into the matrix's own storage. The
 `offsets()` and `columns()` methods return `usize` arrays.
 
+## Export compressed rows
+
+On `main`, `matrix.to_arrays_u32()` returns offsets, columns and values in
+that order. Keep `matrix.cols()` alongside them to preserve trailing empty
+columns. A wide matrix can still use this format if all stored column
+numbers fit. Export checks every offset and stored column before allocating
+the buffers. Any index above `u32::MAX` gives `Error::Shape`, even for a
+stored zero.
+
+To budget for the payload, call `Sparse::csr_u32_bytes(rows, count)` with
+the number of rows and stored entries. Each of the `rows + 1` offsets
+costs four bytes. Each entry adds four for the column and eight for the
+value. The [example](../examples/csr.rt) exports three rows and three
+entries in 52 bytes, then reloads the arrays and checks the scores.
+
+The estimate excludes spare capacity and metadata. It rejects a count
+above `u32::MAX` or a byte total above `usize::MAX` with `Error::Shape`.
+Only export inspects the column numbers.
+
 ## Read one order
 
 On `main` (unreleased), use `get_row` when a customer supplies an order

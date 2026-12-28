@@ -1,5 +1,5 @@
 -- Arrays from outside, and full matrices row after row.
-from Prim.Native.Nat use ℕ, suc, zero, ◌*◌, ◌+◌
+from Prim.Native.Nat use ℕ, suc, zero, ◌*◌, ◌+◌, ◌^◌
 from Rattle.sparse.specs.Numbers use item, number
 from Rattle.sparse.specs.Rows use Row, rises, row_in
 from Rattle.sparse.specs.Shapes use needs
@@ -8,7 +8,7 @@ from Rattle.sparse.types use matrix-Error
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
 from RattleIeee.Arithmetic use add, mul
 from RattleIeee.Float use Float, binary64
-from native.Bool use eqb, leb
+from native.Bool use eqb, leb, ltb
 from native.List use drop, length
 from std.Bool use Bool, cond, false, true, ◌&&◌
 from std.List use List, [], ◌∷◌
@@ -55,6 +55,22 @@ columns (entry ∷ rest) = entry.0 ∷ columns rest
 abbrev pub values : Row → List Float
 values [] = []
 values (entry ∷ rest) = entry.1 ∷ values rest
+
+-- The width stays native. Only offsets and stored column numbers must fit.
+abbrev pub fits_u32 : List ℕ → Bool
+fits_u32 [] = true
+fits_u32 (i ∷ rest) = leb i 4294967295 && fits_u32 rest
+
+abbrev pub export_u32 : List ℕ → Row → Result (List ℕ × List ℕ × List Float) matrix-Error
+export_u32 ends entries =
+  cond (fits_u32 ends && fits_u32 (columns entries))
+    (Ok (0 ∷ ends, columns entries, values entries)) (Err matrix-Error.Shape)
+
+-- One extra offset, one column and one binary64 value per entry.
+abbrev pub csr_u32_bytes : ℕ → ℕ → Result ℕ matrix-Error
+csr_u32_bytes rows count =
+  let bytes = (rows + 1) * 4 + count * 12 in
+  cond (leb count 4294967295 && ltb bytes (2 ^ 64)) (Ok bytes) (Err matrix-Error.Shape)
 
 abbrev pub sum_with : Float → Float → Float → Float
 sum_with sum by value = add binary64 sum (mul binary64 by (number value))

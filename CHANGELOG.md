@@ -2,6 +2,10 @@
 
 ## Unreleased (main)
 
+- Export unsigned 32-bit CSR buffers with `Sparse::to_arrays_u32` and
+  estimate their payload with `Sparse::csr_u32_bytes`. Export rejects
+  oversized offsets and columns before allocating the three buffers.
+
 - Import CSR arrays with unsigned 32-bit offsets and columns using
   `Sparse::from_arrays_u32`. The matrix still uses native indices.
 

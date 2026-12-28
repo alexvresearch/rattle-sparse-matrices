@@ -26,6 +26,8 @@ helps to choose a solver.
 | `row(i)` | The `(column, value)` pairs of a row, columns rising. **It panics if there is no such row**, like an index. |
 | `entries()`, `ends()` | All pairs, and where each row ends in them. |
 | `offsets()`, `columns()`, `values()` | The arrays that `from_arrays` takes. |
+| `to_arrays_u32()` | On `main` (unreleased), return `(offsets, columns, values)` as two `Vec<u32>` and a `Vec<f64>`. Returns `Error::Shape` if any offset or stored column exceeds `u32::MAX`. |
+| `Sparse::csr_u32_bytes(rows, count)` | On `main`, payload bytes for those arrays. Returns `Error::Shape` if the stored count exceeds `u32::MAX` or the byte count exceeds `usize::MAX`. |
 | `to_triplets()`, `to_dense()` | Every entry, or every cell. |
 | `diagonal()` | The cells on the diagonal, zeros included. |
 | `is_finite()` | Whether every stored entry is finite. Construction checks the final entries once, so this takes constant time. |

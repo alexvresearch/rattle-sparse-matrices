@@ -11,6 +11,13 @@ fn main() {
     assert_eq!(scores, vec![5.0, 0.0, 2.0]);
     for score in &scores { println!("{}", *score); }
 
+    // Save the scored features in report order, then score them again.
+    let report = records.gather_cols(&[3, 2, 0]).unwrap();
+    assert_eq!(Sparse::csr_u32_bytes(report.rows(), report.count()), Ok(52));
+    let (starts, indices, data) = report.to_arrays_u32().unwrap();
+    let restored = Sparse::from_arrays_u32(report.cols(), &starts, &indices, &data).unwrap();
+    assert_eq!(restored.apply(&[3.0, 0.5, 1.0]).unwrap(), scores);
+
     // A truncated offset array leaves the last entry unclaimed.
     assert_eq!(Sparse::from_arrays_u32(4, &offsets[..3], &columns, &values), Err(Error::Layout));
 }

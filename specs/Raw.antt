@@ -3,7 +3,7 @@ from Prim.Native.Nat use ℕ, suc, zero, ◌*◌, ◌+◌, ◌^◌
 from Rattle.sparse.specs.Numbers use item, number
 from Rattle.sparse.specs.Rows use Row, rises, row_in
 from Rattle.sparse.specs.Shapes use Gives, needs
-from Rattle.sparse.specs.Vectors use flat
+from Rattle.sparse.specs.Vectors use all_finite, flat
 from Rattle.sparse.types use csc-Csc, matrix-Error, matrix-Sparse
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
 from RattleIeee.Arithmetic use add, mul
@@ -12,8 +12,25 @@ from RattleIntegers.Integer use eqb_ℤ, ltb_ℤ, pos, positive_part, ℤ
 from native.Bool use eqb, leb, ltb
 from native.List use drop, length
 from std.Bool use Bool, cond, false, true, ◌&&◌
-from std.List use List, [], ◌∷◌
+from std.List use List, [], ◌++◌, ◌∷◌
 from std.Path use ◌≡◌
+
+-- Validate the entry budget before looking at column order.
+abbrev pub push_result : matrix-Sparse → Row → ℕ → Result ℕ matrix-Error
+push_result old added limit =
+  cond (leb (length old.entries + length added) limit && ltb (length old.ends + 1) (2 ^ 64))
+    (cond (rises 0 old.width added) (Ok (length old.ends)) (Err matrix-Error.Layout))
+    (Err matrix-Error.Shape)
+
+abbrev pub Appended : matrix-Sparse → Row → matrix-Sparse → Type 0
+Appended old added new =
+  (new.width ≡ old.width) × (new.entries ≡ old.entries ++ added)
+    × (new.ends ≡ old.ends ++ [ length new.entries ])
+    × (new.finite ≡ (old.finite && all_finite added))
+
+abbrev pub Pushed : matrix-Sparse → Row → Result ℕ matrix-Error → matrix-Sparse → Type 0
+Pushed old added (Err error) new = new ≡ old
+Pushed old added (Ok i) new = Appended old added new
 
 abbrev pub climbs : ℕ → List ℕ → ℕ → Bool
 climbs at [] count = eqb at count

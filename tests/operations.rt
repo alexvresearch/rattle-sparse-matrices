@@ -165,6 +165,13 @@ fn scipy_indices() {
     let small = Sparse::from_arrays_i32(5, &[0, 2, 2, 3], &[1, 3, 0], &data).unwrap();
     let large = Sparse::from_arrays_i64(5, &[0, 2, 2, 3], &[1, 3, 0], &data).unwrap();
     assert_eq!(small, large);
+    let mut built = Sparse::empty(0, 5);
+    assert_eq!(built.push_row(&[(1, -0.0), (3, 2.0)], 3), Ok(0));
+    assert_eq!(built.push_row(&[], 3), Ok(1));
+    assert_eq!(built.push_row(&[(0, -3.0)], 3), Ok(2));
+    assert_eq!(built, small);
+    assert_eq!(built.to_csc(), large.to_csc());
+    assert_eq!(built.values()[0].to_bits(), (-0.0f64).to_bits());
     let columns = small.to_csc();
     assert_eq!(columns.offsets(), vec![0, 1, 2, 2, 3, 3]);
     assert_eq!(columns.row_indices(), vec![2, 0, 0]);
@@ -178,6 +185,34 @@ fn scipy_indices() {
     assert_eq!(Sparse::from_arrays_u32(5, &offsets, &columns, &values).unwrap(), large);
     assert_eq!(large.values()[0].to_bits(), (-0.0f64).to_bits());
     assert_eq!(small.apply(&[1.0, 3.0, 0.0, 4.0, 2.0]).unwrap(), vec![8.0, 0.0, -3.0]);
+}
+
+fn append_rows() {
+    let mut rows = Sparse::from_triplets(1, 4, &[(0, 2, 3.0)]).unwrap();
+    let before = rows.clone();
+    assert_eq!(rows.push_row(&[(1, 3.0), (1, 2.0)], 3), Err(Error::Layout));
+    assert_eq!(rows.push_row(&[(2, 1.0), (0, 0.0)], 3), Err(Error::Layout));
+    assert_eq!(rows.push_row(&[(4, f64::NAN)], 3), Err(Error::Layout));
+    assert_eq!(rows.push_row(&[(0, 0.0), (1, f64::INFINITY)], 2), Err(Error::Shape));
+    assert_eq!(rows.push_row(&[(4, 0.0)], 1), Err(Error::Shape));
+    assert_eq!(rows.push_row(&[], 0), Err(Error::Shape));
+    assert_eq!(rows, before);
+    assert!(rows.is_finite());
+    assert_eq!(rows.push_row(&[], 1), Ok(1));
+    assert_eq!(rows.push_row(&[(1, 0.0), (3, -4.0)], 3), Ok(2));
+    let items = [(0, 2, 3.0), (2, 1, 0.0), (2, 3, -4.0)];
+    assert_eq!(rows, Sparse::from_triplets(3, 4, &items).unwrap());
+    assert_eq!(rows.push_row(&[(1, f64::INFINITY)], 4), Ok(3));
+    assert!(!rows.is_finite());
+    assert_eq!(rows.push_row(&[(0, 5.0)], 5), Ok(4));
+    assert!(!rows.is_finite());
+    assert!(rows.apply_transpose(&[0.0; 5]).unwrap()[1].is_nan());
+    let mut empty = Sparse::empty(0, 0);
+    assert_eq!(empty.push_row(&[], 0), Ok(0));
+    assert_eq!(empty.push_row(&[(0, 0.0)], 1), Err(Error::Layout));
+    assert_eq!(empty, Sparse::empty(1, 0));
+    let mut wide = Sparse::empty(0, usize::MAX);
+    assert_eq!(wide.push_row(&[(usize::MAX - 1, 1.0)], 1), Ok(0));
 }
 
 fn compressed_columns() {
@@ -522,6 +557,7 @@ fn main() {
     let mut dice = Dice { seed: 11 };
     for _ in 0..3000 { one_case(&mut dice); }
     columns();
+    append_rows();
     compressed_columns();
     signed_boundaries();
     scipy_indices();

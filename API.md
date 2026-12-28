@@ -9,6 +9,7 @@ helps to choose a solver.
 | Call | Result |
 | --- | --- |
 | `Sparse::from_triplets(rows, cols, items)` | From `(row, column, value)` in any order. Values for the same cell are added in the order they come. |
+| `push_row(row, max_entries)` | On `main` (unreleased), [append sorted pairs](docs/README.md#append-sorted-rows) in place and return the new row index. The total stored count must fit the limit. An error leaves the matrix unchanged. |
 | `Sparse::from_dense(rows, cols, cells)` | From every cell. Zeros aren't stored. |
 | `Sparse::from_arrays(cols, offsets, columns, values)` | From the three arrays that other tools call CSR. |
 | `Sparse::from_arrays_u32(cols, offsets, columns, values)` | On `main` (unreleased), import [CSR](docs/README.md#import-compressed-rows) with `u32` offsets and column indices, `usize` width and `f64` values. Invalid layout returns `Error::Layout`. |

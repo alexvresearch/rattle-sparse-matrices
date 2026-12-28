@@ -2,6 +2,9 @@
 
 ## Unreleased (main)
 
+- Append sorted rows to a `Sparse` matrix with `push_row`. Set a limit on
+  total stored entries. A rejected row leaves the matrix unchanged.
+
 - Borrow a column with `Csc::get_col`. Build compressed columns from CSC
   arrays or call `Sparse::to_csc`. Convert back with `Csc::to_csr`.
 

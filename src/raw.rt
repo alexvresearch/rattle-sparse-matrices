@@ -2,6 +2,7 @@
 
 use crate::matrix::{Error, Sparse, all_finite, end_of, start_of};
 use crate::number::{Number, keep, read};
+use crate::rows::copy;
 use crate::vectors::zeros;
 
 ghost { from Prim.Native.Nat use ℕ, ◌*◌, ◌-◌, ◌<◌, ◌≤◌ };
@@ -209,6 +210,29 @@ fn append(items: &[Number], output: &mut Vec<f64>)
 }
 
 impl Sparse {
+    /// Append a sorted row and return its zero-based index. The limit counts
+    /// all stored entries after the append, including explicit zeros.
+    pub fn push_row(&mut self, row: &[(usize, f64)], max_entries: usize) -> Result<usize, Error>
+        ensures status { result ≡ specs.push_result self.old row.now max_entries }
+        ensures change { specs.Pushed self.old row.now result self.new }
+    {
+        let Some(count) = self.entries.len().checked_add(row.len()) else { return Err(Error::Shape); };
+        let index = self.ends.len();
+        if count > max_entries || index == usize::MAX { return Err(Error::Shape); }
+        if !rising(row, self.width) { return Err(Error::Layout); }
+        self.push_sorted(row);
+        Ok(index)
+    }
+
+    fn push_sorted(&mut self, row: &[(usize, f64)])
+        requires sorted { specs.rises 0 self.old.width row.now ≡ true }
+        ensures { specs.Appended self.old row.now self.new }
+    {
+        copy(row, &mut self.entries);
+        self.ends.push(self.entries.len());
+        self.finite = self.finite & all_finite(row);
+    }
+
     /// From where each row ends and all entries. `Error::Layout` unless the
     /// ends climb to the number of entries and each row's columns rise.
     pub fn new(cols: usize, ends: Vec<usize>, entries: Vec<(usize, f64)>) -> Result<Sparse, Error>

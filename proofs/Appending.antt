@@ -1,0 +1,52 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Appending {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.sparse.crate.needs {𝓁} as needs
+use Rattle.sparse.specs as specs
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.sparse.crate.proofs.Layouts use earlier
+from Rattle.sparse.crate.proofs.Tables use close, rising
+from Rattle.sparse.types use matrix-Sparse
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
+from native.Bool use ltb
+from native.List use length
+from std.Bool use true, cond, ◌&&◌
+from std.List use [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use refl, ◌≡◌
+
+finite-append : (old added : specs.Row)
+  → specs.all_finite (old ++ added) ≡ (specs.all_finite old && specs.all_finite added)
+finite-append [] added = refl
+finite-append (e ∷ rest) added =
+  let ih = finite-append rest added in grind only ih
+
+-- A successful append leaves every earlier row in place.
+abbrev extended : matrix-Sparse → specs.Row → ℕ → specs.Row
+extended old added i = cond (ltb i (length old.ends)) (specs.row old i) added
+
+ordered : (old : matrix-Sparse) (added : specs.Row)
+  → ((i : ℕ) → i < length old.ends → specs.rises 0 old.width (specs.row old i) ≡ true)
+  → specs.rises 0 old.width added ≡ true
+  → (i : ℕ) → i < length old.ends + 1 → specs.rises 0 old.width (extended old added i) ≡ true
+ordered old added previous sorted i inside =
+  elim (earlier i (length old.ends) inside) [
+    | inl before ↦ let ok = previous i before in grind only (ok, before)
+    | inr last ↦ grind only (sorted, last)
+  ]
+
+pub raw-impl-Sparse-push_sorted-invariant_of-self : needs.raw-impl-Sparse-push_sorted-invariant_of-self-goal
+raw-impl-Sparse-push_sorted-invariant_of-self known =
+  let old = known.args.self.old in
+  let added = known.args.row.now in
+  let rows = extended old added in
+  let prior = known.ranges.self-invariant in
+  let prefix : specs.Built old.ends old.entries rows (length old.ends) =
+    (refl, prior.steps, λ i less. grind only less) in
+  let done : specs.Built known.borrow-push.new known.borrow-copy.new rows (length old.ends + 1) =
+    close rows (length old.ends) prefix refl (grind auto) (grind auto) in
+  let finite = finite-append old.entries added in
+  record {
+    steps = done.1;
+    rises = rising old.width rows done (ordered old added prior.rises known.requires.sorted);
+    checked = grind only (finite, prior.checked, known.copy.ensures.value, known.all_finite.ensures.value);
+  }

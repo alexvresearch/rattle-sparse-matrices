@@ -26,6 +26,24 @@ assert_eq!(orders.get(0, 0), Some(3.0));
 A matrix can't be changed cell by cell. Collect the triplets first, or `add`
 another matrix.
 
+## Append sorted rows
+
+On `main` (unreleased), start with `Sparse::empty(0, cols)` or continue an
+existing matrix. Call `push_row` with a slice of `(column, value)` pairs
+and the maximum number of entries the whole matrix may store. It returns
+the new row's zero-based index. An empty slice still adds a row. Each
+explicit zero takes one entry.
+
+The method first checks the resulting size. A count above the limit or
+an overflowing size gives `Error::Shape`. An out-of-bounds, repeated or
+decreasing column gives `Error::Layout`. Both failures leave all rows
+intact, so the caller can correct the row or raise the limit and retry.
+The limit covers stored pairs only. Row offsets and spare vector capacity
+also use memory.
+
+The [document search example](../examples/postings.rt) appends term counts
+as documents arrive, then builds compressed columns once for lookup.
+
 ## Import compressed rows
 
 For compressed sparse row (CSR) data, use `Sparse::from_arrays` with

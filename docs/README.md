@@ -26,6 +26,25 @@ assert_eq!(orders.get(0, 0), Some(3.0));
 A matrix can't be changed cell by cell. Collect the triplets first, or `add`
 another matrix.
 
+## Import compressed rows
+
+For compressed sparse row (CSR) data, use `Sparse::from_arrays` with
+`usize` offsets and column indices. On `main` (unreleased),
+`Sparse::from_arrays_u32` accepts both arrays as `u32`. Pass the width as
+a `usize` so that even column 4,294,967,295 can be addressed in a matrix
+with 4,294,967,296 columns. Both constructors take `f64` values.
+
+The offsets start at zero and never decrease. The last offset must equal
+both the number of columns listed and the number of values. For `u32`
+this limits the input to 4,294,967,295 stored entries. Columns must be in
+bounds and strictly increasing within each row. A violation returns
+`Error::Layout`. For unsorted data or duplicate entries use triplets.
+
+In the [scoring example](../examples/csr.rt), offsets `[0, 2, 2, 3]` give
+two entries in the first row, none in the second and one in the third.
+The importer widens indices into the matrix's own storage. The
+`offsets()` and `columns()` methods return `usize` arrays.
+
 ## Read one order
 
 On `main` (unreleased), use `get_row` when a customer supplies an order

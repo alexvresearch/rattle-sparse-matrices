@@ -59,6 +59,41 @@ fn copied(items: &[usize]) -> Vec<usize>
     output
 }
 
+// Convert unsigned indices directly into the final ends and entries.
+fn climbs_u32(ends: &[u32], count: usize) -> bool
+    ensures { result ≡ specs.climbs 0 ends.now count }
+{
+    let mut at = 0usize;
+    for end in ends {
+        let value = *end as usize;
+        if value < at || value > count { return false; }
+        at = value;
+    }
+    at == count
+}
+
+fn pair_u32(columns: &[u32], values: &[f64]) -> Vec<(usize, f64)>
+    ensures { result ≡ specs.paired columns.now values.now }
+{
+    let mut output = Vec::with_capacity(columns.len());
+    let mut columns = columns;
+    let mut values = values;
+    while let (Some((column, more)), Some((value, others))) = (columns.split_first(), values.split_first()) {
+        output.push((*column as usize, *value));
+        columns = more;
+        values = others;
+    }
+    output
+}
+
+fn widen(items: &[u32]) -> Vec<usize>
+    ensures { result ≡ items.now }
+{
+    let mut output = Vec::with_capacity(items.len());
+    for item in items { output.push(*item as usize); }
+    output
+}
+
 /// Add `by` times one list to another.
 fn add_times(items: &[f64], by: Number, output: &mut [Number])
     requires size { length items.now ≡ length output.old }
@@ -109,6 +144,19 @@ impl Sparse {
         let Some((first, ends)) = offsets.split_first() else { return Err(Error::Layout); };
         if *first != 0 { return Err(Error::Layout); }
         Sparse::new(cols, copied(ends), pair(columns, values))
+    }
+
+    /// Import CSR with unsigned 32-bit offsets and column indices.
+    pub fn from_arrays_u32(cols: usize, offsets: &[u32], columns: &[u32], values: &[f64]) -> Result<Sparse, Error>
+        ensures {
+            specs.Gives (specs.arrays_u32_fault cols offsets.now columns.now values.now) (length (drop 1 offsets.now)) cols
+              (λ i. specs.row_in (drop 1 offsets.now) (specs.paired columns.now values.now) i) result
+        }
+    {
+        if columns.len() != values.len() { return Err(Error::Layout); }
+        let Some((first, ends)) = offsets.split_first() else { return Err(Error::Layout); };
+        if *first != 0 || !climbs_u32(ends, columns.len()) { return Err(Error::Layout); }
+        Sparse::new(cols, widen(ends), pair_u32(columns, values))
     }
 
     /// Where each row starts, and where the last one ends.

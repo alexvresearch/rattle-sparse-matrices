@@ -2,6 +2,9 @@
 
 ## Unreleased (main)
 
+- Import CSR arrays with unsigned 32-bit offsets and columns using
+  `Sparse::from_arrays_u32`. The matrix still uses native indices.
+
 - Borrow the stored entries of a row with `Sparse::get_row`. An out-of-range
   index returns `None`. The existing `row` still requires a valid index.
 

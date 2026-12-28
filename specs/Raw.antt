@@ -41,6 +41,13 @@ arrays_fault width offsets columns values =
   cond (eqb (length columns) (length values) && starts_right offsets)
     (layout_fault width (drop 1 offsets) (paired columns values)) (Some matrix-Error.Layout)
 
+-- Check the entire offset array before widening either index buffer.
+abbrev pub arrays_u32_fault : ℕ → List ℕ → List ℕ → List Float → Option matrix-Error
+arrays_u32_fault width offsets columns values =
+  cond (eqb (length columns) (length values) && starts_right offsets
+        && climbs 0 (drop 1 offsets) (length columns))
+    (layout_fault width (drop 1 offsets) (paired columns values)) (Some matrix-Error.Layout)
+
 abbrev pub columns : Row → List ℕ
 columns [] = []
 columns (entry ∷ rest) = entry.0 ∷ columns rest

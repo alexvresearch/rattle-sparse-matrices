@@ -28,7 +28,7 @@ fn main() {
         let mut seen = Vec::new();
         for &row in split.train() { seen.push(costs[row]); }
         let weights = fit(&rows.select_rows(split.train()).unwrap(), &seen);
-        let held = rows.select_rows(split.test()).unwrap().apply(&weights).unwrap();
+        let held = rows.apply_rows(split.test(), &weights).unwrap();
         for j in 0usize..split.test().len() { guesses[split.test()[j]] = held[j]; }
     }
     println!("Held-out error {:.2}", mean_absolute_error(&costs, &guesses).unwrap());

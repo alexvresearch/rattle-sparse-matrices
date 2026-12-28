@@ -47,6 +47,10 @@ all_below limit (it ∷ rest) = ltb it limit && all_below limit rest
 abbrev pub rows_fault : ℕ → List ℕ → Option matrix-Error
 rows_fault limit rows = needs matrix-Error.Index (all_below limit rows)
 
+abbrev pub batch_fault : matrix-Sparse → List ℕ → ℕ → Option matrix-Error
+batch_fault a rows size =
+  cond (all_below (length a.ends) rows) (size_fault a.width size) (Some matrix-Error.Index)
+
 abbrev pub cols_fault : ℕ → List ℕ → Option matrix-Error
 cols_fault width cols = needs matrix-Error.Index (all_below width cols)
 

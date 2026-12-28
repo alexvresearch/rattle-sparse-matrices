@@ -2,6 +2,9 @@
 
 ## Unreleased (main)
 
+- Score a list of rows with `apply_rows`. The delivery example uses this
+  to predict held-out costs without copying the test rows.
+
 - Run the [grouped ridge example](examples/learning/README.md) to score
   held-out shops and reload the quantity model with its training vocabulary.
 

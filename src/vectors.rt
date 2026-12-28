@@ -2,6 +2,7 @@
 
 use crate::matrix::{Error, Sparse, all_finite};
 use crate::number::{Number, keep, read};
+use crate::shape::all_below;
 use crate::rows::find;
 
 ghost { from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌ };
@@ -173,6 +174,25 @@ impl Sparse {
         let mut i = 0usize;
         while i < self.rows() {
             output.push(keep(dot(self.row(i), values)));
+            i += 1;
+        }
+        Ok(output)
+    }
+
+    /// Multiply just these rows by a vector. Keep the requested order and repetitions.
+    /// Check every index before checking the weight count, as in select_rows then apply.
+    pub fn apply_rows(&self, rows: &[usize], values: &[f64]) -> Result<Vec<f64>, Error>
+        ensures {
+            specs.Answers (specs.batch_fault self.now rows.now (length values.now)) (length rows.now)
+              (λ i. specs.dot (specs.row self.now (specs.at rows.now i)) (specs.item values.now) specs.nought) result
+        }
+    {
+        if !all_below(self.rows(), rows) { return Err(Error::Index); }
+        if values.len() != self.width { return Err(Error::Shape); }
+        let mut output = Vec::with_capacity(rows.len());
+        let mut i = 0usize;
+        while i < rows.len() {
+            output.push(keep(dot(self.row(rows[i]), values)));
             i += 1;
         }
         Ok(output)

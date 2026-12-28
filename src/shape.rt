@@ -18,7 +18,7 @@ fn diagonal_start(offset: i64) -> (usize, usize)
 }
 
 /// Whether every number is less than the limit.
-fn all_below(limit: usize, items: &[usize]) -> bool
+pub(crate) fn all_below(limit: usize, items: &[usize]) -> bool
     ensures { result ≡ specs.all_below limit items.now }
 {
     for item in items { if *item >= limit { return false; } }

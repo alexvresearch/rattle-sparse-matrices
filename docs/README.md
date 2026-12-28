@@ -259,6 +259,28 @@ Call `to_csr()` to return to row storage for arithmetic. Each conversion
 allocates space for the stored entries and the new offsets. Keep the same
 `Csc` for all your column lookups.
 
+## Score a batch of rows
+
+On `main` (unreleased), call `x.apply_rows(rows, weights)` to score a
+sample of records. It gives the same result as selecting those rows
+and calling `apply`. It allocates one score per request and reads the
+stored entries of each requested row directly, including repeated rows.
+
+```rust
+let zones = Sparse::one_hot(3, &[Some(1), None, Some(0)]).unwrap();
+let scores = zones.apply_rows(&[2, 1, 2, 0], &[3.5, 4.0, 7.0]).unwrap();
+assert_eq!(scores, vec![3.5, 0.0, 3.5, 4.0]);
+```
+
+The missing category above has an empty row and scores zero. A stored
+infinity times a zero weight gives NaN, just as in `apply`. Any invalid
+index gives `Error::Index`. With valid indices, the weights must match
+the matrix width even for an empty request, or you get `Error::Shape`.
+
+The [delivery example](../examples/learning/main.rt) uses `select_rows`
+for the training matrix reused by the solver and `apply_rows` for a
+single pass over the held-out deliveries.
+
 ## Fit several targets
 
 When the same features predict several targets, put the weights for each

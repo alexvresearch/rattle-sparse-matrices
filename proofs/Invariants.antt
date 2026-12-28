@@ -348,6 +348,16 @@ vectors-impl-Sparse-apply = record {
   };
 }
 
+abbrev pub vectors-impl-Sparse-apply_rows : goal.vectors-impl-Sparse-apply_rows-given {0}
+vectors-impl-Sparse-apply_rows = record {
+  loop-i-measure = λ now. length now.rows - now.i;
+  loop-i = λ now. record {
+    inside : now.i ≤ length now.rows.now;
+    built : specs.Lists now.i (λ i. specs.dot (specs.row now.self.now (specs.at now.rows.now i))
+      (specs.item now.values.now) specs.nought) now.output;
+  };
+}
+
 abbrev pub vectors-impl-Sparse-apply_transpose : goal.vectors-impl-Sparse-apply_transpose-given {0}
 vectors-impl-Sparse-apply_transpose = record {
   loop-i-measure = λ now. length now.self.ends - now.i;

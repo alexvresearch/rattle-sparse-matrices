@@ -14,6 +14,7 @@ reference for what a sparse library covers.
 | Matrix Market | Read general and symmetric coordinate patterns on `main` (unreleased) | [Strict text layout](docs/README.md#read-matrix-market-patterns), read only |
 | Diagonals | Square main diagonal and rectangular offset diagonals | Offset diagonals are unreleased on `main`. |
 | Kronecker products | Build compressed rows directly under a payload limit | Unreleased on `main`. Both inputs and the result must fit in memory. |
+| Row batches | [Score selected rows directly](docs/README.md#score-a-batch-of-rows) in the requested order | Single weight vector, unreleased on `main`. |
 | Arithmetic | Sums, products, scaling, transposes, forward and transpose blocks | Transpose blocks are unreleased on `main`. One thread. |
 | Selecting | Rows and columns in any order, column ranges, joining, triangles | `gather_cols` is unreleased on `main` |
 | Machine Learning | [Grouped ridge example](examples/learning/README.md) with sparse rows and a fitted vocabulary | Unreleased on `main`. One target is reloaded in memory. |

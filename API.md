@@ -68,6 +68,7 @@ Both conversions allocate new storage and preserve the shape and stored entries.
 | Call | Result |
 | --- | --- |
 | `apply(values)` | The matrix times a vector. |
+| [`apply_rows(rows, values)`](docs/README.md#score-a-batch-of-rows) | On `main` (unreleased), multiply just the requested rows by a vector, keeping their order and repetitions. |
 | `apply_transpose(values)` | The transposed matrix times a vector. Either sign of zero skips a finite row. If any entry in the matrix is infinite or NaN, zero-weight rows are checked individually. |
 | `apply_block(block, cols)` | The matrix times a full matrix with that many columns. |
 | `apply_transpose_block(block, cols, limit)` | On `main` (unreleased), [multiply the transpose by a block](docs/README.md#fit-several-targets). Requires `rows() * cols` inputs. Returns `cols() * cols` output cells or `Error::Shape` on mismatched input, size overflow or excess output. |

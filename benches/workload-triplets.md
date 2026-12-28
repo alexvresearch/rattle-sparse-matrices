@@ -1,5 +1,7 @@
 # Building a sparse catalog from triplets
 
+[Latest comparison · Scoring products with zero-padded weights](workload-padding.md)
+
 The [previous optimization](workload-finite.md) cached whether all
 stored values were finite. That saved work on every transpose product
 but added a pass during construction. We kept that check and changed

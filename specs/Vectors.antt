@@ -7,6 +7,7 @@ from Rattle.sparse.types use matrix-Error, matrix-Sparse
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
 from RattleIeee.Arithmetic use add, mul, sqrt
 from RattleIeee.Float use Float, binary64
+from RattleIeee.Compare use eq
 from native.Bool use eqb, leb, ltb
 from native.List use length
 from std.Bool use Bool, cond, true, ◌&&◌
@@ -83,3 +84,7 @@ to_dense matrix = cond (ltb (length matrix.ends * matrix.width) (2 ^ 64))
 abbrev pub all_finite : Row → Bool
 all_finite [] = true
 all_finite (entry ∷ rest) = is_finite entry.1 && all_finite rest
+
+-- The final weights can have either sign of zero.
+abbrev pub Quiet : List Float → ℕ → Type 0
+Quiet values end = (i : ℕ) → end ≤ i → i < length values → eq (item values i) nought ≡ true

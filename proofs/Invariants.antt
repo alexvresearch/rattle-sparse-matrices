@@ -4,6 +4,7 @@ use Rattle.sparse.crate.given {𝓁} as goal
 use Rattle.sparse.specs as specs
 from Rattle.sparse.crate.proofs.Emitting use Emitted
 from Rattle.sparse.crate.proofs.Placing use Placed
+from Rattle.sparse.crate.proofs.Neutral use Stable
 from RattleGenerated.Prelude use None
 from Prim.Native.Nat use ℕ, suc, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
 from native.List use drop, length, take
@@ -273,6 +274,25 @@ vectors-dot = record {
   };
 }
 
+abbrev pub vectors-active : goal.vectors-active-given {0}
+vectors-active = record {
+  loop-end-measure = λ now. now.end;
+  loop-end = λ now. record {
+    bound : now.end ≤ length now.values.now;
+    zeros : specs.Quiet now.values.now now.end;
+  };
+}
+
+abbrev pub vectors-prefix_dot : goal.vectors-prefix_dot-given {0}
+vectors-prefix_dot = record {
+  loop-entry = λ now. record {
+    sorted : specs.rises 0 (length now.values.now) now.entry-iterator ≡ true;
+    finite : specs.all_finite now.entry-iterator ≡ true;
+    stable : Stable now.sum;
+    same : specs.dot now.entry-iterator (specs.item now.values.now) now.sum ≡ specs.dot now.args.row.now (specs.item now.values.now) specs.nought;
+  };
+}
+
 abbrev pub vectors-spread : goal.vectors-spread-given {0}
 vectors-spread = record {
   loop-row-measure = λ now. length now.row;
@@ -307,6 +327,11 @@ vectors-fill = record {
 
 abbrev pub vectors-impl-Sparse-apply : goal.vectors-impl-Sparse-apply-given {0}
 vectors-impl-Sparse-apply = record {
+  loop-j-measure = λ now. length now.self.ends - now.j;
+  loop-j = λ now. record {
+    inside : now.j ≤ length now.self.now.ends;
+    built : specs.Lists now.j (λ i. specs.dot (specs.row now.self.now i) (specs.item now.values.now) specs.nought) now.short;
+  };
   loop-i-measure = λ now. length now.self.ends - now.i;
   loop-i = λ now. record {
     inside : now.i ≤ length now.self.now.ends;

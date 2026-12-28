@@ -2,6 +2,10 @@
 
 ## Unreleased (main)
 
+- Skip trailing zero weights in `Sparse::apply` for finite matrices with
+  enough entries per row. [Catalog scores](benches/workload-padding.md) include
+  a comparison with the build before direct scatter.
+
 - Build sparse matrices without two temporary triplet arrays. Transpose
   and triplet export each avoid a copy. The [catalog benchmark](benches/workload-triplets.md)
   separates construction, first use and repeated scoring.

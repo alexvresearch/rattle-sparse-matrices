@@ -337,7 +337,52 @@ fn finite_results() {
     }
 }
 
+// Compare every possible leading and trailing run of zero weights with
+// the full stored-entry calculation, including the cutoff and empty rows.
+fn padded_products() {
+    let tiny = f64::from_bits(1);
+    let mut items = vec![
+        (0, 0, 1e16), (0, 1, 1.0), (0, 2, -1e16), (0, 10, 4.0),
+        (1, 0, -tiny), (1, 8, 0.0), (1, 10, -1.0),
+        (3, 6, -2.0), (3, 9, 5.0), (4, 1, 2.0), (4, 2, -3.0),
+    ];
+    for i in 0..5usize {
+        if i != 2 {
+            for j in 11..32usize { items.push((i, j, -1.0)); }
+        }
+    }
+    let matrix = Sparse::from_triplets(5, 32, &items).unwrap();
+    for zero in [0.0, -0.0] {
+        for start in 0..33usize {
+            for end in start..33usize {
+                let mut weights = [zero; 32];
+                for i in start..end { weights[i] = 0.5; }
+                let product = matrix.apply(&weights).unwrap();
+                for i in 0..matrix.rows() {
+                    let mut expected = 0.0f64;
+                    for (j, value) in matrix.row(i) { expected += *value * weights[*j]; }
+                    assert_eq!(product[i].to_bits(), expected.to_bits());
+                }
+            }
+        }
+        let mut weights = [zero; 32];
+        weights[1] = f64::NAN;
+        assert!(matrix.apply(&weights).unwrap()[0].is_nan());
+        weights[1] = f64::INFINITY;
+        assert_eq!(matrix.apply(&weights).unwrap()[4], f64::INFINITY);
+        let mut exceptional = items.clone();
+        exceptional.push((0, 31, f64::INFINITY));
+        exceptional.push((3, 30, f64::NAN));
+        let odd = Sparse::from_triplets(5, 32, &exceptional).unwrap();
+        weights[1] = 1.0;
+        let out = odd.apply(&weights).unwrap();
+        assert!(out[0].is_nan());
+        assert!(out[3].is_nan());
+    }
+}
+
 fn main() {
+    padded_products();
     let mut dice = Dice { seed: 11 };
     for _ in 0..3000 { one_case(&mut dice); }
     columns();

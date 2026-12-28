@@ -1,9 +1,9 @@
-from Prim.Native.Nat use ℕ, suc, zero, ◌-◌
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌≤◌, ◌-◌
 from Rattle.core.specs.Numbers.F64.Plain use is_finite
 from Rattle.sparse.crate.proofs.SignZero use Clean, add_clean
 from Rattle.sparse.crate.proofs.ZeroAdd use add-zero
 from Rattle.sparse.crate.proofs.ZeroProduct use zero-product
-from Rattle.sparse.specs use Row, all_finite, end_of, start_of, nought, number, row, spread, spreads
+from Rattle.sparse.specs use Quiet, Row, dot, item, rises, all_finite, end_of, start_of, nought, number, row, spread, spreads
 from Rattle.sparse.types use matrix-Sparse
 from RattleIeee.Arithmetic use add, mul, unlike
 from RattleIeee.Compare use eq
@@ -13,14 +13,14 @@ from RattleSep.Proofs.Ieee.Fits use add-fits, mul-fits
 from RattleSep.Proofs.Ieee.Nan use Canonical, add_canonical
 from RattleTriples.Tests use T
 from native.Bool use eqb
-from native.List use drop, take
+from native.List use drop, length, take
 from std.Bool use Bool, cond, false, true
-from std.List use [], ◌∷◌
+from std.List use List, [], ◌∷◌
 from std.Path use ap, refl, ◌≡◌, ◌∙◌
 
 -- Starting at positive zero excludes the one sum that adding positive zero
 -- would change. Every update rounds to binary64 and canonicalizes NaNs.
-abbrev Stable : Float → Type 0
+abbrev pub Stable : Float → Type 0
 Stable x = T (fits binary64 x) × Canonical x × Clean x
 
 step : (hit : Bool) (x a by : Float) → Stable x →
@@ -77,3 +77,22 @@ pub finite-row : (matrix : matrix-Sparse) (i : ℕ) →
 finite-row matrix i ok =
   let start = start_of matrix.ends i in
   finite-take (end_of matrix.ends i - start) (drop start matrix.entries) (finite-drop start matrix.entries ok)
+
+-- A forward product also starts at +0. Every intermediate sum stays
+-- canonical and differs from -0, even if a multiplication underflows.
+pub initial : Stable nought
+unfolding fits
+initial = (tt, (λ bad. absurd bad), (λ bad. grind_qf only bad))
+
+pub updated : (x a by : Float) → Stable x → Stable (add binary64 x (mul binary64 (number a) (number by)))
+updated x a by ok = step true x (number a) (number by) ok
+
+pub skip-dot : (entries : Row) (values : List Float) (end low : ℕ) (x : Float)
+  → Stable x → all_finite entries ≡ true → rises low (length values) entries ≡ true
+  → Quiet values end → end ≤ low → dot entries (item values) x ≡ x
+skip-dot [] values end low x ok finite sorted quiet late = refl
+skip-dot (e ∷ es) values end low x ok finite sorted quiet late =
+  let empty = quiet e.0 (grind_qf only (late, sorted)) (grind_qf only sorted) in
+  let same = unchanged true x e.1 (item values e.0) ok (grind_qf only finite) empty in
+  ap (dot es (item values)) same ∙ skip-dot es values end (e.0 + 1) x ok
+    (grind_qf only finite) (grind_qf only sorted) quiet (grind_qf only (late, sorted))

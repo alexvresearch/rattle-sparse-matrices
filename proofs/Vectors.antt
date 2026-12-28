@@ -5,8 +5,8 @@ use Rattle.sparse.specs as specs
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.sparse.crate.proofs.Finding use split
 from Rattle.sparse.crate.proofs.Lists use push-number, spread-next
-from Rattle.sparse.crate.proofs.Neutral use skip-row, finite-row
-from Rattle.sparse.crate.proofs.Rising use all-below
+from Rattle.sparse.crate.proofs.Neutral use skip-row, finite-row, initial, updated, skip-dot
+from Rattle.sparse.crate.proofs.Rising use all-below, from-less
 from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌, ◌<◌
 from RattleIeee.Arithmetic use add, mul
 from RattleIeee.Float use binary64
@@ -38,6 +38,39 @@ rows-find-loop-row-preserved known =
         rising = (e.0 + 1, old.rising.1, grind (auto, parts.2));
         same = let found = parts.5 (grind auto) in grind (auto, found, old.same);
       }
+    ]
+
+pub vectors-prefix_dot-loop-entry-init : needs.vectors-prefix_dot-loop-entry-init-goal
+vectors-prefix_dot-loop-entry-init known = record {
+  sorted = grind auto;
+  finite = grind auto;
+  stable = grind (auto, initial);
+  same = grind auto;
+}
+
+pub vectors-prefix_dot-loop-entry-preserved : needs.vectors-prefix_dot-loop-entry-preserved-goal
+vectors-prefix_dot-loop-entry-preserved known =
+  let old = known.loop-entry.invariant in
+  let x = known.in-Some.field-0.now in
+  let values = known.args.values.now in
+  let next = updated known.loop-entry.sum x.1 (specs.item values x.0) old.stable in
+  record {
+    sorted = from-less 0 (x.0 + 1) (length values) known.borrow-next.new (omega) (grind auto);
+    finite = grind auto;
+    stable = grind (making, next);
+    same = grind making;
+  }
+
+pub vectors-prefix_dot-returns : needs.vectors-prefix_dot-returns-goal
+vectors-prefix_dot-returns known =
+  let old = known.loop-entry.invariant in
+  elim known.after-loop-entry.branch [
+    | inl way ↦
+      let x = way.in-Some.field-0.now in
+      let same = skip-dot known.loop-entry.entry-iterator known.args.values.now known.args.end x.0 known.loop-entry.sum
+        old.stable old.finite (grind auto) known.requires.quiet (grind auto) in
+      grind (auto, same, old.same)
+    | inr way ↦ grind auto
     ]
 
 pub vectors-spread-loop-row-preserved : needs.vectors-spread-loop-row-preserved-goal
@@ -76,13 +109,22 @@ vectors-zeros-loop-i-preserved known = record {
   built = push-number (λ i. specs.nought) known.loop-i.i known.loop-i.invariant.built known.i.is known.push.ensures.value (grind auto);
 }
 
+pub vectors-impl-Sparse-apply-loop-j-preserved : needs.vectors-impl-Sparse-apply-loop-j-preserved-goal
+vectors-impl-Sparse-apply-loop-j-preserved known =
+  let self = known.args.self.now in
+  let values = known.args.values.now in
+  record {
+    inside = grind auto;
+    built = push-number (λ i. specs.dot (specs.row self i) (specs.item values) specs.nought) known.loop-j.j known.loop-j.invariant.built known.j.is known.push.ensures.value (grind auto);
+  }
+
 pub vectors-impl-Sparse-apply-loop-i-preserved : needs.vectors-impl-Sparse-apply-loop-i-preserved-goal
 vectors-impl-Sparse-apply-loop-i-preserved known =
   let self = known.args.self.now in
   let values = known.args.values.now in
   record {
     inside = grind auto;
-    built = push-number (λ i. specs.dot (specs.row self i) (specs.item values) specs.nought) known.loop-i.i known.loop-i.invariant.built known.i.is known.push.ensures.value (grind auto);
+    built = push-number (λ i. specs.dot (specs.row self i) (specs.item values) specs.nought) known.loop-i.i known.loop-i.invariant.built known.i.is known.push-2.ensures.value (grind auto);
   }
 
 pub vectors-impl-Sparse-row_sums-loop-i-preserved : needs.vectors-impl-Sparse-row_sums-loop-i-preserved-goal
@@ -135,3 +177,7 @@ vectors-impl-Sparse-col_sums-spread-requires-clause-inside known =
   let inside = all-below 0 self.width self.width (specs.row self known.loop-i.i) (omega) (known.ranges.self-invariant.rises known.loop-i.i (grind auto)) in
   grind (auto, inside)
 
+
+pub vectors-impl-Sparse-apply-prefix_dot-requires-clause-finite : needs.vectors-impl-Sparse-apply-prefix_dot-requires-clause-finite-goal
+vectors-impl-Sparse-apply-prefix_dot-requires-clause-finite known =
+  let finite = finite-row known.args.self.now known.loop-j.j (grind auto) in grind (auto, finite)

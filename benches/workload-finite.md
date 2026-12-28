@@ -1,6 +1,6 @@
 # Checking stored values once per matrix
 
-[Latest comparison · Building a sparse catalog from triplets](workload-triplets.md)
+[Latest comparison · Scoring products with zero-padded weights](workload-padding.md)
 
 A sparse matrix now records whether all its stored entries are finite.
 The [constructor invariant](../src/matrix.rt) checks the final values.

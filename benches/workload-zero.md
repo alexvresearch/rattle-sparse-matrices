@@ -1,6 +1,6 @@
 # Skipping finite rows with zero weight
 
-[Latest comparison · Building a sparse catalog from triplets](workload-triplets.md)
+[Latest comparison · Scoring products with zero-padded weights](workload-padding.md)
 
 When a weight is zero, [transpose multiplication](../src/vectors.rt)
 checks the row for nonfinite entries. A finite row can be skipped

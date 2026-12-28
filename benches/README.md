@@ -1,6 +1,8 @@
 # Benchmarks
 
-[Latest comparison · Building a sparse catalog from triplets](workload-triplets.md)
+[Latest comparison · Scoring products with zero-padded weights](workload-padding.md)
+
+[Previous comparison · Building a sparse catalog from triplets](workload-triplets.md)
 
 [Previous comparison · Checking stored values once per matrix](workload-finite.md)
 

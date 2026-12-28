@@ -2,6 +2,10 @@
 
 ## Unreleased (main)
 
+- Check the final entries of each matrix once so that `is_finite()` takes
+  constant time. [Transpose multiplication](benches/workload-finite.md)
+  skips zero-weight rows of finite matrices without scanning their entries.
+
 - Skip updating the output of [transpose multiplication](benches/workload-zero.md)
   for rows with a zero weight and finite entries. Infinities and NaNs still contribute.
 

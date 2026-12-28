@@ -95,7 +95,14 @@ Run one with `./run examples/factor.rt`. For the last one use
 
 ## Benchmarks
 
-Times in **milliseconds** on one core. NumPy keeps every cell. Lower is faster.
+Scoring 32,768 products from 98,304 shopping histories took
+**14.66–14.98 ms** in Rattle and **16.00–16.41 ms** in SciPy CSR.
+Those are medians from two seven-round runs on an existing matrix.
+All scores matched exactly. The [catalog comparison](benches/workload-finite.md)
+also measures the cost of building the matrix.
+
+The following earlier benchmarks compare sparse storage with dense NumPy.
+Times are in milliseconds on one core.
 
 | Task | Rattle | NumPy, all cells |
 | --- | ---: | ---: |
@@ -104,8 +111,8 @@ Times in **milliseconds** on one core. NumPy keeps every cell. Lower is faster.
 | Solve for a plate of 45 × 45 points | 13 | 206 |
 | 100,000 × 100,000 with a million entries, times a vector | 1.0 | needs 80 GB |
 
-These are the best of several runs in Linux x86-64 Docker under Rosetta on an
-Apple M4 Pro. It hasn't been compared with SciPy's sparse matrices yet.
+The dense comparisons use the best of several runs in Linux x86-64 Docker under Rosetta on an
+Apple M4 Pro.
 [How to run them](benches/README.md)
 
 ## Documentation

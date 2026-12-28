@@ -177,6 +177,7 @@ factor-impl-Sparse-factor-invariant_of-result known =
   let up = known.ranges.self-invariant.rises in
   record {
     steps = known.loop-k.invariant.built.1;
+    checked = grind auto;
     rises = rising self.width (λ k. (specs.pivot_line self k).1) known.loop-k.invariant.built
       (λ k less. let inside = pivot-inside self square up k (grind (auto, less)) in grind only inside);
   }

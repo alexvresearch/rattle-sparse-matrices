@@ -71,6 +71,7 @@ raw-impl-Sparse-new-invariant_of-result known =
   let fine : specs.rows_rise known.args.cols known.args.ends known.args.entries (length known.args.ends) ≡ true = grind auto in
   record {
     steps = climbs-steps known.args.ends (length known.args.entries) (grind auto);
+    checked = grind auto;
     rises = λ i less. each-rises known.args.cols known.args.ends known.args.entries (length known.args.ends) i less fine;
   }
 

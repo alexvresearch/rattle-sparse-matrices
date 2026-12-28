@@ -31,6 +31,9 @@ pub struct Sparse {
     pub(crate) width: usize,
     pub(crate) ends: Vec<usize>,
     pub(crate) entries: Vec<(usize, f64)>,
+    // Check the final entries since merging or scaling can overflow.
+    pub(crate) finite: bool,
+    ghost checked: { finite ≡ specs.all_finite entries },
     ghost steps: { specs.Steps ends (length entries) },
     ghost rises: { (i : ℕ) → i < length ends → specs.rises 0 width (specs.row_in ends entries i) ≡ true },
 }
@@ -92,4 +95,15 @@ impl Sparse {
         let start = start_of(&self.ends, i);
         &self.entries[start..][..end_of(&self.ends, i) - start]
     }
+}
+
+#[inline(always)]
+pub(crate) fn all_finite(row: &[(usize, f64)]) -> bool
+    ensures { result ≡ specs.all_finite row.now }
+{
+    let mut ok = true;
+    for (_, value) in row {
+        ok = ok & value.is_finite();
+    }
+    ok
 }

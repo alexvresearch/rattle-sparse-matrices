@@ -26,14 +26,14 @@ helps to choose a solver.
 | `offsets()`, `columns()`, `values()` | The arrays that `from_arrays` takes. |
 | `to_triplets()`, `to_dense()` | Every entry, or every cell. |
 | `diagonal()` | The cells on the diagonal, zeros included. |
-| `is_finite()` | Whether no entry is infinite or NaN. |
+| `is_finite()` | Whether every stored entry is finite. Construction checks the final entries once, so this takes constant time. |
 
 ## Calculate
 
 | Call | Result |
 | --- | --- |
 | `apply(values)` | The matrix times a vector. |
-| `apply_transpose(values)` | The transposed matrix times a vector, without transposing. |
+| `apply_transpose(values)` | The transposed matrix times a vector. Either sign of zero skips a finite row. If any entry in the matrix is infinite or NaN, zero-weight rows are checked individually. |
 | `apply_block(block, cols)` | The matrix times a full matrix with that many columns. |
 | `multiply(other)` | The matrix times another. |
 | `add(other)`, `subtract(other)` | A sum or difference. |

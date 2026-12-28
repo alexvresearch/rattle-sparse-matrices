@@ -5,7 +5,7 @@ use Rattle.sparse.specs as specs
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.sparse.crate.proofs.Finding use split
 from Rattle.sparse.crate.proofs.Lists use push-number, spread-next
-from Rattle.sparse.crate.proofs.Neutral use skip-row
+from Rattle.sparse.crate.proofs.Neutral use skip-row, finite-row
 from Rattle.sparse.crate.proofs.Rising use all-below
 from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌, ◌<◌
 from RattleIeee.Arithmetic use add, mul
@@ -122,7 +122,8 @@ vectors-impl-Sparse-apply_transpose-loop-i-preserved known =
     | inr way ↦ record {
         inside = grind auto;
         built = (grind auto, λ col less.
-          let unchanged = skip-row self numbers col known.loop-i.i (grind auto) (grind making) in
+          let cached = finite-row self known.loop-i.i in
+          let unchanged = skip-row self numbers col known.loop-i.i (grind (auto, cached, known.ranges.self-invariant.checked)) (grind making) in
           let before = known.loop-i.invariant.built.1 col less in
           grind (auto, before, unchanged));
       }

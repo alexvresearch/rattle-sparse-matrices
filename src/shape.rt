@@ -1,6 +1,6 @@
 //! Making matrices, and taking parts of them.
 
-use crate::matrix::{Error, Sparse};
+use crate::matrix::{Error, Sparse, all_finite};
 use crate::rows::{copy, gather, part, pick, shift};
 
 ghost { from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌ };
@@ -39,7 +39,7 @@ impl Sparse {
             ends.push(entries.len());
             i += 1;
         }
-        Sparse { width: cols, ends, entries }
+        Sparse { width: cols, ends, finite: all_finite(&entries), entries }
     }
 
     /// Ones on the diagonal.
@@ -54,7 +54,7 @@ impl Sparse {
             ends.push(entries.len());
             i += 1;
         }
-        Sparse { width: size, ends, entries }
+        Sparse { width: size, ends, finite: all_finite(&entries), entries }
     }
 
     /// A square matrix with these numbers on the diagonal.
@@ -69,7 +69,7 @@ impl Sparse {
             ends.push(entries.len());
             i += 1;
         }
-        Sparse { width: values.len(), ends, entries }
+        Sparse { width: values.len(), ends, finite: all_finite(&entries), entries }
     }
 
     /// A one in each row that has a column. Other rows stay empty.
@@ -85,7 +85,7 @@ impl Sparse {
             ends.push(entries.len());
             i += 1;
         }
-        Ok(Sparse { width: cols, ends, entries })
+        Ok(Sparse { width: cols, ends, finite: all_finite(&entries), entries })
     }
 
     /// From all cells, row after row. Zeros aren't stored.
@@ -101,7 +101,7 @@ impl Sparse {
             ends.push(entries.len());
             i += 1;
         }
-        Ok(Sparse { width: cols, ends, entries })
+        Ok(Sparse { width: cols, ends, finite: all_finite(&entries), entries })
     }
 
     /// The entries on the diagonal and to its left.
@@ -116,7 +116,7 @@ impl Sparse {
             ends.push(entries.len());
             i += 1;
         }
-        Sparse { width: self.width, ends, entries }
+        Sparse { width: self.width, ends, finite: all_finite(&entries), entries }
     }
 
     /// The entries on the diagonal and to its right.
@@ -131,7 +131,7 @@ impl Sparse {
             ends.push(entries.len());
             i += 1;
         }
-        Sparse { width: self.width, ends, entries }
+        Sparse { width: self.width, ends, finite: all_finite(&entries), entries }
     }
 
     /// The columns from `start` up to `end`, which is left out.
@@ -147,7 +147,7 @@ impl Sparse {
             ends.push(entries.len());
             i += 1;
         }
-        Ok(Sparse { width: end - start, ends, entries })
+        Ok(Sparse { width: end - start, ends, finite: all_finite(&entries), entries })
     }
 
     /// These columns, in this order. A column can come more than once.
@@ -163,7 +163,7 @@ impl Sparse {
             ends.push(entries.len());
             i += 1;
         }
-        Ok(Sparse { width: cols.len(), ends, entries })
+        Ok(Sparse { width: cols.len(), ends, finite: all_finite(&entries), entries })
     }
 
     /// These rows, in this order. A row can come more than once.
@@ -179,7 +179,7 @@ impl Sparse {
             ends.push(entries.len());
             i += 1;
         }
-        Ok(Sparse { width: self.width, ends, entries })
+        Ok(Sparse { width: self.width, ends, finite: all_finite(&entries), entries })
     }
 
     /// The rows of this matrix, and then those of the other.
@@ -196,7 +196,7 @@ impl Sparse {
             ends.push(entries.len());
             i += 1;
         }
-        Ok(Sparse { width: self.width, ends, entries })
+        Ok(Sparse { width: self.width, ends, finite: all_finite(&entries), entries })
     }
 
     /// This matrix, and the other to its right.
@@ -214,6 +214,6 @@ impl Sparse {
             ends.push(entries.len());
             i += 1;
         }
-        Ok(Sparse { width, ends, entries })
+        Ok(Sparse { width, ends, finite: all_finite(&entries), entries })
     }
 }

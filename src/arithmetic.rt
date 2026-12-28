@@ -1,6 +1,6 @@
 //! Sums, products and scaling, cell by cell.
 
-use crate::matrix::{Error, Sparse};
+use crate::matrix::{Error, Sparse, all_finite};
 use crate::rows;
 
 ghost { from native.List use length };
@@ -21,7 +21,7 @@ impl Sparse {
             ends.push(entries.len());
             i += 1;
         }
-        Ok(Sparse { width: self.width, ends, entries })
+        Ok(Sparse { width: self.width, ends, finite: all_finite(&entries), entries })
     }
 
     pub fn add(&self, other: &Sparse) -> Result<Sparse, Error>
@@ -49,7 +49,7 @@ impl Sparse {
             ends.push(entries.len());
             i += 1;
         }
-        Ok(Sparse { width: self.width, ends, entries })
+        Ok(Sparse { width: self.width, ends, finite: all_finite(&entries), entries })
     }
 
     /// Each entry times a number.
@@ -64,7 +64,7 @@ impl Sparse {
             ends.push(entries.len());
             i += 1;
         }
-        Sparse { width: self.width, ends, entries }
+        Sparse { width: self.width, ends, finite: all_finite(&entries), entries }
     }
 
     /// Each row times its weight.
@@ -80,7 +80,7 @@ impl Sparse {
             ends.push(entries.len());
             i += 1;
         }
-        Ok(Sparse { width: self.width, ends, entries })
+        Ok(Sparse { width: self.width, ends, finite: all_finite(&entries), entries })
     }
 
     /// Each column times its weight.
@@ -96,7 +96,7 @@ impl Sparse {
             ends.push(entries.len());
             i += 1;
         }
-        Ok(Sparse { width: self.width, ends, entries })
+        Ok(Sparse { width: self.width, ends, finite: all_finite(&entries), entries })
     }
 
     /// Without the entries that are at most `least` from zero. `prune(0.0)` drops
@@ -112,6 +112,6 @@ impl Sparse {
             ends.push(entries.len());
             i += 1;
         }
-        Sparse { width: self.width, ends, entries }
+        Sparse { width: self.width, ends, finite: all_finite(&entries), entries }
     }
 }

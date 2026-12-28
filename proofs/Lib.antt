@@ -39,6 +39,7 @@ matrix-Sparse-impl-Clone-clone-invariant_of-result known =
   let width : known.clone.result ≡ old.width = grind (auto, known.clone.ensures.value) in
   record {
     steps = subst (λ e. specs.Steps e (length known.clone-3.result)) (sym ends) (subst (λ e. specs.Steps old.ends (length e)) (sym entries) known.ranges.self-invariant.steps);
+    checked = grind (auto, entries, known.clone-4.ensures.value, known.ranges.self-invariant.checked);
     rises = grind only (ends, entries, width, known.ranges.self-invariant.rises);
   }
 

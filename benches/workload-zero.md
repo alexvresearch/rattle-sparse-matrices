@@ -1,5 +1,7 @@
 # Skipping finite rows with zero weight
 
+[Latest comparison · Checking stored values once per matrix](workload-finite.md)
+
 When a weight is zero, [transpose multiplication](../src/vectors.rt)
 checks the row for nonfinite entries. A finite row can be skipped
 without touching the destination columns. A row that contains an

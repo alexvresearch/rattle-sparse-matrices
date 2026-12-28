@@ -1,9 +1,9 @@
-from Prim.Native.Nat use ℕ, suc, zero
+from Prim.Native.Nat use ℕ, suc, zero, ◌-◌
 from Rattle.core.specs.Numbers.F64.Plain use is_finite
 from Rattle.sparse.crate.proofs.SignZero use Clean, add_clean
 from Rattle.sparse.crate.proofs.ZeroAdd use add-zero
 from Rattle.sparse.crate.proofs.ZeroProduct use zero-product
-from Rattle.sparse.specs use Row, all_finite, nought, number, row, spread, spreads
+from Rattle.sparse.specs use Row, all_finite, end_of, start_of, nought, number, row, spread, spreads
 from Rattle.sparse.types use matrix-Sparse
 from RattleIeee.Arithmetic use add, mul, unlike
 from RattleIeee.Compare use eq
@@ -13,6 +13,7 @@ from RattleSep.Proofs.Ieee.Fits use add-fits, mul-fits
 from RattleSep.Proofs.Ieee.Nan use Canonical, add_canonical
 from RattleTriples.Tests use T
 from native.Bool use eqb
+from native.List use drop, take
 from std.Bool use Bool, cond, false, true
 from std.List use [], ◌∷◌
 from std.Path use ap, refl, ◌≡◌, ◌∙◌
@@ -59,3 +60,20 @@ pub skip-row : (matrix : matrix-Sparse) (numbers : ℕ → Float) (col i : ℕ) 
     all_finite (row matrix i) ≡ true → eq (numbers i) nought ≡ true →
     spreads matrix numbers col (suc i) ≡ spreads matrix numbers col i
 skip-row matrix numbers col i = skip (row matrix i) (numbers i) col _ (stable matrix numbers col i)
+
+finite-drop : (n : ℕ) (entries : Row) → all_finite entries ≡ true → all_finite (drop n entries) ≡ true
+finite-drop zero _ ok = ok
+finite-drop (suc _) [] _ = refl
+finite-drop (suc n) (e ∷ es) ok = finite-drop n es (grind_qf only ok)
+
+finite-take : (n : ℕ) (entries : Row) → all_finite entries ≡ true → all_finite (take n entries) ≡ true
+finite-take zero _ _ = refl
+finite-take (suc _) [] _ = refl
+finite-take (suc n) (e ∷ es) ok =
+  let tail = finite-take n es (grind_qf only ok) in grind_qf only (ok, tail)
+
+pub finite-row : (matrix : matrix-Sparse) (i : ℕ) →
+    all_finite matrix.entries ≡ true → all_finite (row matrix i) ≡ true
+finite-row matrix i ok =
+  let start = start_of matrix.ends i in
+  finite-take (end_of matrix.ends i - start) (drop start matrix.entries) (finite-drop start matrix.entries ok)

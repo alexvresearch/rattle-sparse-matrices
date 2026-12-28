@@ -1,6 +1,6 @@
 //! Turning rows into columns, and matrices from triplets.
 
-use crate::matrix::{Error, Sparse, end_of, start_of};
+use crate::matrix::{Error, Sparse, all_finite, end_of, start_of};
 use crate::number::plus;
 
 ghost { from Prim.Native.Nat use ℕ, ◌<◌ };
@@ -99,7 +99,7 @@ impl Sparse {
     {
         let items = unroll(&self.ends, &self.entries);
         let (ends, entries) = scatter(self.width, &items);
-        Sparse { width: self.rows(), ends, entries }
+        Sparse { width: self.rows(), ends, finite: all_finite(&entries), entries }
     }
 
     /// From a row, a column and a value for each entry, in any order. Values
@@ -119,7 +119,7 @@ impl Sparse {
             ends.push(entries.len());
             i += 1;
         }
-        Ok(Sparse { width: cols, ends, entries })
+        Ok(Sparse { width: cols, ends, finite: all_finite(&entries), entries })
     }
 
     /// A row, a column and a value for each entry, row after row.

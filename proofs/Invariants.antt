@@ -359,11 +359,8 @@ vectors-impl-Sparse-to_dense = record {
   };
 }
 
-abbrev pub vectors-impl-Sparse-is_finite : goal.vectors-impl-Sparse-is_finite-given {0}
-vectors-impl-Sparse-is_finite = record { loop-value = λ now. specs.all_finite now.value-iterator ≡ specs.all_finite now.self.now.entries; }
-
-abbrev pub vectors-all_finite : goal.vectors-all_finite-given {0}
-vectors-all_finite = record {
+abbrev pub matrix-all_finite : goal.matrix-all_finite-given {0}
+matrix-all_finite = record {
   loop-value = λ now. (now.ok && specs.all_finite now.value-iterator) ≡ specs.all_finite now.row.now;
 }
 

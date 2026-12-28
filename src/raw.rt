@@ -1,6 +1,6 @@
 //! Matrices from the arrays that other tools use, and back.
 
-use crate::matrix::{Error, Sparse, end_of, start_of};
+use crate::matrix::{Error, Sparse, all_finite, end_of, start_of};
 use crate::number::{Number, keep, read};
 use crate::vectors::zeros;
 
@@ -94,7 +94,7 @@ impl Sparse {
             if !rising(&entries[start..][..end_of(&ends, i) - start], cols) { return Err(Error::Layout); }
             i += 1;
         }
-        Ok(Sparse { width: cols, ends, entries })
+        Ok(Sparse { width: cols, ends, finite: all_finite(&entries), entries })
     }
 
     /// From three arrays: where each row starts and the last one ends, the

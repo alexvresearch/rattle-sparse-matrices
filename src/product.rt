@@ -1,6 +1,6 @@
 //! Matrix times matrix.
 
-use crate::matrix::{Error, Sparse};
+use crate::matrix::{Error, Sparse, all_finite};
 use crate::number::{plus, times};
 
 ghost { from Prim.Native.Nat use ℕ, ◌<◌ };
@@ -93,6 +93,6 @@ impl Sparse {
             ends.push(entries.len());
             i += 1;
         }
-        Ok(Sparse { width: other.width, ends, entries })
+        Ok(Sparse { width: other.width, ends, finite: all_finite(&entries), entries })
     }
 }

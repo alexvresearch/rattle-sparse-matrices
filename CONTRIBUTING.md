@@ -32,7 +32,7 @@ bad indices, integer overflow, endless loops and panics.
 
 | Part | What is proved |
 | --- | --- |
-| [The matrix](src/matrix.rt) | In every `Sparse`, the columns of each row rise and stay inside |
+| [The matrix](src/matrix.rt) | Column indices increase within each row and stay in bounds. The cached flag equals the finiteness check over the stored entries. |
 | [Rows](specs/Rows.antt), [shapes](specs/Shapes.antt) | The entries of each row of a result, with every error |
 | [Moving](specs/Moving.antt) | Transposing and sorting triplets keep every value in its order |
 | [Vectors](specs/Vectors.antt), [products](specs/Products.antt) | Each cell as a chain of 64-bit products and sums in a fixed order |

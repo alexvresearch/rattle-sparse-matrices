@@ -166,6 +166,7 @@ product-impl-Sparse-multiply-invariant_of-result known =
   let other = known.args.other.now in
   record {
     steps = known.loop-i.invariant.built.1;
+    checked = grind auto;
     rises = rising other.width (λ i. specs.product_row other (specs.row self i)) known.loop-i.invariant.built
       (λ i less. hits-rise other.width (λ col. specs.product other (specs.row self i) col None));
   }

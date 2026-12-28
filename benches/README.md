@@ -1,6 +1,8 @@
 # Benchmarks
 
-[Latest comparison · Skipping finite rows with zero weight](workload-zero.md)
+[Latest comparison · Checking stored values once per matrix](workload-finite.md)
+
+[Previous comparison · Skipping finite rows with zero weight](workload-zero.md)
 
 [Previous comparison · Walking sparse rows in pairs](workload-pairs.md)
 

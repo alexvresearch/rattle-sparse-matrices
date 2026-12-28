@@ -1,6 +1,6 @@
 //! Elimination with sparse rows. The factors solve for many right sides.
 
-use crate::matrix::{Error, Sparse};
+use crate::matrix::{Error, Sparse, all_finite};
 use crate::number::{minus, over, read, times};
 use crate::rows::{combine, copy, find};
 
@@ -231,7 +231,7 @@ impl Sparse {
             pivots.push(pivot.0);
             k += 1;
         }
-        Ok(Factors { upper: Sparse { width: size, ends, entries }, pivots, steps })
+        Ok(Factors { upper: Sparse { width: size, ends, finite: all_finite(&entries), entries }, pivots, steps })
     }
 
     /// Solve for one right side. For more of them, keep the result of `factor`.

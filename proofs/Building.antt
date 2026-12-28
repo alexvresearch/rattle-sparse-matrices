@@ -134,6 +134,7 @@ build-impl-Sparse-transpose-invariant_of-result known =
   let up = known.ranges.self-invariant.rises in
   record {
     steps = built.1;
+    checked = grind auto;
     rises = rising known.rows.result (λ c. specs.picked c known.deref-3.result.now) built (λ c less.
       same-width (length self.ends) known.rows.result (specs.picked c known.deref-3.result.now) (grind auto)
         (ap (specs.rises 0 (length self.ends)) (ap (specs.picked c) items ∙ picked-column self c up) ∙ column-rises self c));
@@ -184,6 +185,7 @@ build-impl-Sparse-from_triplets-loop-i-preserved known =
 pub build-impl-Sparse-from_triplets-invariant_of-result : needs.build-impl-Sparse-from_triplets-invariant_of-result-goal
 build-impl-Sparse-from_triplets-invariant_of-result known = record {
   steps = known.loop-i.invariant.built.1;
+  checked = grind auto;
   rises = rising known.args.cols (λ i. specs.added known.args.cols i known.args.items.now) known.loop-i.invariant.built
     (λ i less. added-rises known.args.cols i known.args.items.now);
 }

@@ -182,6 +182,15 @@ shape-impl-Sparse-from_diagonal = record {
   };
 }
 
+abbrev pub shape-impl-Sparse-from_offset_diagonal : goal.shape-impl-Sparse-from_offset_diagonal-given {0}
+shape-impl-Sparse-from_offset_diagonal = record {
+  loop-i-measure = λ now. now.rows - now.i;
+  loop-i = λ now. record {
+    inside : now.i ≤ now.rows;
+    built : specs.Built now.ends now.entries (specs.band_row now.offset now.values.now) now.i;
+  };
+}
+
 abbrev pub shape-impl-Sparse-one_hot : goal.shape-impl-Sparse-one_hot-given {0}
 shape-impl-Sparse-one_hot = record {
   loop-i-measure = λ now. length now.indices - now.i;

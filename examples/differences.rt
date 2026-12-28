@@ -1,0 +1,16 @@
+//! First differences and a one-dimensional path Laplacian.
+use sparse::Sparse;
+
+fn main() {
+    // Each of the four intervals uses two neighboring samples.
+    let left = Sparse::from_offset_diagonal(4, 5, 0, &[-1.0; 4], 96).unwrap();
+    let right = Sparse::from_offset_diagonal(4, 5, 1, &[1.0; 4], 96).unwrap();
+    let difference = left.add(&right).unwrap();
+    let samples = [2.0, 5.0, 8.0, 7.0, 9.0];
+    let slopes = difference.apply(&samples).unwrap();
+    assert_eq!(slopes, vec![3.0, 3.0, -1.0, 2.0]);
+
+    let laplacian = difference.apply_transpose(&slopes).unwrap();
+    assert_eq!(laplacian, vec![-3.0, 0.0, 4.0, -3.0, 2.0]);
+    for value in &laplacian { println!("{}", *value); }
+}

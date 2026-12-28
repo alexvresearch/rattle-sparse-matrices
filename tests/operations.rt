@@ -242,6 +242,38 @@ fn compare_transpose(matrix: &Sparse, block: &[f64], cols: usize) {
     }
 }
 
+fn offset_diagonals() {
+    let wide = Sparse::from_offset_diagonal(3, 5, 2, &[1.0, -0.0, 4.0], 72).unwrap();
+    assert_eq!(wide.offsets(), vec![0, 1, 2, 3]);
+    assert_eq!(wide.columns(), vec![2, 3, 4]);
+    assert_eq!(wide.values()[1].to_bits(), (-0.0f64).to_bits());
+    let tall = Sparse::from_offset_diagonal(5, 3, -2, &[1.0, -0.0, 4.0], 88).unwrap();
+    assert_eq!(tall, wide.transpose());
+    assert_eq!(tall.offsets(), vec![0, 0, 0, 1, 2, 3]);
+    let clipped = Sparse::from_offset_diagonal(4, 3, 2, &[7.0], 48).unwrap();
+    assert_eq!(clipped.to_triplets(), vec![(0, 2, 7.0)]);
+    assert_eq!(Sparse::from_offset_diagonal(2, 2, 0, &[0.0, 3.0], 48).unwrap(), Sparse::from_diagonal(&[0.0, 3.0]));
+    let odd = Sparse::from_offset_diagonal(2, 3, -1, &[f64::INFINITY], 32).unwrap();
+    assert!(!odd.is_finite());
+    assert_eq!(odd.get(1, 0), Some(f64::INFINITY));
+    assert_eq!(Sparse::from_offset_diagonal(0, 3, 1, &[], 0), Err(Error::Shape));
+    assert_eq!(Sparse::from_offset_diagonal(3, 0, -1, &[], 24), Err(Error::Shape));
+    assert_eq!(Sparse::from_offset_diagonal(0, 3, 0, &[], 0), Ok(Sparse::empty(0, 3)));
+    assert_eq!(Sparse::from_offset_diagonal(3, 0, 0, &[], 24), Ok(Sparse::empty(3, 0)));
+    assert_eq!(Sparse::from_offset_diagonal(3, 5, 2, &[1.0, 2.0], 72), Err(Error::Shape));
+    assert_eq!(Sparse::from_offset_diagonal(3, 5, 2, &[1.0; 4], 100), Err(Error::Shape));
+    assert_eq!(Sparse::from_offset_diagonal(3, 5, 2, &[1.0; 3], 71), Err(Error::Shape));
+    assert_eq!(Sparse::from_offset_diagonal(3, 5, 5, &[], 24), Err(Error::Shape));
+    assert_eq!(Sparse::from_offset_diagonal(3, 5, -3, &[], 24), Err(Error::Shape));
+    assert_eq!(Sparse::from_offset_diagonal(3, 5, i64::MIN, &[], 24), Err(Error::Shape));
+    assert_eq!(Sparse::from_offset_diagonal(3, 5, i64::MAX, &[], 24), Err(Error::Shape));
+    let far = Sparse::from_offset_diagonal(1, usize::MAX, i64::MAX, &[2.0], 24).unwrap();
+    assert_eq!(far.get(0, i64::MAX as usize), Some(2.0));
+    assert_eq!(Sparse::from_offset_diagonal(usize::MAX, 1, 0, &[1.0], usize::MAX), Err(Error::Shape));
+    assert_eq!(Sparse::from_offset_diagonal(usize::MAX / 8, 1, 0, &[1.0], usize::MAX), Err(Error::Shape));
+    assert_eq!(Sparse::from_offset_diagonal(usize::MAX / 16, 1, 0, &[1.0], usize::MAX), Err(Error::Shape));
+}
+
 fn transpose_blocks() {
     let data = Sparse::from_dense(3, 2, &[1.0, 2.0, 0.0, 3.0, 4.0, 0.0]).unwrap();
     let residuals = [1.0, 2.0, 3.0, 0.0, -1.0, 4.0];
@@ -649,6 +681,7 @@ fn main() {
     for _ in 0..3000 { one_case(&mut dice); }
     columns();
     append_rows();
+    offset_diagonals();
     transpose_blocks();
     compressed_columns();
     signed_boundaries();

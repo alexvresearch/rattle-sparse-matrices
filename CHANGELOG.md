@@ -2,6 +2,9 @@
 
 ## Unreleased (main)
 
+- Build rectangular matrices with `Sparse::from_offset_diagonal`. The constructor
+  checks the offset, exact value count and storage budget before allocating.
+
 - Multiply a transpose by several vectors at once with
   `apply_transpose_block`. Set an output cell limit and reuse compressed
   columns for repeated gradient steps.

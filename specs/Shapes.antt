@@ -1,12 +1,14 @@
 -- The sizes that fit together, and rows by number.
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌^◌
-from Rattle.sparse.specs.Numbers use one
+from Rattle.sparse.specs.Numbers use item, one
 from Rattle.sparse.specs.Rows use Is, Row, row
 from Rattle.sparse.types use matrix-Error, matrix-Sparse
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
+from RattleIntegers.Integer use negative_part, positive_part, ℤ
+from RattleIeee.Float use Float
 from native.Bool use eqb, leb, ltb
 from native.List use get_elem?, get_or, length
-from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌∷◌
 from std.Path use ◌≡◌
 
@@ -71,3 +73,21 @@ at list i = get_or list i 0
 
 abbrev pub stacked : matrix-Sparse → matrix-Sparse → ℕ → Row
 stacked a b i = cond (ltb i (length a.ends)) (row a i) (row b (i - length a.ends))
+
+-- An offset is the column number minus the row number.
+abbrev pub band_fault : ℕ → ℕ → ℤ → ℕ → ℕ → Option matrix-Error
+band_fault rows cols offset count limit =
+  let r = negative_part offset in
+  let c = positive_part offset in
+  let bytes = rows * 8 + count * 16 in
+  needs matrix-Error.Shape
+    ((eqb r 0 || (ltb r rows && ltb 0 cols)) && (eqb c 0 || (ltb c cols && ltb 0 rows))
+      && leb count (rows - r) && leb count (cols - c)
+      && (eqb count (rows - r) || eqb count (cols - c))
+      && leb bytes limit && ltb bytes (2 ^ 63))
+
+abbrev pub band_row : ℤ → List Float → ℕ → Row
+band_row offset values i =
+  let r = negative_part offset in
+  let k = i - r in
+  cond (leb r i && ltb k (length values)) [ (positive_part offset + k, item values k) ] []

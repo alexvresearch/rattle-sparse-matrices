@@ -26,6 +26,30 @@ assert_eq!(orders.get(0, 0), Some(3.0));
 A matrix can't be changed cell by cell. Collect the triplets first, or `add`
 another matrix.
 
+## Build an offset diagonal
+
+On `main` (unreleased), use
+`Sparse::from_offset_diagonal(rows, cols, offset, values, limit)` to store
+one diagonal, including any explicit zeros. A positive offset starts in
+row zero at column `offset`. A negative offset starts in column zero at
+row `|offset|`. Zero starts at the origin. For a square matrix with just
+the main diagonal, you can still use `Sparse::from_diagonal(values)`.
+
+From the starting cell `(r, c)`, supply exactly `min(rows - r, cols - c)`
+values without padding. Each step moves down one row and right one column.
+An offset outside the matrix or a length mismatch returns `Error::Shape`.
+If either dimension is zero, only offset zero and an empty slice are valid.
+
+The constructor checks the compressed payload of
+`8 * rows + 16 * values.len()` bytes before allocating. Overflow or a size
+above either `limit` or `i64::MAX` returns `Error::Shape`. The budget excludes
+allocator overhead and spare capacity. Choose a limit that fits available memory.
+
+The [finite differences example](../examples/differences.rt) adds diagonals
+at offsets zero and one to subtract adjacent samples. Each 4 by 5 diagonal
+needs 96 bytes. The [SciPy comparison](../tests/scipy_diagonals.py) checks
+the same first differences and path Laplacian.
+
 ## Read Matrix Market patterns
 
 On `main` (unreleased), `Sparse::from_market_pattern` reads the positions

@@ -4,10 +4,18 @@ use crate::matrix::{Error, Sparse, all_finite};
 use crate::rows::{copy, gather, part, pick, shift};
 
 ghost { from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌ };
+ghost { from RattleIntegers.Integer use negative_part, positive_part };
 ghost { from native.List use drop, length, take };
 ghost { from std.Bool use true };
 ghost { from std.List use [], ◌∷◌, ◌++◌ };
 ghost { from std.Path use ◌≡◌ };
+
+// Subtract one before negation so the smallest signed offset also fits.
+fn diagonal_start(offset: i64) -> (usize, usize)
+    ensures { result ≡ (negative_part offset, positive_part offset) }
+{
+    if offset < 0 { ((-(offset + 1)) as usize + 1, 0) } else { (0, offset as usize) }
+}
 
 /// Whether every number is less than the limit.
 fn all_below(limit: usize, items: &[usize]) -> bool
@@ -70,6 +78,37 @@ impl Sparse {
             i += 1;
         }
         Sparse { width: values.len(), ends, finite: all_finite(&entries), entries }
+    }
+
+    /// Store one complete diagonal, with positive offsets above the main diagonal.
+    /// The byte limit covers the row ends and the stored (column, value) pairs.
+    pub fn from_offset_diagonal(rows: usize, cols: usize, offset: i64, values: &[f64], limit: usize) -> Result<Sparse, Error>
+        ensures {
+            specs.Gives (specs.band_fault rows cols offset (length values.now) limit)
+              rows cols (specs.band_row offset values.now) result
+        }
+    {
+        let (r, c) = diagonal_start(offset);
+        if (r != 0 && (r >= rows || cols == 0)) || (c != 0 && (c >= cols || rows == 0)) { return Err(Error::Shape); }
+        let height = rows - r;
+        let width = cols - c;
+        if values.len() != (if height < width { height } else { width }) { return Err(Error::Shape); }
+        let Some(index_bytes) = rows.checked_mul(8) else { return Err(Error::Shape); };
+        let Some(entry_bytes) = values.len().checked_mul(16) else { return Err(Error::Shape); };
+        let Some(bytes) = index_bytes.checked_add(entry_bytes) else { return Err(Error::Shape); };
+        if bytes > limit || bytes > i64::MAX as usize { return Err(Error::Shape); }
+        let mut ends = Vec::with_capacity(rows);
+        let mut entries = Vec::with_capacity(values.len());
+        let mut i = 0usize;
+        while i < rows {
+            if i >= r && i - r < values.len() {
+                let k = i - r;
+                entries.push((c + k, values[k]));
+            }
+            ends.push(entries.len());
+            i += 1;
+        }
+        Ok(Sparse { width: cols, ends, finite: all_finite(&entries), entries })
     }
 
     /// A one in each row that has a column. Other rows stay empty.

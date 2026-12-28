@@ -17,6 +17,7 @@ helps to choose a solver.
 | `Sparse::from_arrays_i32(cols, offsets, columns, values)`, `Sparse::from_arrays_i64(…)` | On `main` (unreleased), import [signed CSR indices](docs/README.md#import-compressed-rows) from two `i32` or two `i64` arrays. Negative indices and malformed layouts give `Error::Layout`. |
 | `Sparse::new(cols, ends, entries)` | From where each row ends, and all `(column, value)` pairs. It takes both lists over. |
 | `Sparse::one_hot(cols, indices)` | A one in each row that has a column. `None` gives an empty row. |
+| [`Sparse::from_offset_diagonal(rows, cols, offset, values, limit)`](docs/README.md#build-an-offset-diagonal) | Store a complete diagonal within a byte limit. Positive offsets start above the main diagonal (`main`). |
 | `Sparse::empty(rows, cols)`, `identity(size)`, `from_diagonal(values)` | No entries, ones on the diagonal, or these numbers there. |
 
 ## Build from batches

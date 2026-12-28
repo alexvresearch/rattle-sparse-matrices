@@ -332,3 +332,20 @@ shape-impl-Sparse-beside-shift-requires-clause-room known =
   let other = known.args.other.now in
   let inside = all-below 0 other.width (2 ^ 64 - known.args.self.now.width) (specs.row other known.loop-i.i) (grind auto) (known.ranges.other-invariant.rises known.loop-i.i (grind auto)) in
   grind (auto, inside)
+
+pub shape-impl-Sparse-from_offset_diagonal-loop-i-preserved : needs.shape-impl-Sparse-from_offset_diagonal-loop-i-preserved-goal
+shape-impl-Sparse-from_offset_diagonal-loop-i-preserved known =
+  let rows = specs.band_row known.args.offset known.args.values.now in
+  record {
+    inside = grind auto;
+    built = close rows known.loop-i.i known.loop-i.invariant.built known.i.is (grind making) (grind making);
+  }
+
+pub shape-impl-Sparse-from_offset_diagonal-invariant_of-result : needs.shape-impl-Sparse-from_offset_diagonal-invariant_of-result-goal
+shape-impl-Sparse-from_offset_diagonal-invariant_of-result known =
+  let rows = specs.band_row known.args.offset known.args.values.now in
+  record {
+    steps = known.loop-i.invariant.built.1;
+    checked = grind auto;
+    rises = rising known.args.cols rows known.loop-i.invariant.built (λ i less. grind (auto, less));
+  }

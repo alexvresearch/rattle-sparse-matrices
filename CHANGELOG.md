@@ -2,6 +2,9 @@
 
 ## Unreleased (main)
 
+- Borrow a column with `Csc::get_col`. Build compressed columns from CSC
+  arrays or call `Sparse::to_csc`. Convert back with `Csc::to_csr`.
+
 - Import CSR arrays with signed 32-bit or 64-bit offsets and columns using
   `Sparse::from_arrays_i32` and `Sparse::from_arrays_i64`. Both check for
   negative indices and malformed offsets before allocating matrix storage.

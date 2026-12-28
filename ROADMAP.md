@@ -7,7 +7,7 @@ reference for what a sparse library covers.
 
 | Area | Supported | Limits |
 | --- | --- | --- |
-| Storage | Compressed rows of `f64` | For compressed columns, keep the transpose |
+| Storage | Compressed rows and columns of `f64` | Compressed columns are unreleased on `main`. Convert to rows for arithmetic. |
 | Reading | Borrow a row by index, including stored zeros | Checked access with `get_row` is unreleased on `main` |
 | Building | Triplets, CSR arrays, all cells, one-hot, diagonals | Signed 32-bit and 64-bit CSR import, unsigned 32-bit import, export and payload size are unreleased on `main`. |
 | Arithmetic | Sums, both kinds of products, scaling, transposes | One thread |

@@ -1,4 +1,4 @@
-//! Sparse matrices of 64-bit floats, stored row by row.
+//! Sparse matrices of 64-bit floats, stored by row or by column.
 //!
 //! A matrix has a list of entries for each row: a column and a value, with the
 //! columns rising. A cell without an entry counts as zero. The contracts name
@@ -10,6 +10,7 @@
 
 mod arithmetic;
 mod build;
+mod csc;
 mod factor;
 mod matrix;
 mod number;
@@ -20,6 +21,7 @@ mod shape;
 mod solve;
 mod vectors;
 
+pub use csc::Csc;
 pub use factor::Factors;
 pub use matrix::{Error, Sparse};
 pub use solve::Answer;

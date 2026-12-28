@@ -11,6 +11,7 @@ pub mod Crossing
 pub mod Columns
 pub mod Emitting
 pub mod Layouts
+pub mod Compressed
 pub mod Lengths
 pub mod Eliminating
 pub mod Rising

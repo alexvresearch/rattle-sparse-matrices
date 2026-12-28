@@ -33,6 +33,20 @@ helps to choose a solver.
 | `diagonal()` | The cells on the diagonal, zeros included. |
 | `is_finite()` | Whether every stored entry is finite. Construction checks the final entries once, so this takes constant time. |
 
+## Compressed columns
+
+On `main` (unreleased), import `sparse::Csc` for [column lookup](docs/README.md#read-compressed-columns).
+Both conversions allocate new storage and preserve the shape and stored entries.
+
+| Call | Result |
+| --- | --- |
+| `matrix.to_csc()` | Convert a `Sparse` matrix to compressed columns. |
+| `Csc::from_arrays(rows, offsets, indices, values)` | Import `usize` offsets, `usize` row indices and `f64` values. Malformed input gives `Error::Layout`. |
+| `rows()`, `cols()`, `count()` | The original shape and number of stored entries, including zeros. |
+| `get_col(j)` | Borrow a slice of `(row, value)` pairs in constant time. An empty column gives an empty slice inside `Some`. An out-of-bounds index gives `None`. |
+| `offsets()`, `row_indices()`, `values()` | Copies of the three arrays in column order. |
+| `to_csr()` | Convert a `Csc` matrix to `Sparse` for arithmetic and solving. |
+
 ## Calculate
 
 | Call | Result |

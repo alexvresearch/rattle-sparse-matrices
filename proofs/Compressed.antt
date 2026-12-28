@@ -1,0 +1,56 @@
+-- A stored zero is Some zero, distinct from an absent entry.
+from Prim.Native.Nat use ℕ, suc, zero, ◌<◌
+from Rattle.sparse.crate.proofs.Columns use hits-rise
+from Rattle.sparse.crate.proofs.Layouts use earlier
+from Rattle.sparse.crate.proofs.Rising use all-below
+from Rattle.sparse.specs use Is, Row, below, column, find, flat, hit, row
+from Rattle.sparse.types use matrix-Sparse
+from RattleGenerated.Prelude use None, Option, Some
+from RattleIeee.Float use Float
+from native.List use length
+from std.Bool use true
+from std.List use [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, ◌≡◌, ◌∙◌
+
+later : (prefix : Row) (i n : ℕ) (value : Option Float) → i < n
+  → find (prefix ++ hit n value) i ≡ find prefix i
+later [] i n None less = refl
+later [] i n (Some x) less = grind only less
+later (e ∷ rest) i n value less =
+  let tail = later rest i n value less in grind only tail
+
+last : (prefix : Row) (n : ℕ) (value : Option Float) → below n prefix ≡ true
+  → find (prefix ++ hit n value) n ≡ value
+last [] n None inside = refl
+last [] n (Some x) inside = grind only
+last (e ∷ rest) n value inside =
+  let tail = last rest n value (grind only inside) in grind only (inside, tail)
+
+lookup : (n : ℕ) (found : ℕ → Option Float) (i : ℕ) → i < n
+  → find (flat n (λ j. hit j (found j))) i ≡ found i
+lookup zero found i less = absurd (omega only less)
+lookup (suc n) found i less =
+  let prefix = flat n (λ j. hit j (found j)) in
+  elim (earlier i n (omega only less)) [
+    | inl before ↦ later prefix i n (found n) before ∙ lookup n found i before
+    | inr same ↦
+        let at-end = last prefix n (found n) (all-below 0 n n prefix (omega) (hits-rise n found)) in
+        grind only (same, at-end)
+  ]
+
+-- The two conversion postconditions imply identical dimensions and the
+-- same optional stored value at every coordinate, in either direction.
+pub round-trip : (a b c : matrix-Sparse)
+  → Is a.width (length a.ends) (column a) b
+  → Is b.width (length b.ends) (column b) c
+  → (c.width ≡ a.width) × (length c.ends ≡ length a.ends)
+    × ((i j : ℕ) → i < length a.ends → j < a.width → find (row c i) j ≡ find (row a i) j)
+round-trip a b c first second =
+  (second.0 ∙ first.1, second.1 ∙ first.0, λ i j inside within.
+    let left : i < b.width = omega only (first.0, inside) in
+    let right : j < length b.ends = omega only (first.1, within) in
+    ap (λ r. find r j) (second.2 i left)
+      ∙ lookup (length b.ends) (λ k. find (row b k) i) j right
+      ∙ ap (λ r. find r i) (first.2 j within)
+      ∙ lookup (length a.ends) (λ k. find (row a k) j) i inside)

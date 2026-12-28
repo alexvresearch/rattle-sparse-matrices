@@ -4,7 +4,7 @@ from Rattle.sparse.specs.Numbers use item, number
 from Rattle.sparse.specs.Rows use Row, rises, row_in
 from Rattle.sparse.specs.Shapes use Gives, needs
 from Rattle.sparse.specs.Vectors use flat
-from Rattle.sparse.types use matrix-Error, matrix-Sparse
+from Rattle.sparse.types use csc-Csc, matrix-Error, matrix-Sparse
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
 from RattleIeee.Arithmetic use add, mul
 from RattleIeee.Float use Float, binary64
@@ -41,6 +41,16 @@ abbrev pub arrays_fault : ℕ → List ℕ → List ℕ → List Float → Optio
 arrays_fault width offsets columns values =
   cond (eqb (length columns) (length values) && starts_right offsets)
     (layout_fault width (drop 1 offsets) (paired columns values)) (Some matrix-Error.Layout)
+
+-- CSC stores one ordered list of row numbers and values per column.
+abbrev pub stored : Result csc-Csc matrix-Error → Result matrix-Sparse matrix-Error
+stored (Ok matrix) = Ok matrix.storage
+stored (Err error) = Err error
+
+abbrev pub CscImport : ℕ → List ℕ → List ℕ → List Float → Result csc-Csc matrix-Error → Type 0
+CscImport height offsets rows values result =
+  Gives (arrays_fault height offsets rows values) (length (drop 1 offsets)) height
+    (row_in (drop 1 offsets) (paired rows values)) (stored result)
 
 -- Check the entire offset array before widening either index buffer.
 abbrev pub arrays_u32_fault : ℕ → List ℕ → List ℕ → List Float → Option matrix-Error

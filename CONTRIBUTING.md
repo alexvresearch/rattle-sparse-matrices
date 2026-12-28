@@ -34,6 +34,7 @@ bad indices, integer overflow, endless loops and panics.
 | --- | --- |
 | [The matrix](src/matrix.rt) | Column indices increase within each row and stay in bounds. The cached flag equals the finiteness check over the stored entries. |
 | [Rows](specs/Rows.antt), [shapes](specs/Shapes.antt) | The entries of each row of a result, with every error |
+| [Compressed columns](proofs/Compressed.antt) | Conversion in both directions preserves the dimensions and the presence and value of every entry. |
 | [Moving](specs/Moving.antt) | Transposing and sorting triplets keep every value in its order |
 | [Vectors](specs/Vectors.antt), [products](specs/Products.antt) | Each cell as a chain of 64-bit products and sums in a fixed order |
 | [Solvers in rounds](specs/Solving.antt) | Every number after each round, when it stops, and `settled` |

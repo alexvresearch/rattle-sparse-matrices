@@ -1,0 +1,23 @@
+//! Which documents mention a term? Store each term's postings together.
+
+use sparse::{Csc, Sparse};
+
+fn hits(index: &Csc, term: usize) -> Option<Vec<usize>> {
+    let Some(column) = index.get_col(term) else { return None; };
+    let mut documents = Vec::new();
+    for (document, count) in column {
+        if *count > 0.0 { documents.push(*document); }
+    }
+    Some(documents)
+}
+
+fn main() {
+    let counts = [(2, 1, 1.0), (0, 1, 2.0), (1, 3, 1.0), (1, 1, 0.0)];
+    let documents = Sparse::from_triplets(3, 4, &counts).unwrap();
+    let index = documents.to_csc();
+    assert_eq!(hits(&index, 1), Some(vec![0, 2]));
+    assert!(hits(&index, 2).unwrap().is_empty());
+    assert_eq!(hits(&index, 4), None);
+    assert_eq!(index.to_csr(), documents);
+    for id in hits(&index, 1).unwrap() { println!("Document {}", id); }
+}

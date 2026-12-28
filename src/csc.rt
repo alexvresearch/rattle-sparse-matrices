@@ -1,0 +1,87 @@
+//! Compressed sparse columns. Each row of the transposed storage is a column.
+
+use crate::matrix::{Error, Sparse};
+
+ghost { from native.List use length };
+ghost { from std.List use ◌∷◌ };
+ghost { from std.Path use ◌≡◌ };
+
+/// Each column stores its (row, value) pairs in increasing row order.
+#[derive(Clone, Debug, Drop, PartialEq)]
+pub struct Csc {
+    storage: Sparse,
+}
+
+impl Sparse {
+    /// Build compressed columns once for repeated column lookups.
+    pub fn to_csc(&self) -> Csc
+        ensures { specs.Is self.now.width (length self.now.ends) (specs.column self.now) result.storage }
+    {
+        Csc { storage: self.transpose() }
+    }
+}
+
+impl Csc {
+    /// Import column offsets, row indices and values. Rows must rise within each column.
+    pub fn from_arrays(rows: usize, offsets: &[usize], indices: &[usize], values: &[f64]) -> Result<Csc, Error>
+        ensures { specs.CscImport rows offsets.now indices.now values.now result }
+    {
+        match Sparse::from_arrays(rows, offsets, indices, values) {
+            Ok(storage) => Ok(Csc { storage }),
+            Err(error) => Err(error),
+        }
+    }
+
+    pub fn rows(&self) -> usize
+        ensures { result ≡ self.now.storage.width }
+    {
+        self.storage.cols()
+    }
+
+    pub fn cols(&self) -> usize
+        ensures { result ≡ length self.now.storage.ends }
+    {
+        self.storage.rows()
+    }
+
+    pub fn count(&self) -> usize
+        ensures { result ≡ length self.now.storage.entries }
+    {
+        self.storage.count()
+    }
+
+    /// Borrow a column, including stored zeros. None means the index is outside.
+    pub fn get_col(&self, j: usize) -> Option<&[(usize, f64)]>
+        ensures { specs.contents result (λ slice. slice.now) ≡ specs.row_at self.now.storage j }
+    {
+        self.storage.get_row(j)
+    }
+
+    /// Column starts followed by the total entry count.
+    pub fn offsets(&self) -> Vec<usize>
+        ensures { result ≡ 0 ∷ self.now.storage.ends }
+    {
+        self.storage.offsets()
+    }
+
+    /// Row numbers in column order.
+    pub fn row_indices(&self) -> Vec<usize>
+        ensures { result ≡ specs.columns self.now.storage.entries }
+    {
+        self.storage.columns()
+    }
+
+    /// Values in column order.
+    pub fn values(&self) -> Vec<f64>
+        ensures { result ≡ specs.values self.now.storage.entries }
+    {
+        self.storage.values()
+    }
+
+    /// Return to compressed rows, preserving the original orientation.
+    pub fn to_csr(&self) -> Sparse
+        ensures { specs.Is self.now.storage.width (length self.now.storage.ends) (specs.column self.now.storage) result }
+    {
+        self.storage.transpose()
+    }
+}

@@ -87,6 +87,7 @@ Row 99, middle: 0.34 degrees
 | Program | What it shows |
 | --- | --- |
 | [factor.rt](examples/factor.rt) | One matrix taken apart once and solved for several orders |
+| [postings.rt](examples/postings.rt) | Find documents containing a term using compressed columns (`main`) |
 | [csr.rt](examples/csr.rt) | Round-trip unsigned 32-bit CSR arrays and score three records (`main`) |
 | [orders.rt](examples/orders.rt) | Count items in a single order and distinguish empty orders from unknown ones (`main`) |
 | [ranks.rt](examples/ranks.rt) | The pages of a site that people reach most, from its links |

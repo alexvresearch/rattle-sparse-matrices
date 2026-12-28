@@ -110,8 +110,30 @@ assert_eq!(report.col_sums(), vec![1.0, 5.0]);
 
 Each requested column costs one binary search per row. A repeat copies the
 same entries again. For a contiguous range use `select_cols(start, end)`.
-For many queries on the same columns, consider keeping the transpose and
-reading its rows.
+For repeated lookups, build compressed columns once.
+
+## Read compressed columns
+
+On `main` (unreleased), call `orders.to_csc()` to group each product's
+orders together. The matrix keeps its original dimensions. A lookup with
+`get_col(j)` borrows the stored entries for product `j` in increasing
+order number. It returns `None` for an unknown product and an empty slice
+inside `Some` for a known product with no orders.
+
+The [document search example](../examples/postings.rt) uses the same idea
+with documents as rows and terms as columns. It visits only the requested
+term's entries and skips stored zeros.
+
+To import CSC arrays directly, call
+`Csc::from_arrays(rows, offsets, indices, values)`. Use one offset per
+column plus the final entry count. Offsets start at zero and never
+decrease. Row indices must be in bounds and strictly increasing within
+each column. Duplicate or unsorted indices give `Error::Layout`. For
+unsorted input use `Sparse::from_triplets` followed by `to_csc()`.
+
+Call `to_csr()` to return to row storage for arithmetic. Each conversion
+allocates space for the stored entries and the new offsets. Keep the same
+`Csc` for all your column lookups.
 
 ## Choose a solver
 

@@ -21,6 +21,7 @@ mod shape;
 mod solve;
 mod vectors;
 
+pub use build::TripletBuilder;
 pub use csc::Csc;
 pub use factor::Factors;
 pub use matrix::{Error, Sparse};

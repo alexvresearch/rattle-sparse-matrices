@@ -1,4 +1,6 @@
 from RattleGenerated.Prelude use ThisTarget
+from RattleGenerated.Prelude use Ok
+from Rattle.sparse.types use build-TripletBuilder, matrix-Sparse
 mod Building {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.sparse.crate.needs {𝓁} as needs
 use Rattle.sparse.specs as specs
@@ -331,12 +333,12 @@ build-impl-Sparse-transpose-returns known =
   let up = known.ranges.self-invariant.rises in
   (grind auto, built.0, λ c less. built.2 c less ∙ ap (specs.picked c) items ∙ picked-column self c up)
 
-pub build-impl-Sparse-from_triplets-scatter-turned_ends-requires-clause-inside : needs.build-impl-Sparse-from_triplets-scatter-turned_ends-requires-clause-inside-goal
-build-impl-Sparse-from_triplets-scatter-turned_ends-requires-clause-inside known =
+pub build-impl-Sparse-assemble-scatter-turned_ends-requires-clause-inside : needs.build-impl-Sparse-assemble-scatter-turned_ends-requires-clause-inside-goal
+build-impl-Sparse-assemble-scatter-turned_ends-requires-clause-inside known =
   let inside = swapped-keys known.args.rows known.args.cols known.args.items.now (grind auto) in grind (auto, inside)
 
-pub build-impl-Sparse-from_triplets-flip-all_ends-requires-clause-inside : needs.build-impl-Sparse-from_triplets-flip-all_ends-requires-clause-inside-goal
-build-impl-Sparse-from_triplets-flip-all_ends-requires-clause-inside known =
+pub build-impl-Sparse-assemble-flip-all_ends-requires-clause-inside : needs.build-impl-Sparse-assemble-flip-all_ends-requires-clause-inside-goal
+build-impl-Sparse-assemble-flip-all_ends-requires-clause-inside known =
   let rows = known.args.rows in
   let cols = known.args.cols in
   let items = known.args.items.now in
@@ -346,8 +348,8 @@ build-impl-Sparse-from_triplets-flip-all_ends-requires-clause-inside known =
   let inside = half-keys rows cols items ends half (grind auto) one in
   grind (auto, inside)
 
-pub build-impl-Sparse-from_triplets-loop-i-preserved : needs.build-impl-Sparse-from_triplets-loop-i-preserved-goal
-build-impl-Sparse-from_triplets-loop-i-preserved known =
+pub build-impl-Sparse-assemble-loop-i-preserved : needs.build-impl-Sparse-assemble-loop-i-preserved-goal
+build-impl-Sparse-assemble-loop-i-preserved known =
   let rows = known.args.rows in
   let cols = known.args.cols in
   let items = known.args.items.now in
@@ -366,10 +368,43 @@ build-impl-Sparse-from_triplets-loop-i-preserved known =
     built = close (λ i. specs.added cols i items) i known.loop-i.invariant.built known.i.is (grind (making, row)) (grind making);
   }
 
-pub build-impl-Sparse-from_triplets-invariant_of-result : needs.build-impl-Sparse-from_triplets-invariant_of-result-goal
-build-impl-Sparse-from_triplets-invariant_of-result known = record {
+pub build-impl-Sparse-assemble-invariant_of-result : needs.build-impl-Sparse-assemble-invariant_of-result-goal
+build-impl-Sparse-assemble-invariant_of-result known = record {
   steps = known.loop-i.invariant.built.1;
   checked = grind auto;
   rises = rising known.args.cols (λ i. specs.added known.args.cols i known.args.items.now) known.loop-i.invariant.built
     (λ i less. added-rises known.args.cols i known.args.items.now);
 }
+
+-- Checking only the incoming chunk suffices for the whole buffer.
+fits-append : (rows cols : ℕ) (old chunk : List specs.Triple)
+  → specs.fits rows cols old ≡ true → specs.fits rows cols chunk ≡ true
+  → specs.fits rows cols (old ++ chunk) ≡ true
+fits-append rows cols [] chunk left right = right
+fits-append rows cols (x ∷ rest) chunk left right =
+  let tail = fits-append rows cols rest chunk (grind only left) right in grind only (tail, left)
+
+pub build-impl-TripletBuilder-accept-invariant_of-self : needs.build-impl-TripletBuilder-accept-invariant_of-self-goal
+build-impl-TripletBuilder-accept-invariant_of-self known =
+  let old = known.args.self.old in
+  let inside = fits-append old.rows old.cols old.items known.args.chunk.now
+    known.ranges.self-invariant.inside known.requires.inside in
+  record {
+    inside = grind (auto, inside);
+    bounded = grind auto;
+  }
+
+-- At any successful chunk boundary the finished rows equal the one-shot rows.
+-- Both use added, which folds the full sequence of values for each cell.
+pub one-shot : (old new : build-TripletBuilder) (chunk : List specs.Triple) (count : ℕ)
+  (finished direct : matrix-Sparse)
+  → specs.Collected old chunk (Ok count) new
+  → specs.Is new.rows new.cols (λ i. specs.added new.cols i new.items) finished
+  → specs.Is old.rows old.cols (λ i. specs.added old.cols i (old.items ++ chunk)) direct
+  → (finished.width ≡ direct.width) × (length finished.ends ≡ length direct.ends)
+    × ((i : ℕ) → i < old.rows → specs.row finished i ≡ specs.row direct i)
+one-shot old new chunk count finished direct accepted built once =
+  (built.0 ∙ accepted.1 ∙ sym once.0, built.1 ∙ accepted.0 ∙ sym once.1,
+    λ i less. built.2 i (omega only (accepted.0, less))
+      ∙ ap₂ (λ cols items. specs.added cols i items) accepted.1 accepted.3
+      ∙ sym (once.2 i less))

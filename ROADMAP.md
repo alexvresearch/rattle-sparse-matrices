@@ -10,7 +10,7 @@ reference for what a sparse library covers.
 | Storage | Compressed rows and columns of `f64` | Compressed columns are unreleased on `main`. Convert to rows for arithmetic. |
 | Reading | Borrow a row by index, including stored zeros | Checked access with `get_row` is unreleased on `main` |
 | Building | Triplets, CSR arrays, all cells, one-hot, diagonals | Signed 32-bit and 64-bit CSR import, unsigned 32-bit import, export and payload size are unreleased on `main`. |
-| Incremental construction | Append one sorted row at a time on `main` (unreleased) | The limit counts stored entries. Unsorted input still needs triplets. |
+| Incremental construction | Append sorted rows or collect unsorted triplet batches on `main` (unreleased) | Batches stay in memory until assembly. No disk spill. |
 | Arithmetic | Sums, both kinds of products, scaling, transposes | One thread |
 | Selecting | Rows and columns in any order, column ranges, joining, triangles | `gather_cols` is unreleased on `main` |
 | Direct solving | Elimination with row swaps, factors to use again | Columns stay in order, so factors can fill up |

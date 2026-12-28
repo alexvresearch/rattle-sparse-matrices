@@ -1,0 +1,25 @@
+//! Combine batches of sales and returns. Rows are stores, columns are products.
+
+use sparse::{Error, TripletBuilder};
+
+fn main() {
+    let mut orders = TripletBuilder::new(3, 4, 6);
+    let morning = [(2, 3, 2.0), (0, 1, 5.0), (1, 0, 4.0)];
+    orders.push_chunk(&morning).unwrap();
+
+    // The second batch contains an unknown store. Correct it and retry in full.
+    let mut afternoon = [(0, 1, -2.0), (3, 3, -2.0), (1, 2, 1.0)];
+    assert_eq!(orders.push_chunk(&afternoon), Err(Error::Index));
+    assert_eq!(orders.len(), 3);
+    afternoon[1] = (2, 3, -2.0);
+    orders.push_chunk(&afternoon).unwrap();
+
+    let sales = orders.finish();
+    assert_eq!(sales.row_sums(), vec![3.0, 5.0, 0.0]);
+    let products = sales.to_csc();
+    // Store 2 returned both units of product 3. Its entry is still present.
+    let returns = products.get_col(3).unwrap();
+    assert_eq!(returns.len(), 1);
+    assert_eq!(returns[0], (2, 0.0));
+    for (store, units) in returns { println!("Store {} kept {} units", *store, *units); }
+}

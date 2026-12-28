@@ -2,6 +2,10 @@
 
 ## Unreleased (main)
 
+- Collect unsorted batches with `TripletBuilder` and a limit on total input
+  triplets. Retry a rejected batch without duplicating its valid entries.
+  Final assembly adds values in arrival order across batch boundaries.
+
 - Append sorted rows to a `Sparse` matrix with `push_row`. Set a limit on
   total stored entries. A rejected row leaves the matrix unchanged.
 

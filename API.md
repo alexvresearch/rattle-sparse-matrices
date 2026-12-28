@@ -18,6 +18,17 @@ helps to choose a solver.
 | `Sparse::one_hot(cols, indices)` | A one in each row that has a column. `None` gives an empty row. |
 | `Sparse::empty(rows, cols)`, `identity(size)`, `from_diagonal(values)` | No entries, ones on the diagonal, or these numbers there. |
 
+## Build from batches
+
+On `main` (unreleased), import `sparse::TripletBuilder` for [unsorted chunks](docs/README.md#collect-unsorted-chunks).
+
+| Call | Result |
+| --- | --- |
+| `TripletBuilder::new(rows, cols, limit)` | An empty builder with a fixed shape and a maximum total number of input triplets. |
+| `push_chunk(items)` | Append a slice of `(row, column, value)` triples and return the new total. A count overflow or excess gives `Error::Shape` before any out-of-bounds coordinate gives `Error::Index`. Either error leaves the builder unchanged. |
+| `len()` | Number of accepted triplets, including duplicates and zeros. |
+| `finish()` | Consume the builder and return the `Sparse` matrix for the concatenated chunks, adding duplicate values in arrival order. |
+
 ## Read it
 
 | Call | Result |

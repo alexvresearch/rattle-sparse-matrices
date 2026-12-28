@@ -4,13 +4,14 @@ from Rattle.sparse.specs.Numbers use plus
 from Rattle.sparse.specs.Rows use Row, find, row, row_in
 from Rattle.sparse.specs.Shapes use needs
 from Rattle.sparse.specs.Vectors use flat
-from Rattle.sparse.types use matrix-Error, matrix-Sparse
-from RattleGenerated.Prelude use None, Option, Some
+from Rattle.sparse.types use build-TripletBuilder, matrix-Error, matrix-Sparse
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
 from RattleIeee.Float use Float
-from native.Bool use eqb, ltb
+from native.Bool use eqb, leb, ltb
 from native.List use length
 from std.Bool use Bool, cond, true, ◌&&◌
 from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
 
 -- Two numbers and a value.
 abbrev pub Triple : Type 0
@@ -56,6 +57,20 @@ fits rows cols (it ∷ rest) = ltb it.0 rows && ltb it.1 cols && fits rows cols 
 
 abbrev pub triplet_fault : ℕ → ℕ → List Triple → Option matrix-Error
 triplet_fault rows cols items = needs matrix-Error.Index (fits rows cols items)
+
+-- The budget counts every accepted input, including duplicates and zeros.
+abbrev pub chunk_result : build-TripletBuilder → List Triple → Result ℕ matrix-Error
+chunk_result old chunk =
+  let count = length old.items + length chunk in
+  cond (leb count old.limit)
+    (cond (fits old.rows old.cols chunk) (Ok count) (Err matrix-Error.Index))
+    (Err matrix-Error.Shape)
+
+abbrev pub Collected : build-TripletBuilder → List Triple → Result ℕ matrix-Error → build-TripletBuilder → Type 0
+Collected old chunk (Err error) new = new ≡ old
+Collected old chunk (Ok count) new =
+  (new.rows ≡ old.rows) × (new.cols ≡ old.cols) × (new.limit ≡ old.limit)
+    × (new.items ≡ old.items ++ chunk)
 
 -- The values for one cell, in order.
 abbrev pub values_at : ℕ → ℕ → List Triple → List Float

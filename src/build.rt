@@ -3,10 +3,10 @@
 use crate::matrix::{Error, Sparse, all_finite, end_of, start_of};
 use crate::number::plus;
 
-ghost { from Prim.Native.Nat use ℕ, ◌<◌ };
+ghost { from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌, ◌<◌ };
 ghost { from native.List use length };
 ghost { from std.Bool use true };
-ghost { from std.List use ◌++◌ };
+ghost { from std.List use [], ◌++◌ };
 ghost { from std.Path use ◌≡◌ };
 
 /// Group triplets by column, preserving input order within each column.
@@ -129,6 +129,13 @@ impl Sparse {
         ensures { specs.Gives (specs.triplet_fault rows cols items.now) rows cols (λ i. specs.added cols i items.now) result }
     {
         if !fits(rows, cols, items) { return Err(Error::Index); }
+        Ok(Sparse::assemble(rows, cols, items))
+    }
+
+    fn assemble(rows: usize, cols: usize, items: &[(usize, usize, f64)]) -> Sparse
+        requires inside { specs.fits rows cols items.now ≡ true }
+        ensures { specs.Is rows cols (λ i. specs.added cols i items.now) result }
+    {
         let (turned_ends, turned) = scatter(cols, items);
         let (all_ends, all) = flip(rows, &turned_ends, &turned);
         let mut ends = Vec::with_capacity(rows);
@@ -140,7 +147,7 @@ impl Sparse {
             ends.push(entries.len());
             i += 1;
         }
-        Ok(Sparse { width: cols, ends, finite: all_finite(&entries), entries })
+        Sparse { width: cols, ends, finite: all_finite(&entries), entries }
     }
 
     /// A row, a column and a value for each entry, row after row.
@@ -148,5 +155,71 @@ impl Sparse {
         ensures { result ≡ specs.triplets self.now }
     {
         unroll(&self.ends, &self.entries)
+    }
+}
+
+/// Unsorted triplets kept in arrival order until the matrix is built.
+#[derive(Debug, Drop)]
+pub struct TripletBuilder {
+    rows: usize,
+    cols: usize,
+    limit: usize,
+    items: Vec<(usize, usize, f64)>,
+    ghost inside: { specs.fits rows cols items ≡ true },
+    ghost bounded: { length items ≤ limit },
+}
+
+fn collect_chunk(chunk: &[(usize, usize, f64)], output: &mut Vec<(usize, usize, f64)>)
+    ensures { output.new ≡ output.old ++ chunk.now }
+{
+    for (i, j, value) in chunk { output.push((*i, *j, *value)); }
+}
+
+impl TripletBuilder {
+    /// The limit counts raw triplets across all chunks, including duplicates.
+    pub fn new(rows: usize, cols: usize, limit: usize) -> TripletBuilder
+        ensures height { result.rows ≡ rows }
+        ensures width { result.cols ≡ cols }
+        ensures budget { result.limit ≡ limit }
+        ensures empty { result.items ≡ [] }
+    {
+        TripletBuilder { rows, cols, limit, items: Vec::new() }
+    }
+
+    /// Number of triplets accepted so far, before merging duplicates.
+    pub fn len(&self) -> usize
+        ensures { result ≡ length self.now.items }
+    {
+        self.items.len()
+    }
+
+    /// Accept a whole chunk or leave the builder unchanged. Return the new total.
+    pub fn push_chunk(&mut self, chunk: &[(usize, usize, f64)]) -> Result<usize, Error>
+        ensures status { result ≡ specs.chunk_result self.old chunk.now }
+        ensures change { specs.Collected self.old chunk.now result self.new }
+    {
+        let Some(count) = self.items.len().checked_add(chunk.len()) else { return Err(Error::Shape); };
+        if count > self.limit { return Err(Error::Shape); }
+        if !fits(self.rows, self.cols, chunk) { return Err(Error::Index); }
+        self.accept(chunk);
+        Ok(count)
+    }
+
+    fn accept(&mut self, chunk: &[(usize, usize, f64)])
+        requires inside { specs.fits self.old.rows self.old.cols chunk.now ≡ true }
+        requires room { length self.old.items + length chunk.now ≤ self.old.limit }
+        ensures height { self.new.rows ≡ self.old.rows }
+        ensures width { self.new.cols ≡ self.old.cols }
+        ensures budget { self.new.limit ≡ self.old.limit }
+        ensures order { self.new.items ≡ self.old.items ++ chunk.now }
+    {
+        collect_chunk(chunk, &mut self.items);
+    }
+
+    /// Add duplicates once, in the same order as a single from_triplets call.
+    pub fn finish(self) -> Sparse
+        ensures { specs.Is self.rows self.cols (λ i. specs.added self.cols i self.items) result }
+    {
+        Sparse::assemble(self.rows, self.cols, &self.items)
     }
 }

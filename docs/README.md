@@ -26,6 +26,31 @@ assert_eq!(orders.get(0, 0), Some(3.0));
 A matrix can't be changed cell by cell. Collect the triplets first, or `add`
 another matrix.
 
+## Collect unsorted chunks
+
+On `main` (unreleased), use `TripletBuilder::new(rows, cols, limit)` for
+incoming batches that can update the same cells. Pass each batch to
+`push_chunk` as a slice of `(row, column, value)` triples in any order.
+It returns the number accepted so far. Use `len()` to check that count
+between batches.
+
+The limit counts **all input triplets** across accepted batches. Each
+duplicate and each explicit zero uses one slot. An empty chunk uses none.
+A chunk that would exceed the limit gives `Error::Shape`. Otherwise an
+invalid coordinate gives `Error::Index`. Neither error accepts any part
+of the chunk. The [sales and returns example](../examples/returns.rt)
+corrects a store number and retries the entire batch.
+
+Call `finish()` to consume the builder and create a `Sparse`. The result
+matches a single `Sparse::from_triplets` call with all accepted chunks in
+sequence. Duplicate sums follow that sequence even when rounding matters.
+A zero sum still occupies a cell.
+
+The builder keeps the raw triplets in memory until `finish()`. The limit
+excludes spare vector capacity, the caller's buffers, assembly workspace
+and the final matrix. If all triplets are already in one slice, use
+`Sparse::from_triplets` directly to avoid copying them into a builder.
+
 ## Append sorted rows
 
 On `main` (unreleased), start with `Sparse::empty(0, cols)` or continue an

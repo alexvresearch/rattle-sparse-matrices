@@ -455,11 +455,14 @@ build-unroll = record {
 abbrev pub build-fits : goal.build-fits-given {0}
 build-fits = record { loop-row = λ now. specs.fits now.rows now.cols now.row-iterator ≡ specs.fits now.rows now.cols now.items.now; }
 
+abbrev pub build-collect_chunk : goal.build-collect_chunk-given {0}
+build-collect_chunk = record { loop-i = λ now. now.output.old ++ now.i-iterator ≡ now.args.output.old ++ now.chunk.now; }
+
 abbrev pub build-merge : goal.build-merge-given {0}
 build-merge = record { loop-next = λ now. now.output.old ++ specs.joined now.at now.sum now.next-iterator ≡ now.args.output.old ++ specs.merged now.row.now; }
 
-abbrev pub build-impl-Sparse-from_triplets : goal.build-impl-Sparse-from_triplets-given {0}
-build-impl-Sparse-from_triplets = record {
+abbrev pub build-impl-Sparse-assemble : goal.build-impl-Sparse-assemble-given {0}
+build-impl-Sparse-assemble = record {
   loop-i-measure = λ now. now.rows - now.i;
   loop-i = λ now. record {
     inside : now.i ≤ now.rows;

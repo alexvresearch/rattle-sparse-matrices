@@ -96,9 +96,10 @@ Row 99, middle: 0.34 degrees
 | [orders.rt](examples/orders.rt) | Count items in a single order and distinguish empty orders from unknown ones (`main`) |
 | [ranks.rt](examples/ranks.rt) | The pages of a site that people reach most, from its links |
 | [learning](examples/learning/main.rt) | Delivery costs per zone, with [Machine Learning](https://github.com/alexvresearch/rattle-machine-learning)'s encoder and folds |
+| [grouped ridge](examples/learning/grouped.rt) | Fit two targets, hold out whole shops and reload a fitted vocabulary and quantity model (`main`) |
 
-Run one with `./run examples/factor.rt`. For the last one use
-`examples/learning/run.sh ../rattle-machine-learning ../rattle-linear-algebra`.
+Run one with `./run examples/factor.rt`. For the two learning examples,
+see the [checkout and run instructions](examples/learning/README.md).
 
 ## Benchmarks
 

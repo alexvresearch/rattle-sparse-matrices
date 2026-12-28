@@ -1,8 +1,12 @@
 #!/bin/sh
 # Compile this example against the caller's local checkouts. Builds run offline.
 set -eu
-if [ "$#" != 2 ]; then
-    echo "Usage: $0 /path/to/rattle-machine-learning /path/to/rattle-linear-algebra" >&2
+if [ "$#" -eq 2 ]; then
+    example=main
+elif [ "$#" -eq 3 ] && [ "$3" = grouped ]; then
+    example=grouped
+else
+    echo "Usage: $0 /path/to/rattle-machine-learning /path/to/rattle-linear-algebra [grouped]" >&2
     exit 2
 fi
 peer=$(cd "$1" && pwd -P)
@@ -14,7 +18,7 @@ stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage/peer"
 cp -R src "$stage/"
-cp "examples/learning/main.rt" "$stage/app.rt"
+cp "examples/learning/$example.rt" "$stage/app.rt"
 for name in crates.sh src $names; do
     if [ -d "$peer/$name/src" ]; then
         mkdir "$stage/peer/$name"

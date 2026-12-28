@@ -16,6 +16,7 @@ reference for what a sparse library covers.
 | Kronecker products | Build compressed rows directly under a payload limit | Unreleased on `main`. Both inputs and the result must fit in memory. |
 | Arithmetic | Sums, products, scaling, transposes, forward and transpose blocks | Transpose blocks are unreleased on `main`. One thread. |
 | Selecting | Rows and columns in any order, column ranges, joining, triangles | `gather_cols` is unreleased on `main` |
+| Machine Learning | [Grouped ridge example](examples/learning/README.md) with sparse rows and a fitted vocabulary | Unreleased on `main`. One target is reloaded in memory. |
 | Direct solving | Elimination with row swaps, factors to use again | Columns stay in order, so factors can fill up |
 | Solving in rounds | Conjugate gradients, BiCGSTAB, least squares | No preconditioner |
 
@@ -29,4 +30,4 @@ reference for what a sparse library covers.
 6. Diagonal and block-row interchange.
 7. Matrix Market numeric values, more input layouts and file export.
 8. A comparison with SciPy's speed.
-9. Sparse rows in [Machine Learning](https://github.com/alexvresearch/rattle-machine-learning)'s linear models.
+9. Train more linear models on sparse rows and test prediction after a process restart.

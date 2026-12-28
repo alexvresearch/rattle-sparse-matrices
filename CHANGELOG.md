@@ -2,6 +2,9 @@
 
 ## Unreleased (main)
 
+- Run the [grouped ridge example](examples/learning/README.md) to score
+  held-out shops and reload the quantity model with its training vocabulary.
+
 - Use `a.kronecker(&b, limit)` to build a sparse Kronecker product within
   a byte limit. The grid example combines two such products.
 

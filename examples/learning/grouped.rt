@@ -1,0 +1,80 @@
+//! Hold out one shop at a time. Fit both targets with training-only indicators.
+use learning::linear::RidgeModel;
+use learning::mixed::{Column, FittedMixed, MixedSchema, Table};
+use learning::persistence::Snapshot;
+use sparse::Sparse;
+
+fn encode(schema: &MixedSchema, data: &Table) -> Sparse {
+    let mut rows = Sparse::empty(0, schema.width());
+    // Each of the three input columns contributes at most one stored value.
+    let budget = data.rows() * 3;
+    for i in 0..data.rows() {
+        let mut row = Vec::new();
+        for field in schema.sparse_row(data, i).unwrap() {
+            if let Some((j, x)) = field {
+                if x != 0.0 { row.push((j, x)); }
+            }
+        }
+        assert_eq!(rows.push_row(&row, budget).unwrap(), i);
+    }
+    rows
+}
+
+fn ridge(rows: &Sparse, y: &[f64]) -> Vec<f64> {
+    let fit = rows.least_squares(y, 0.5, 1e-12, 128).unwrap();
+    assert!(fit.settled);
+    fit.values
+}
+
+fn main() {
+    let table = Table::new(vec![
+        ("site", Column::categorical(&["west", "east", "west", "coast", "west", "east", "east", "north", "east", "west", "island", "island"])),
+        ("size", Column::Numeric(vec![3., 2., 0., 2., 1., 0., 4., 3., 1., 3., 2., 1.])),
+        ("shift", Column::categorical(&["day", "day", "night", "day", "night", "night", "day", "night", "day", "day", "night", "closed"])),
+    ]).unwrap();
+    let quantities = [8., 6., 1., 5., 3., 2., 7., 5., 4., 7., 6., 3.];
+    let minutes = [2., 2., 4., 1., 5., 4., 2., 7., 2., 1., 5., 8.];
+    // Each shop accounts for four consecutive rows.
+    let widths = [8usize, 8, 7];
+    for shop in 0usize..3 {
+        let mut train = Vec::new();
+        let mut held = Vec::new();
+        let mut train_quantities = Vec::new();
+        let mut train_minutes = Vec::new();
+        for i in 0..table.rows() {
+            if i / 4 == shop {
+                held.push(i);
+            } else {
+                train.push(i);
+                train_quantities.push(quantities[i]);
+                train_minutes.push(minutes[i]);
+            }
+        }
+        let data = table.select(&train).unwrap();
+        let test = table.select(&held).unwrap();
+        // An unseen site or shift contributes no indicator in the held-out rows.
+        let schema = MixedSchema::fit_unscaled(&data, true).unwrap();
+        let width = schema.width();
+        assert_eq!(width, widths[shop]);
+        let rows = encode(&schema, &data);
+        let next = encode(&schema, &test);
+        let quantity = ridge(&rows, &train_quantities);
+        let duration = ridge(&rows, &train_minutes);
+        // Interleave targets by feature for one sparse pass over the held-out rows.
+        let mut weights = Vec::new();
+        for j in 0..width {
+            weights.push(quantity[j]);
+            weights.push(duration[j]);
+        }
+        let pair = next.apply_block(&weights, 2).unwrap();
+
+        // Round-trip the quantity model and its vocabulary through RMC1 in memory.
+        let snapshot = schema.bind_ridge(quantity, 0.0).unwrap().to_bytes();
+        let restored = FittedMixed::<RidgeModel>::from_bytes(&snapshot).unwrap();
+        for j in 0..held.len() {
+            let value = restored.predict_sparse_regressor(&test, j).unwrap();
+            assert!((value - pair[2 * j]).abs() < 1e-12);
+            println!("{}|{}|{}|{}", held[j], width, pair[2 * j], pair[2 * j + 1]);
+        }
+    }
+}

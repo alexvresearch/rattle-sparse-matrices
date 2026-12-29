@@ -18,6 +18,7 @@ pub mod Lengths
 pub mod Eliminating
 pub mod Rising
 pub mod Making
+pub mod Blocking
 pub mod Finding
 pub mod Vectors
 pub mod Building

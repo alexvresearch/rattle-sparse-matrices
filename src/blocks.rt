@@ -1,0 +1,194 @@
+//! Matrices of small dense blocks, all of one size. Other tools call this BSR.
+
+use crate::matrix::{Error, Sparse};
+use crate::raw::climbs;
+use crate::rows::find;
+use crate::shape::all_below;
+
+ghost { from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌-◌, ◌%◌, ◌<◌, ◌≤◌, ◌^◌ };
+ghost { from native.List use drop, length, take };
+ghost { from std.Bool use true };
+ghost { from std.List use [], ◌++◌ };
+ghost { from std.Path use ◌≡◌ };
+
+fn before<'a, T>(items: &'a [T], count: usize) -> &'a [T]
+    ensures { result.now ≡ take count items.now }
+{
+    if count < items.len() { &items[..count] } else { items }
+}
+
+fn after<'a, T>(items: &'a [T], count: usize) -> &'a [T]
+    ensures { result.now ≡ drop count items.now }
+{
+    if count < items.len() { &items[count..] } else { &[] }
+}
+
+fn line(i: usize, j: usize, cells: &[f64], output: &mut Vec<(usize, usize, f64)>)
+    requires room { j + length cells.now < 2 ^ 64 }
+    ensures { output.new ≡ output.old ++ specs.block_line i j cells.now }
+{
+    let mut at = j;
+    for value in cells {
+        output.push((i, at, *value));
+        at += 1;
+    }
+}
+
+/// One block, whose first cell is at `(i, j)`.
+fn block(high: usize, wide: usize, i: usize, j: usize, cells: &[f64], output: &mut Vec<(usize, usize, f64)>)
+    requires tall { i + high < 2 ^ 64 }
+    requires broad { j + wide < 2 ^ 64 }
+    ensures { output.new ≡ output.old ++ specs.block_cells high wide i j cells.now }
+{
+    let mut left = high;
+    let mut row = i;
+    let mut cells = cells;
+    while left > 0 {
+        line(row, j, before(cells, wide), output);
+        cells = after(cells, wide);
+        row += 1;
+        left -= 1;
+    }
+}
+
+/// One row of blocks, whose first row is `i`.
+fn block_row(high: usize, wide: usize, width: usize, i: usize, columns: &[usize], cells: &[f64], output: &mut Vec<(usize, usize, f64)>)
+    requires tall { i + high < 2 ^ 64 }
+    requires broad { width * wide < 2 ^ 64 }
+    requires size { high * wide < 2 ^ 64 }
+    requires inside { specs.all_below width columns.now ≡ true }
+    ensures { output.new ≡ output.old ++ specs.block_row high wide i columns.now cells.now }
+{
+    let size = high * wide;
+    let mut cells = cells;
+    for column in columns {
+        block(high, wide, i, *column * wide, before(cells, size), output);
+        cells = after(cells, size);
+    }
+}
+
+fn unblock(high: usize, wide: usize, width: usize, ends: &[usize], columns: &[usize], cells: &[f64]) -> Vec<(usize, usize, f64)>
+    requires tall { length ends.now * high + high < 2 ^ 64 }
+    requires broad { width * wide < 2 ^ 64 }
+    requires size { length columns.now * (high * wide) < 2 ^ 64 }
+    requires unit { high * wide < 2 ^ 64 }
+    requires inside { specs.all_below width columns.now ≡ true }
+    requires climbs { specs.climbs 0 ends.now (length columns.now) ≡ true }
+    ensures { result ≡ specs.block_rows high wide 0 0 ends.now columns.now cells.now }
+{
+    let size = high * wide;
+    let mut output = Vec::with_capacity(cells.len());
+    let mut columns = columns;
+    let mut cells = cells;
+    let mut from = 0usize;
+    let mut i = 0usize;
+    for end in ends {
+        let count = *end - from;
+        block_row(high, wide, width, i, before(columns, count), before(cells, count * size), &mut output);
+        columns = after(columns, count);
+        cells = after(cells, count * size);
+        from = *end;
+        i += high;
+    }
+    output
+}
+
+/// Which block each entry lies in.
+fn marks(items: &[(usize, usize, f64)], high: usize, wide: usize) -> Vec<(usize, usize, f64)>
+    requires tall { 0 < high }
+    requires broad { 0 < wide }
+    ensures { result ≡ specs.block_marks high wide items.now }
+{
+    let mut output = Vec::with_capacity(items.len());
+    for (i, j, _) in items { output.push((*i / high, *j / wide, 1.0)); }
+    output
+}
+
+/// The value in a column, or zero if there is no entry.
+pub(crate) fn cell(row: &[(usize, f64)], j: usize) -> f64
+    requires rises { (width : ℕ) × (specs.rises 0 width row.now ≡ true) }
+    ensures { result ≡ specs.cell_in row.now j }
+{
+    match find(row, j) { Some(value) => value, None => 0.0 }
+}
+
+impl Sparse {
+    /// Read blocks of `high` rows and `wide` columns. `offsets` says where each row of
+    /// blocks starts and the last one ends, `columns` gives block columns, and `values`
+    /// holds the cells of each block, row after row. Blocks at the same place are added.
+    pub fn from_bsr(cols: usize, high: usize, wide: usize, offsets: &[usize], columns: &[usize], values: &[f64]) -> Result<Sparse, Error>
+        ensures {
+            specs.TripletsRead (length (drop 1 offsets.now) * high) cols
+              (specs.bsr_input cols high wide offsets.now columns.now values.now) result
+        }
+    {
+        if high == 0 || wide == 0 || cols % wide != 0 { return Err(Error::Shape); }
+        let Some((first, ends)) = offsets.split_first() else { return Err(Error::Layout); };
+        let Some(size) = high.checked_mul(wide) else { return Err(Error::Shape); };
+        let Some(rows) = ends.len().checked_mul(high) else { return Err(Error::Shape); };
+        // Leave room for the 24-byte triplets and for the row after the last one.
+        if rows.checked_add(high).is_none() || values.len() >= (1usize << 57) { return Err(Error::Shape); }
+        if *first != 0 || !climbs(ends, columns.len()) { return Err(Error::Layout); }
+        if columns.len().checked_mul(size) != Some(values.len()) { return Err(Error::Layout); }
+        let width = cols / wide;
+        if !all_below(width, columns) { return Err(Error::Index); }
+        Sparse::from_triplets(rows, cols, &unblock(high, wide, width, ends, columns, values))
+    }
+
+    fn cells(&self, i: usize, j: usize, wide: usize, output: &mut Vec<f64>)
+        requires inside { i < length self.now.ends }
+        requires room { j + wide < 2 ^ 64 }
+        ensures { output.new ≡ output.old ++ specs.cells_from (specs.row self.now i) j wide }
+    {
+        let row = self.row(i);
+        let mut at = j;
+        let mut left = wide;
+        while left > 0 {
+            output.push(cell(row, at));
+            at += 1;
+            left -= 1;
+        }
+    }
+
+    fn block_values(&self, i: usize, j: usize, high: usize, wide: usize, output: &mut Vec<f64>)
+        requires inside { i + high ≤ length self.now.ends }
+        requires room { j + wide < 2 ^ 64 }
+        ensures { output.new ≡ output.old ++ specs.block_values self.now i j high wide }
+    {
+        let mut at = i;
+        let mut left = high;
+        while left > 0 {
+            self.cells(at, j, wide, output);
+            at += 1;
+            left -= 1;
+        }
+    }
+
+    fn row_values(&self, i: usize, high: usize, wide: usize, blocks: &[(usize, f64)], output: &mut Vec<f64>)
+        requires inside { i + high ≤ length self.now.ends }
+        requires room { specs.blocks_fit wide blocks.now ≡ true }
+        ensures { output.new ≡ output.old ++ specs.row_values self.now i high wide blocks.now }
+    {
+        for (column, _) in blocks { self.block_values(i, *column * wide, high, wide, output); }
+    }
+
+    /// Write blocks of `high` rows and `wide` columns, as `from_bsr` reads them. A block
+    /// that has an entry is written whole, with zeros in its other cells. The limit
+    /// counts the cells of all blocks.
+    pub fn to_bsr(&self, high: usize, wide: usize, limit: usize) -> Result<(Vec<usize>, Vec<usize>, Vec<f64>), Error>
+        ensures { specs.BsrWritten self.now high wide limit result }
+    {
+        if high == 0 || wide == 0 || self.rows() % high != 0 || self.width % wide != 0 { return Err(Error::Shape); }
+        let pattern = Sparse::assemble(self.rows() / high, self.width / wide, &marks(&self.to_triplets(), high, wide));
+        let Some(size) = high.checked_mul(wide) else { return Err(Error::Shape); };
+        let Some(count) = pattern.count().checked_mul(size) else { return Err(Error::Shape); };
+        if count > limit { return Err(Error::Shape); }
+        let mut values = Vec::with_capacity(count);
+        let mut i = 0usize;
+        while i < pattern.rows() {
+            self.row_values(i * high, high, wide, pattern.row(i), &mut values);
+            i += 1;
+        }
+        Ok((pattern.offsets(), pattern.columns(), values))
+    }
+}

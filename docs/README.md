@@ -84,6 +84,40 @@ A data length other than `cols * offsets.len()` or a duplicate offset
 gives `Error::Layout`. Each offset must intersect the matrix or the call
 returns `Error::Index`. Use empty offsets and data for an empty axis.
 
+On `main`, `m.to_dia(limit)` writes the arrays that `from_dia` reads. It keeps every
+diagonal with a stored entry, with the offsets rising. The limit counts the cells,
+`offsets.len() * cols`, so a matrix with entries all over needs a large one.
+
+## Read and write small blocks
+
+On `main`, `Sparse::from_bsr(cols, high, wide, offsets, columns, values)` reads a matrix
+of small dense blocks, each `high` rows by `wide` columns. These are the arrays
+`indptr`, `indices` and `data.ravel()` of SciPy's `bsr_array`.
+
+```rust
+// Two rows of 2 by 2 blocks: one block at the left, then one at the right.
+let m = Sparse::from_bsr(4, 2, 2, &[0, 1, 2], &[0, 1], &[1., 2., 3., 4., 5., 6., 7., 8.]).unwrap();
+assert_eq!(m.row(3), &[(2, 7.), (3, 8.)]);
+let (offsets, columns, values) = m.to_bsr(2, 2, 8).unwrap();
+```
+
+Every cell of a block is stored, zeros too. Blocks at the same place are added. Use
+`prune` to drop zeros afterwards.
+
+`m.to_bsr(high, wide, limit)` writes each block in which the matrix has an entry, with
+zeros in its other cells. The limit counts the cells of all blocks. Its block columns rise.
+
+| Error | Cause |
+| --- | --- |
+| `Shape` | A block side is zero or doesn't divide the matrix, or the blocks exceed the limit |
+| `Layout` | The offsets don't start at zero or don't rise, or the arrays have the wrong lengths |
+| `Index` | A block column lies outside the matrix |
+
+[Blocking.antt](../proofs/Blocking.antt) proves which row and column each value of a block
+goes to. [scipy_blocks.py](../tests/scipy_blocks.py) compares 60 matrices with SciPy.
+Writing 200,000 blocks of 3 by 3 takes about 43 ms, and reading them 20 ms. SciPy takes
+about 5 ms and 3 ms.
+
 ## Build an offset diagonal
 
 Use

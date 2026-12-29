@@ -1,0 +1,69 @@
+//! Read and write block rows and diagonals, and read back what was written.
+use sparse::{Error, Sparse};
+
+fn sample(rows: usize, cols: usize, seed: u64) -> Sparse {
+    let mut state = seed;
+    let mut items = Vec::new();
+    for i in 0..rows {
+        for j in 0..cols {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            if state >> 61 == 0 { items.push((i, j, ((state >> 40) % 19) as f64 - 9.0)); }
+        }
+    }
+    Sparse::from_triplets(rows, cols, &items).unwrap()
+}
+
+fn main() {
+    // The example of scipy.sparse.bsr_array, with one block given twice.
+    let offsets = [0usize, 2, 3, 6];
+    let columns = [0usize, 2, 2, 0, 1, 2];
+    let mut values = Vec::new();
+    for block in 1..7 { for _ in 0..4 { values.push(block as f64); } }
+    let m = Sparse::from_bsr(6, 2, 2, &offsets, &columns, &values).unwrap();
+    assert_eq!(m.to_dense().unwrap(), vec![
+        1., 1., 0., 0., 2., 2., 1., 1., 0., 0., 2., 2., 0., 0., 0., 0., 3., 3.,
+        0., 0., 0., 0., 3., 3., 4., 4., 5., 5., 6., 6., 4., 4., 5., 5., 6., 6.]);
+    assert_eq!(m.to_bsr(2, 2, 24).unwrap(), (offsets.to_vec(), columns.to_vec(), values.clone()));
+    assert_eq!(m.to_bsr(2, 2, 23), Err(Error::Shape));
+    let twice = Sparse::from_bsr(3, 1, 3, &[0, 2], &[0, 0], &[1., 2., 0., 10., 20., 0.]).unwrap();
+    assert_eq!(twice.row(0), &[(0, 11.), (1, 22.), (2, 0.)]);
+
+    assert_eq!(Sparse::from_bsr(5, 2, 2, &offsets, &columns, &values), Err(Error::Shape));
+    assert_eq!(Sparse::from_bsr(6, 0, 2, &offsets, &columns, &values), Err(Error::Shape));
+    assert_eq!(Sparse::from_bsr(4, 2, 2, &offsets, &columns, &values), Err(Error::Index));
+    assert_eq!(Sparse::from_bsr(6, 2, 2, &[], &columns, &values), Err(Error::Layout));
+    assert_eq!(Sparse::from_bsr(6, 2, 2, &[0, 3, 2, 6], &columns, &values), Err(Error::Layout));
+    assert_eq!(Sparse::from_bsr(6, 2, 2, &offsets, &columns, &values[1..]), Err(Error::Layout));
+    assert_eq!(m.to_bsr(4, 2, 99), Err(Error::Shape));
+    assert_eq!(m.to_bsr(2, 0, 99), Err(Error::Shape));
+
+    for seed in 0..40u64 {
+        for (high, wide, rows, cols) in [(1usize, 1usize, 5usize, 7usize), (2, 3, 6, 9), (3, 2, 9, 4), (4, 1, 8, 3), (2, 2, 0, 4), (2, 2, 4, 0)] {
+            let m = sample(rows, cols, seed * 7 + high as u64);
+            let dense = m.to_dense().unwrap();
+            let (offsets, columns, values) = m.to_bsr(high, wide, 1000).unwrap();
+            assert_eq!(offsets.len(), rows / high + 1);
+            let back = Sparse::from_bsr(cols, high, wide, &offsets, &columns, &values).unwrap();
+            assert_eq!(back.to_dense().unwrap(), dense);
+            let (diagonals, cells) = m.to_dia(1000).unwrap();
+            assert!(diagonals.windows(2).all(|pair| pair[0] < pair[1]));
+            assert_eq!(cells.len(), diagonals.len() * cols);
+            let back = Sparse::from_dia(rows, cols, &diagonals, &cells, 2000).unwrap();
+            assert_eq!(back.to_dense().unwrap(), dense);
+        }
+    }
+    let (diagonals, cells) = Sparse::from_triplets(3, 5, &[(2, 1, 4.), (0, 4, 3.), (0, 2, 1.)]).unwrap().to_dia(15).unwrap();
+    assert_eq!(diagonals, vec![-1, 2, 4]);
+    assert_eq!(cells, vec![0., 4., 0., 0., 0., 0., 0., 1., 0., 0., 0., 0., 0., 0., 3.]);
+    println!("blocks and diagonals hold");
+
+    // scipy_blocks.py reads these lines and compares every array.
+    for seed in 0..60u64 {
+        let (high, wide) = (1 + (seed % 3) as usize, 1 + (seed % 4) as usize);
+        let (rows, cols) = (high * (1 + (seed % 5) as usize), wide * (1 + (seed % 6) as usize));
+        let m = sample(rows, cols, seed);
+        let (offsets, columns, values) = m.to_bsr(high, wide, 10000).unwrap();
+        let (diagonals, cells) = m.to_dia(10000).unwrap();
+        println!("{} {} {} {}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}", rows, cols, high, wide, m.to_dense().unwrap(), offsets, columns, values, diagonals, cells);
+    }
+}

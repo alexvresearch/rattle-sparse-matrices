@@ -12,7 +12,8 @@ reference for what a sparse library covers.
 | Building | Triplets, CSR arrays, all cells, one-hot, diagonals | CSR import from signed 32-bit and 64-bit or unsigned 32-bit indices. Export to unsigned 32-bit only. |
 | Incremental construction | Append sorted rows or collect unsorted triplet batches | Batches stay in memory until assembly. No disk spill. |
 | Matrix Market | Read general and symmetric coordinate files. [Values](docs/README.md#read-matrix-market-files) and [writing](docs/README.md#write-a-matrix-market-file) are on `main` (unreleased) | No complex, skew-symmetric or dense array files. Writes `real general` only |
-| Diagonals | Square main diagonal, rectangular offset diagonals and [DIA import](docs/README.md#import-padded-diagonals) | No DIA export |
+| Diagonals | Square main diagonal, rectangular offset diagonals and [DIA import and export](docs/README.md#import-padded-diagonals) | Padded rows must be as long as the matrix is wide |
+| Blocks | [BSR import and export](docs/README.md#read-and-write-small-blocks) | One block size for the whole matrix. Stored as single entries |
 | Kronecker products | Build compressed rows directly under a payload limit | Both inputs and the result must fit in memory. |
 | Row batches | [Score selected rows directly](docs/README.md#score-a-batch-of-rows) in the requested order | Single weight vector |
 | Arithmetic | Sums, products, scaling, transposes, forward and transpose blocks | One thread |
@@ -28,7 +29,6 @@ reference for what a sparse library covers.
 3. GMRES, for matrices on which BiCGSTAB breaks down.
 4. The largest and smallest eigenvalues and singular values.
 5. Several right sides at once.
-6. DIA export and block-row interchange.
-7. Matrix Market numeric values, more input layouts and file export.
-8. A comparison with SciPy's speed.
-9. Train more linear models on sparse rows and test prediction after a process restart.
+6. More Matrix Market layouts.
+7. A comparison with SciPy's speed.
+8. Train more linear models on sparse rows and test prediction after a process restart.

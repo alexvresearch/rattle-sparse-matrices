@@ -1,0 +1,229 @@
+-- Blocks and diagonals: every entry lies in a block, and nothing overflows.
+from RattleGenerated.Prelude use ThisTarget
+mod Blocking {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.sparse.crate.needs {𝓁} as needs
+use Rattle.sparse.specs as specs
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.sparse.crate.proofs.Building use fits-append
+from Rattle.sparse.crate.proofs.Rising use all-below
+from Rattle.sparse.types use matrix-Sparse
+from Prim.Native.Nat use ℕ, suc, zero, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌≤◌, ◌<◌, ◌^◌
+from native.Nat use div-add-mod', div-lt_iff_lt-mul, mul-le-mul_right, suc-mul, zero-mul
+from native.List use drop, get_or, get_or-append, get_or-drop, get_or-take, length, take
+from RattleIeee.Float use Float
+from std.Bool use true
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Path use ap, refl, sym, ◌≡◌, ◌∙◌
+
+mod _ {A : Type 0} where
+  take-whole : (n : ℕ) (xs : List A) → length xs ≤ n → take n xs ≡ xs
+  take-whole zero [] _ = refl
+  take-whole zero (_ ∷ _) low = absurd (omega only low)
+  take-whole (suc _) [] _ = refl
+  take-whole (suc n) (x ∷ xs) low = ap (λ l. x ∷ l) (take-whole n xs (omega only low))
+
+mod _ {A : Type 0} where
+  length-take-is : (n : ℕ) (xs : List A) → n ≤ length xs → length (take n xs) ≡ n
+  length-take-is zero xs _ = refl
+  length-take-is (suc n) [] low = absurd (omega only low)
+  length-take-is (suc n) (x ∷ xs) low = let more = length-take-is n xs (omega only low) in grind only more
+
+  length-drop-is : (n : ℕ) (xs : List A) (m : ℕ) → length xs ≡ m + n → length (drop n xs) ≡ m
+  length-drop-is zero xs m size = omega only size
+  length-drop-is (suc n) [] m size = absurd (omega only size)
+  length-drop-is (suc n) (x ∷ xs) m size = length-drop-is n xs m (omega only size)
+
+pub blocks-before-returns : needs.blocks-before-returns-goal
+blocks-before-returns _ known =
+  let whole = take-whole known.args.count known.args.items.now in grind (auto, whole)
+
+below-take : (w n : ℕ) (xs : List ℕ) → specs.all_below w xs ≡ true → specs.all_below w (take n xs) ≡ true
+below-take w zero xs up = refl
+below-take w (suc n) [] up = refl
+below-take w (suc n) (x ∷ xs) up = let rest = below-take w n xs (grind only up) in grind only (rest, up)
+
+below-drop : (w n : ℕ) (xs : List ℕ) → specs.all_below w xs ≡ true → specs.all_below w (drop n xs) ≡ true
+below-drop w zero xs up = up
+below-drop w (suc n) [] up = refl
+below-drop w (suc n) (x ∷ xs) up = below-drop w n xs (grind only up)
+
+pub blocks-unblock-overflow_mul-count : needs.blocks-unblock-overflow_mul-count-goal
+blocks-unblock-overflow_mul-count known =
+  let low : known.count.result ≤ length known.args.columns.now = grind auto in
+  let more = mul-le-mul_right known.size.result low in
+  grind (auto, more)
+
+pub blocks-unblock-block_row-requires-clause-inside : needs.blocks-unblock-block_row-requires-clause-inside-goal
+blocks-unblock-block_row-requires-clause-inside known =
+  let some = below-take known.args.width known.count.result known.loop-end.columns.now known.loop-end.invariant.inside in grind (auto, some)
+
+pub blocks-unblock-loop-end-preserved : needs.blocks-unblock-loop-end-preserved-goal
+blocks-unblock-loop-end-preserved known =
+  let rest = below-drop known.args.width known.count.result known.loop-end.columns.now known.loop-end.invariant.inside in
+  let step = suc-mul (length known.borrow-next.new) known.args.high in
+  record {
+    height = grind (auto, step);
+    count = grind auto;
+    inside = grind (auto, rest);
+    climbs = grind auto;
+    same = grind (auto, append_assoc);
+  }
+
+-- ---- Where the entries are
+
+fits-turned : (rows cols i : ℕ) (row : specs.Row) → i < rows → specs.below cols row ≡ true → specs.fits rows cols (specs.swapped (specs.turned i row)) ≡ true
+fits-turned rows cols i [] less up = refl
+fits-turned rows cols i (e ∷ row) less up = let rest = fits-turned rows cols i row less (grind only up) in grind only (rest, less, up)
+
+swapped-join : (xs ys : List specs.Triple) → specs.swapped (xs ++ ys) ≡ specs.swapped xs ++ specs.swapped ys
+swapped-join [] ys = refl
+swapped-join (x ∷ xs) ys = let ih = swapped-join xs ys in grind only ih
+
+fits-flat : (rows cols n : ℕ) (lists : ℕ → List specs.Triple) → ((i : ℕ) → i < n → specs.fits rows cols (specs.swapped (lists i)) ≡ true)
+  → specs.fits rows cols (specs.swapped (specs.flat n lists)) ≡ true
+fits-flat rows cols zero lists each = refl
+fits-flat rows cols (suc n) lists each =
+  ap (specs.fits rows cols) (swapped-join (specs.flat n lists) (lists n))
+    ∙ fits-append {𝓁} rows cols (specs.swapped (specs.flat n lists)) (specs.swapped (lists n))
+        (fits-flat rows cols n lists (λ i less. each i (omega only less))) (each n (omega))
+
+pub fits-triplets : (matrix : matrix-Sparse) → ((i : ℕ) → i < length matrix.ends → specs.rises 0 matrix.width (specs.row matrix i) ≡ true)
+  → specs.fits (length matrix.ends) matrix.width (specs.triplets matrix) ≡ true
+fits-triplets matrix up = fits-flat (length matrix.ends) matrix.width (length matrix.ends) (λ i. specs.turned i (specs.row matrix i))
+  (λ i less. fits-turned (length matrix.ends) matrix.width i (specs.row matrix i) less
+    (all-below 0 matrix.width matrix.width (specs.row matrix i) (omega) (up i less)))
+
+-- ---- Blocks
+
+part-inside : (n by i : ℕ) → 0 < by → n % by ≡ 0 → i < n → i / by < n / by
+part-inside n by i some even less =
+  let whole : n / by * by + n % by ≡ n = div-add-mod' n by in
+  (div-lt_iff_lt-mul some).1 (omega only (whole, even, less))
+
+marks-fit : (rows cols high wide : ℕ) (items : List specs.Triple) → 0 < high → 0 < wide → rows % high ≡ 0 → cols % wide ≡ 0
+  → specs.fits rows cols items ≡ true → specs.fits (rows / high) (cols / wide) (specs.block_marks high wide items) ≡ true
+marks-fit rows cols high wide [] _ _ _ _ _ = refl
+marks-fit rows cols high wide (it ∷ rest) tall broad one two inside =
+  let more = marks-fit rows cols high wide rest tall broad one two (grind only inside) in
+  let row = part-inside rows high it.0 tall one (grind only inside) in
+  let col = part-inside cols wide it.1 broad two (grind only inside) in
+  grind only (more, row, col)
+
+pub blocks-impl-Sparse-to_bsr-assemble-pattern-requires-clause-inside : needs.blocks-impl-Sparse-to_bsr-assemble-pattern-requires-clause-inside-goal
+blocks-impl-Sparse-to_bsr-assemble-pattern-requires-clause-inside known =
+  let matrix = known.args.self.now in
+  let inside = fits-triplets matrix (λ i less. grind (auto, less)) in
+  let fit = marks-fit (length matrix.ends) matrix.width known.args.high known.args.wide (specs.triplets matrix)
+        (grind auto) (grind auto) (grind auto) (grind auto) inside in
+  grind (auto, fit)
+
+fit-columns : (low width wide : ℕ) (row : specs.Row) → width * wide < 2 ^ 64 → specs.rises low width row ≡ true → specs.blocks_fit wide row ≡ true
+fit-columns low width wide [] size up = refl
+fit-columns low width wide (e ∷ row) size up =
+  let rest = fit-columns (e.0 + 1) width wide row size (grind only up) in
+  let less : suc e.0 ≤ width = grind only up in
+  let more = mul-le-mul_right wide less in
+  let step = suc-mul e.0 wide in
+  let last : e.0 * wide + wide < 2 ^ 64 = omega only (more, step, size) in
+  grind only (rest, last)
+
+pub blocks-impl-Sparse-to_bsr-row_values-requires-clause-room : needs.blocks-impl-Sparse-to_bsr-row_values-requires-clause-room-goal
+blocks-impl-Sparse-to_bsr-row_values-requires-clause-room known =
+  let cols = known.args.self.now.width in
+  let wide = known.args.wide in
+  let whole : cols / wide * wide + cols % wide ≡ cols = div-add-mod' cols wide in
+  let size : cols / wide * wide < 2 ^ 64 = grind (auto, whole) in
+  let fit = fit-columns 0 (cols / wide) wide known.row.result.now size (grind auto) in
+  grind (auto, fit)
+
+-- ---- Diagonals
+
+pub dia-impl-Sparse-to_dia-keyed-requires-clause-inside : needs.dia-impl-Sparse-to_dia-keyed-requires-clause-inside-goal
+dia-impl-Sparse-to_dia-keyed-requires-clause-inside known =
+  let matrix = known.args.self.now in
+  let inside = fits-triplets matrix (λ i less. grind (auto, less)) in
+  (matrix.width, grind auto, grind (auto, inside))
+
+keys-fit : (rows cols : ℕ) (items : List specs.Triple) → specs.fits rows cols items ≡ true → specs.fits 1 (rows + cols) (specs.dia_marks rows items) ≡ true
+keys-fit rows cols [] _ = refl
+keys-fit rows cols (it ∷ rest) inside =
+  let more = keys-fit rows cols rest (grind only inside) in
+  let row : it.0 < rows = grind only inside in
+  let col : it.1 < cols = grind only inside in
+  let less : it.1 + (rows - it.0) < rows + cols = omega only (row, col) in
+  grind only (more, less)
+
+pub dia-impl-Sparse-to_dia-assemble-pattern-requires-clause-inside : needs.dia-impl-Sparse-to_dia-assemble-pattern-requires-clause-inside-goal
+dia-impl-Sparse-to_dia-assemble-pattern-requires-clause-inside known =
+  let matrix = known.args.self.now in
+  let inside = fits-triplets matrix (λ i less. grind (auto, less)) in
+  let fit = keys-fit (length matrix.ends) matrix.width (specs.triplets matrix) inside in
+  grind (auto, fit)
+
+wider : (low : ℕ) (row : specs.Row) (a b : ℕ) → a ≤ b → specs.rises low a row ≡ true → specs.below b row ≡ true
+wider low row a b less up = all-below low a b row less up
+
+pub dia-impl-Sparse-to_dia-loop-key-init : needs.dia-impl-Sparse-to_dia-loop-key-init-goal
+dia-impl-Sparse-to_dia-loop-key-init known =
+  let small = wider 0 known.row-found.result.now known.in-Some.field-0 (2 ^ 63) (grind auto) (grind auto) in
+  record {
+    inside = grind (auto, small);
+    offsets = grind auto;
+    cells = grind auto;
+  }
+
+-- ---- What a reader of the arrays may rely on
+
+line-size : (i j : ℕ) (cells : List Float) → length (specs.block_line i j cells) ≡ length cells
+line-size i j [] = refl
+line-size i j (x ∷ rest) = let more = line-size i (j + 1) rest in grind only more
+
+line-place : (i j c : ℕ) (cells : List Float) → c < length cells
+  → get_or (specs.block_line i j cells) c (0, 0, specs.nought) ≡ (i, j + c, get_or cells c specs.nought)
+line-place i j c [] less = absurd (omega only less)
+line-place i j zero (x ∷ rest) less = grind only
+line-place i j (suc c) (x ∷ rest) less =
+  let more = line-place i (j + 1) c rest (omega only less) in
+  let same : j + 1 + c ≡ j + suc c = omega in
+  grind only (more, same)
+
+skipped : (a b : List specs.Triple) (k : ℕ) (d : specs.Triple) → get_or (a ++ b) (length a + k) d ≡ get_or b k d
+skipped [] b k d = ap (λ n. get_or b n d) {x = 0 + k} {y = k} (omega)
+skipped (x ∷ a) b k d = ap (λ n. get_or (x ∷ a ++ b) n d) {x = length (x ∷ a) + k} {y = suc (length a + k)} (omega only) ∙ skipped a b k d
+
+-- Value r * wide + c of a block at (i, j) goes to row i + r and column j + c.
+pub block-place : (high wide i j r c : ℕ) (cells : List Float) → r < high → c < wide → length cells ≡ high * wide
+  → get_or (specs.block_cells high wide i j cells) (r * wide + c) (0, 0, specs.nought) ≡ (i + r, j + c, get_or cells (r * wide + c) specs.nought)
+block-place zero wide i j r c cells less inside size = absurd (omega only less)
+block-place (suc high) wide i j r c cells less inside size = go r less (λ r low. block-place high wide (i + 1) j r c (drop wide cells) low inside (length-drop-is wide cells (high * wide) (omega only (size, suc-mul high wide))))
+  where
+    first : List specs.Triple
+    first = specs.block_line i j (take wide cells)
+    rest : List specs.Triple
+    rest = specs.block_cells high wide (i + 1) j (drop wide cells)
+    step : suc high * wide ≡ high * wide + wide
+    step = suc-mul high wide
+    whole : length (take wide cells) ≡ wide
+    whole = length-take-is wide cells (omega only (size, step))
+    long : length first ≡ wide
+    long = line-size i j (take wide cells) ∙ whole
+    go : (r : ℕ) → r < suc high
+      → ((r : ℕ) → r < high → get_or rest (r * wide + c) (0, 0, specs.nought) ≡ (i + 1 + r, j + c, get_or (drop wide cells) (r * wide + c) specs.nought))
+      → get_or (first ++ rest) (r * wide + c) (0, 0, specs.nought) ≡ (i + r, j + c, get_or cells (r * wide + c) specs.nought)
+    go zero _ _ =
+      let none = zero-mul wide in
+      let here = get_or-append first rest (0, 0, specs.nought) c (omega only (long, inside)) in
+      let place = line-place i j c (take wide cells) (omega only (whole, inside)) in
+      let same = get_or-take wide cells c specs.nought inside in
+      let at : 0 * wide + c ≡ c = omega only none in
+      let up : i + 0 ≡ i = omega in
+      grind only (here, place, same, at, up)
+    go (suc r) low deeper =
+      let more = suc-mul r wide in
+      let at : suc r * wide + c ≡ length first + (r * wide + c) = omega only (more, long) in
+      let past = skipped first rest (r * wide + c) (0, 0, specs.nought) in
+      let below = deeper r (omega only low) in
+      let same = get_or-drop wide cells (r * wide + c) specs.nought in
+      let from : wide + (r * wide + c) ≡ suc r * wide + c = omega only more in
+      let up : i + 1 + r ≡ i + suc r = omega in
+      grind only (at, past, below, same, from, up)

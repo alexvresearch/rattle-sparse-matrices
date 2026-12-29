@@ -132,7 +132,7 @@ impl Sparse {
         Ok(Sparse::assemble(rows, cols, items))
     }
 
-    fn assemble(rows: usize, cols: usize, items: &[(usize, usize, f64)]) -> Sparse
+    pub(crate) fn assemble(rows: usize, cols: usize, items: &[(usize, usize, f64)]) -> Sparse
         requires inside { specs.fits rows cols items.now ≡ true }
         ensures { specs.Is rows cols (λ i. specs.added cols i items.now) result }
     {

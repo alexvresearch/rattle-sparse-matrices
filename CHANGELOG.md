@@ -2,6 +2,10 @@
 
 ## Unreleased (main)
 
+- Read and write [small dense blocks](docs/README.md#read-and-write-small-blocks)
+  (BSR) with `from_bsr` and `to_bsr`, and write
+  [diagonals](docs/README.md#import-padded-diagonals) with `to_dia`.
+
 - Write [Matrix Market files](docs/README.md#write-a-matrix-market-file) with
   `to_market`. A finite matrix is proved to read back with the same shape,
   entries and bits.

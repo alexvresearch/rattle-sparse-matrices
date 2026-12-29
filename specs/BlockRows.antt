@@ -1,0 +1,147 @@
+-- Matrices of small dense blocks (BSR), and which diagonals have entries (DIA).
+from Prim.Native.Nat use ℕ, suc, zero, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌, ◌<◌
+from Rattle.sparse.specs.Numbers use nought, one
+from Rattle.sparse.specs.Moving use Triple, added, triplets
+from Rattle.sparse.specs.Raw use climbs, columns
+from Rattle.sparse.specs.Rows use Is, Row, find, row
+from Rattle.sparse.specs.Shapes use all_below
+from Rattle.sparse.specs.Vectors use flat
+from Rattle.sparse.types use matrix-Error, matrix-Sparse
+from RattleGenerated.Prelude use Err, None, Ok, Result, Some
+from RattleIeee.Float use Float
+from RattleIntegers.Integer use pos, ℤ, ◌-ℤ◌
+from native.Bool use eqb, leb, ltb
+from native.List use drop, length, take
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+-- ---- Reading blocks
+
+-- Cells of row i, from column j on.
+abbrev pub block_line : ℕ → ℕ → List Float → List Triple
+block_line i j [] = []
+block_line i j (x ∷ rest) = (i, j, x) ∷ block_line i (j + 1) rest
+
+-- A block of so many rows, whose first cell is at (i, j).
+abbrev pub block_cells : ℕ → ℕ → ℕ → ℕ → List Float → List Triple
+block_cells zero wide i j cells = []
+block_cells (suc high) wide i j cells = block_line i j (take wide cells) ++ block_cells high wide (i + 1) j (drop wide cells)
+
+-- The blocks of one row of blocks, each at its block column.
+abbrev pub block_row : ℕ → ℕ → ℕ → List ℕ → List Float → List Triple
+block_row high wide i [] cells = []
+block_row high wide i (column ∷ rest) cells =
+  block_cells high wide i (column * wide) (take (high * wide) cells) ++ block_row high wide i rest (drop (high * wide) cells)
+
+abbrev pub block_rows : ℕ → ℕ → ℕ → ℕ → List ℕ → List ℕ → List Float → List Triple
+block_rows high wide from i [] columns cells = []
+block_rows high wide from i (end ∷ ends) columns cells =
+  let count = end - from in
+  let size = count * (high * wide) in
+  block_row high wide i (take count columns) (take size cells) ++ block_rows high wide end (i + high) ends (drop count columns) (drop size cells)
+
+abbrev pub divides : ℕ → ℕ → Bool
+divides zero n = false
+divides (suc by) n = eqb (n % suc by) 0
+
+abbrev pub bsr_input : ℕ → ℕ → ℕ → List ℕ → List ℕ → List Float → Result (List Triple) matrix-Error
+bsr_input cols high wide offsets columns values = cond (eqb high 0 || not (divides wide cols)) (Err matrix-Error.Shape)
+  (elim offsets [
+      [] ↦ Err matrix-Error.Layout
+    | first ∷ ends ↦
+        cond (ltb (high * wide) (2 ^ 64) && ltb (length ends * high + high) (2 ^ 64) && ltb (length values) (2 ^ 57))
+          (cond (eqb first 0 && climbs 0 ends (length columns) && eqb (length columns * (high * wide)) (length values))
+            (cond (all_below (cols / wide) columns) (Ok (block_rows high wide 0 0 ends columns values)) (Err matrix-Error.Index))
+            (Err matrix-Error.Layout))
+          (Err matrix-Error.Shape) ])
+
+-- ---- Writing blocks
+
+-- The block that each entry lies in.
+abbrev pub block_marks : ℕ → ℕ → List Triple → List Triple
+block_marks high wide [] = []
+block_marks high wide (it ∷ rest) = (it.0 / high, it.1 / wide, one) ∷ block_marks high wide rest
+
+abbrev pub cell_in : Row → ℕ → Float
+cell_in row j = elim (find row j) [ Some value ↦ value | None ↦ nought ]
+
+abbrev pub cells_from : Row → ℕ → ℕ → List Float
+cells_from row j zero = []
+cells_from row j (suc wide) = cell_in row j ∷ cells_from row (j + 1) wide
+
+abbrev pub block_values : matrix-Sparse → ℕ → ℕ → ℕ → ℕ → List Float
+block_values matrix i j zero wide = []
+block_values matrix i j (suc high) wide = cells_from (row matrix i) j wide ++ block_values matrix (i + 1) j high wide
+
+abbrev pub row_values : matrix-Sparse → ℕ → ℕ → ℕ → Row → List Float
+row_values matrix i high wide [] = []
+row_values matrix i high wide (block ∷ rest) = block_values matrix i (block.0 * wide) high wide ++ row_values matrix i high wide rest
+
+abbrev pub blocks_fit : ℕ → Row → Bool
+blocks_fit wide [] = true
+blocks_fit wide (block ∷ rest) = ltb (block.0 * wide + wide) (2 ^ 64) && blocks_fit wide rest
+
+abbrev pub Bsr : Type 0
+Bsr = Result (List ℕ × List ℕ × List Float) matrix-Error
+
+-- The arrays for a matrix that has an entry for each block to write.
+abbrev pub bsr_arrays : matrix-Sparse → matrix-Sparse → ℕ → ℕ → ℕ → Bsr
+bsr_arrays matrix pattern high wide limit =
+  let count = length pattern.entries * (high * wide) in
+  cond (ltb (high * wide) (2 ^ 64) && ltb count (2 ^ 64) && leb count limit)
+    (Ok (0 ∷ pattern.ends, columns pattern.entries, flat (length pattern.ends) (λ i. row_values matrix (i * high) high wide (row pattern i))))
+    (Err matrix-Error.Shape)
+
+-- A block is written if an entry of the matrix lies in it.
+abbrev pub BsrWritten : matrix-Sparse → ℕ → ℕ → ℕ → Bsr → Type 0
+BsrWritten matrix high wide limit result = elim (divides high (length matrix.ends) && divides wide matrix.width) [
+    false ↦ result ≡ Err matrix-Error.Shape
+  | true ↦
+      let width = matrix.width / wide in
+      (pattern : matrix-Sparse)
+        × Is (length matrix.ends / high) width (λ i. added width i (block_marks high wide (triplets matrix))) pattern
+        × (result ≡ bsr_arrays matrix pattern high wide limit) ]
+
+-- ---- Writing diagonals
+
+-- Column j + rows - i names the diagonal of the cell (i, j).
+abbrev pub dia_marks : ℕ → List Triple → List Triple
+dia_marks rows [] = []
+dia_marks rows (it ∷ rest) = (0, it.1 + (rows - it.0), one) ∷ dia_marks rows rest
+
+abbrev pub band_cell : matrix-Sparse → ℕ → ℕ → Float
+band_cell matrix key j =
+  let rows = length matrix.ends in
+  cond (ltb j key && leb key (j + rows)) (cell_in (row matrix (j + rows - key)) j) nought
+
+abbrev pub band : matrix-Sparse → ℕ → ℕ → ℕ → List Float
+band matrix key j zero = []
+band matrix key j (suc left) = band_cell matrix key j ∷ band matrix key (j + 1) left
+
+abbrev pub bands : matrix-Sparse → Row → List Float
+bands matrix [] = []
+bands matrix (it ∷ rest) = band matrix it.0 0 matrix.width ++ bands matrix rest
+
+abbrev pub offsets_of : ℕ → Row → List ℤ
+offsets_of rows [] = []
+offsets_of rows (it ∷ rest) = (pos it.0 -ℤ pos rows) ∷ offsets_of rows rest
+
+abbrev pub Dia : Type 0
+Dia = Result (List ℤ × List Float) matrix-Error
+
+abbrev pub dia_arrays : matrix-Sparse → matrix-Sparse → ℕ → Dia
+dia_arrays matrix pattern limit =
+  let found = row pattern 0 in
+  let count = length found * matrix.width in
+  cond (ltb count (2 ^ 64) && leb count limit) (Ok (offsets_of (length matrix.ends) found, bands matrix found))
+    (Err matrix-Error.Shape)
+
+-- A diagonal is written if an entry of the matrix lies on it.
+abbrev pub DiaWritten : matrix-Sparse → ℕ → Dia → Type 0
+DiaWritten matrix limit result =
+  let keys = length matrix.ends + matrix.width in
+  elim (ltb keys (2 ^ 63)) [
+      false ↦ result ≡ Err matrix-Error.Shape
+    | true ↦ (pattern : matrix-Sparse) × Is 1 keys (λ i. added keys i (dia_marks (length matrix.ends) (triplets matrix))) pattern
+        × (result ≡ dia_arrays matrix pattern limit) ]

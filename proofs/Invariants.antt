@@ -961,3 +961,113 @@ dia-decode = record {
   loop-remaining = λ now. specs.dia_rows now.rows now.cols now.remaining.now now.values.now now.items
     ≡ specs.dia_rows now.rows now.cols now.offsets.now now.cells.now [];
 }
+
+abbrev pub dia-keyed : goal.dia-keyed-given {0}
+dia-keyed = record {
+  loop-i = λ now. record {
+    inside : (cols : ℕ) × (now.rows + cols < 2 ^ 63) × (specs.fits now.rows cols now.i-iterator ≡ true);
+    same : now.output ++ specs.dia_marks now.rows now.i-iterator ≡ specs.dia_marks now.rows now.items.now;
+  };
+}
+
+abbrev pub dia-impl-Sparse-band : goal.dia-impl-Sparse-band-given {0}
+dia-impl-Sparse-band = record {
+  loop-left-measure = λ now. now.left;
+  loop-left = λ now. record {
+    size : now.j + now.left ≡ now.self.now.width;
+    same : now.output.old ++ specs.band now.self.now now.key now.j now.left
+      ≡ now.args.output.old ++ specs.band now.self.now now.key 0 now.self.now.width;
+  };
+}
+
+abbrev pub dia-impl-Sparse-to_dia : goal.dia-impl-Sparse-to_dia-given {0}
+dia-impl-Sparse-to_dia = record {
+  loop-key = λ now. record {
+    inside : specs.below (2 ^ 63) now.key-iterator ≡ true;
+    offsets : now.offsets ++ specs.offsets_of now.rows now.key-iterator ≡ specs.offsets_of now.rows now.found.now;
+    cells : now.cells ++ specs.bands now.self.now now.key-iterator ≡ specs.bands now.self.now now.found.now;
+  };
+}
+
+-- ---- Blocks
+
+abbrev pub blocks-line : goal.blocks-line-given {0}
+blocks-line = record {
+  loop-value = λ now. record {
+    size : now.at + length now.value-iterator ≡ now.j + length now.cells.now;
+    same : now.output.old ++ specs.block_line now.i now.at now.value-iterator ≡ now.args.output.old ++ specs.block_line now.i now.j now.cells.now;
+  };
+}
+
+abbrev pub blocks-block : goal.blocks-block-given {0}
+blocks-block = record {
+  loop-left-measure = λ now. now.left;
+  loop-left = λ now. record {
+    size : now.row + now.left ≡ now.i + now.high;
+    same : now.output.old ++ specs.block_cells now.left now.wide now.row now.j now.cells.now
+      ≡ now.args.output.old ++ specs.block_cells now.high now.wide now.i now.j now.args.cells.now;
+  };
+}
+
+abbrev pub blocks-block_row : goal.blocks-block_row-given {0}
+blocks-block_row = record {
+  loop-column = λ now. record {
+    inside : specs.all_below now.width now.column-iterator ≡ true;
+    same : now.output.old ++ specs.block_row now.high now.wide now.i now.column-iterator now.cells.now
+      ≡ now.args.output.old ++ specs.block_row now.high now.wide now.i now.columns.now now.args.cells.now;
+  };
+}
+
+abbrev pub blocks-unblock : goal.blocks-unblock-given {0}
+blocks-unblock = record {
+  loop-end = λ now. record {
+    height : now.i + length now.end-iterator * now.high ≡ length now.ends.now * now.high;
+    count : now.from + length now.columns.now ≡ length now.args.columns.now;
+    inside : specs.all_below now.width now.columns.now ≡ true;
+    climbs : specs.climbs now.from now.end-iterator (length now.args.columns.now) ≡ true;
+    same : now.output ++ specs.block_rows now.high now.wide now.from now.i now.end-iterator now.columns.now now.cells.now
+      ≡ specs.block_rows now.high now.wide 0 0 now.ends.now now.args.columns.now now.args.cells.now;
+  };
+}
+
+abbrev pub blocks-marks : goal.blocks-marks-given {0}
+blocks-marks = record {
+  loop-i = λ now. now.output ++ specs.block_marks now.high now.wide now.i-iterator ≡ specs.block_marks now.high now.wide now.items.now;
+}
+
+abbrev pub blocks-impl-Sparse-cells : goal.blocks-impl-Sparse-cells-given {0}
+blocks-impl-Sparse-cells = record {
+  loop-left-measure = λ now. now.left;
+  loop-left = λ now. record {
+    size : now.at + now.left ≡ now.j + now.wide;
+    same : now.output.old ++ specs.cells_from now.row.now now.at now.left ≡ now.args.output.old ++ specs.cells_from now.row.now now.j now.wide;
+  };
+}
+
+abbrev pub blocks-impl-Sparse-block_values : goal.blocks-impl-Sparse-block_values-given {0}
+blocks-impl-Sparse-block_values = record {
+  loop-left-measure = λ now. now.left;
+  loop-left = λ now. record {
+    size : now.at + now.left ≡ now.i + now.high;
+    same : now.output.old ++ specs.block_values now.self.now now.at now.j now.left now.wide
+      ≡ now.args.output.old ++ specs.block_values now.self.now now.i now.j now.high now.wide;
+  };
+}
+
+abbrev pub blocks-impl-Sparse-row_values : goal.blocks-impl-Sparse-row_values-given {0}
+blocks-impl-Sparse-row_values = record {
+  loop-column = λ now. record {
+    inside : specs.blocks_fit now.wide now.column-iterator ≡ true;
+    same : now.output.old ++ specs.row_values now.self.now now.i now.high now.wide now.column-iterator
+      ≡ now.args.output.old ++ specs.row_values now.self.now now.i now.high now.wide now.blocks.now;
+  };
+}
+
+abbrev pub blocks-impl-Sparse-to_bsr : goal.blocks-impl-Sparse-to_bsr-given {0}
+blocks-impl-Sparse-to_bsr = record {
+  loop-i-measure = λ now. length now.pattern.ends - now.i;
+  loop-i = λ now. record {
+    inside : now.i ≤ length now.pattern.ends;
+    same : now.values ≡ specs.flat now.i (λ i. specs.row_values now.self.now (i * now.high) now.high now.wide (specs.row now.pattern i));
+  };
+}

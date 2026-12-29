@@ -1,9 +1,13 @@
-//! Read full-width DIA rows. The position in each band is the matrix column.
+//! Read and write full-width DIA rows. The position in each band is the matrix column.
 
 use crate::matrix::{Error, Sparse};
+use crate::blocks::cell;
 use crate::shape::diagonal_start;
 
-ghost { from std.List use [] };
+ghost { from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌^◌ };
+ghost { from native.List use length };
+ghost { from std.Bool use true };
+ghost { from std.List use [], ◌++◌ };
 ghost { from std.Path use ◌≡◌ };
 
 fn repeated(offset: i64, rest: &[i64]) -> bool
@@ -44,6 +48,16 @@ fn decode(rows: usize, cols: usize, offsets: &[i64], cells: &[f64]) -> Result<Ve
     Ok(items)
 }
 
+/// The diagonal of each entry, as a number from 1 to rows + cols - 1.
+fn keyed(items: &[(usize, usize, f64)], rows: usize) -> Vec<(usize, usize, f64)>
+    requires inside { (cols : ℕ) × (rows + cols < 2 ^ 63) × (specs.fits rows cols items.now ≡ true) }
+    ensures { result ≡ specs.dia_marks rows items.now }
+{
+    let mut output = Vec::with_capacity(items.len());
+    for (i, j, _) in items { output.push((0, *j + (rows - *i), 1.0)); }
+    output
+}
+
 impl Sparse {
     /// Read one padded row of length cols per unique offset, in any order.
     /// The limit counts rows + cols + cells.len(), including padding.
@@ -59,5 +73,49 @@ impl Sparse {
             Ok(items) => Sparse::from_triplets(rows, cols, &items),
             Err(error) => Err(error),
         }
+    }
+
+    fn band_cell(&self, key: usize, j: usize) -> f64
+        requires room { length self.now.ends + j < 2 ^ 63 }
+        ensures { result ≡ specs.band_cell self.now key j }
+    {
+        let rows = self.rows();
+        if j < key && key <= j + rows { cell(self.row(j + rows - key), j) } else { 0.0 }
+    }
+
+    /// One diagonal. Column `j` holds the cell of row `j + rows - key`.
+    fn band(&self, key: usize, output: &mut Vec<f64>)
+        requires room { length self.now.ends + self.now.width < 2 ^ 63 }
+        ensures { output.new ≡ output.old ++ specs.band self.now key 0 self.now.width }
+    {
+        let mut j = 0usize;
+        let mut left = self.width;
+        while left > 0 {
+            output.push(self.band_cell(key, j));
+            j += 1;
+            left -= 1;
+        }
+    }
+
+    /// Write every diagonal that has an entry, with the offsets rising and one padded row
+    /// of length cols each, as `from_dia` reads them. Cells without an entry and padding
+    /// are zero. The limit counts the cells.
+    pub fn to_dia(&self, limit: usize) -> Result<(Vec<i64>, Vec<f64>), Error>
+        ensures { specs.DiaWritten self.now limit result }
+    {
+        let rows = self.rows();
+        let Some(keys) = rows.checked_add(self.width) else { return Err(Error::Shape); };
+        if keys >= (1usize << 63) { return Err(Error::Shape); }
+        let pattern = Sparse::assemble(1, keys, &keyed(&self.to_triplets(), rows));
+        let found = pattern.row(0);
+        let Some(count) = found.len().checked_mul(self.width) else { return Err(Error::Shape); };
+        if count > limit { return Err(Error::Shape); }
+        let mut offsets = Vec::with_capacity(found.len());
+        let mut cells = Vec::with_capacity(count);
+        for (key, _) in found {
+            offsets.push(*key as i64 - rows as i64);
+            self.band(*key, &mut cells);
+        }
+        Ok((offsets, cells))
     }
 }

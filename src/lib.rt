@@ -9,6 +9,7 @@
 #![total]
 
 mod arithmetic;
+mod blocks;
 mod build;
 mod csc;
 mod dia;

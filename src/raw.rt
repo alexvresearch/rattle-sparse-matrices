@@ -12,7 +12,7 @@ ghost { from std.List use ◌++◌, ◌∷◌ };
 ghost { from std.Path use ◌≡◌ };
 
 /// Whether each row ends after it starts, and the last one ends with the entries.
-fn climbs(ends: &[usize], count: usize) -> bool
+pub(crate) fn climbs(ends: &[usize], count: usize) -> bool
     ensures { result ≡ specs.climbs 0 ends.now count }
 {
     let mut at = 0usize;

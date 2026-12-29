@@ -22,3 +22,6 @@ pub from Rattle.sparse.specs.Market use *
 
 pub mod Dia
 pub from Rattle.sparse.specs.Dia use *
+
+pub mod BlockRows
+pub from Rattle.sparse.specs.BlockRows use *

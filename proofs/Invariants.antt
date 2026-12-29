@@ -1266,3 +1266,60 @@ scaling-impl-Sparse-least_squares_scaling = record {
   };
   loop-sum = λ now. now.items ++ specs.plus_each now.penalty now.sum-iterator ≡ specs.plus_each now.penalty now.sums;
 }
+
+-- ---- Solvers that check their answer
+
+abbrev pub report-largest : goal.report-largest-given {0}
+report-largest = record { loop-item = λ now. specs.largest_from now.item-iterator now.most ≡ specs.largest_from now.items.now specs.nought; }
+
+abbrev pub report-shrunk : goal.report-shrunk-given {0}
+report-shrunk = record { loop-item = λ now. now.output ++ specs.shrunk now.item-iterator now.by ≡ specs.shrunk now.items.now now.by; }
+
+abbrev pub report-walk : goal.report-walk-given {0}
+report-walk = record {
+  loop-left-measure = λ now. now.left;
+  loop-left = λ now. specs.walk now.system.now now.help.now now.positive now.target now.left now.state
+    ≡ specs.walk now.system.now now.help.now now.positive now.target now.rounds (specs.begun now.help.now now.positive now.residual.now);
+}
+
+abbrev pub report-straightened : goal.report-straightened-given {0}
+report-straightened = record {
+  loop-along = λ now. (now.parts ++ (specs.straight now.along-iterator now.items).0, (specs.straight now.along-iterator now.items).1)
+    ≡ specs.straight now.basis.now now.start.now;
+}
+
+abbrev pub report-spun : goal.report-spun-given {0}
+report-spun = record {
+  loop-turn-measure = λ now. length now.rest;
+  loop-turn = λ now. (now.output ++ (specs.spun_from now.turns.now now.rest.now now.upper).0, (specs.spun_from now.turns.now now.rest.now now.upper).1)
+    ≡ specs.spun now.args.turns.now now.column.now;
+}
+
+abbrev pub report-untangled : goal.report-untangled-given {0}
+report-untangled = record {
+  loop-n-measure = λ now. now.n;
+  loop-n = λ now. record {
+    inside : now.n ≤ length now.columns.now;
+    same : now.found ++ specs.untangled_from now.columns.now now.n now.left ≡ specs.untangled_from now.columns.now (length now.columns.now) now.sides.now;
+  };
+}
+
+abbrev pub report-mixed : goal.report-mixed-given {0}
+report-mixed = record {
+  loop-along-measure = λ now. length now.rest;
+  loop-along = λ now. specs.combined now.vectors.now now.rest.now now.output ≡ specs.combined now.basis.now now.weights.now (specs.blank now.size);
+}
+
+abbrev pub report-climb : goal.report-climb-given {0}
+report-climb = record {
+  loop-left-measure = λ now. now.left;
+  loop-left = λ now. specs.climb now.system.now now.help.now (length now.residual.now) now.target now.width now.left now.base
+    ≡ specs.climb now.system.now now.help.now (length now.residual.now) now.target now.width now.rounds (specs.founded now.residual.now);
+}
+
+abbrev pub report-refined : goal.report-refined-given {0}
+report-refined = record {
+  loop-turn-measure = λ now. now.turn;
+  loop-turn = λ now. specs.refined now.system.now now.help.now now.method now.right.now now.target now.rounds now.turn now.place
+    ≡ specs.refined now.system.now now.help.now now.method now.right.now now.target now.rounds now.rounds now.args.start;
+}

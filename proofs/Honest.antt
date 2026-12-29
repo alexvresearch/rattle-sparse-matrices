@@ -1,0 +1,174 @@
+-- A report says `Settled` exactly when the error of its values is small enough.
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Numbers.F64.Plain use is_finite
+from Rattle.sparse.specs use Honest, climb, climb_next, column_at, finished, finite, gathered_base, grown_base, help_fits, honest, item, kept, largest_from, length_of, next_stretch, over, advanced, minus, nought, one_round, option_fits, placed, refined, refined_found, refined_next, reported, solved_from, solved_target, system_error, system_whole, system_width, untangled_from, usable, walk, walk_next, worthwhile
+from Rattle.sparse.types use matrix-Error, report-Base, report-Method, report-Place, report-Preconditioner, report-Reason, report-Report, report-State, report-Stopping, report-Stretch, report-System
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
+from RattleIeee.Compare use le, lt
+from RattleIeee.Float use Float
+from native.Bool use eqb, ltb
+from native.List use length
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌≡◌, ◌∙◌
+
+one-less : (n : ℕ) → n ≡ suc n - 1
+one-less n = omega
+
+-- ---- One more round
+
+pub walk-step : (system : report-System) (help : report-Preconditioner) (positive : Bool) (target : Float) (left : ℕ) (state : report-State) → 0 < left
+  → walk system help positive target left state
+    ≡ walk_next (walk system help positive target (left - 1)) target (left - 1) state (one_round system help positive state)
+walk-step system help positive target zero state more = absurd (omega only more)
+walk-step system help positive target (suc left) state more =
+  ap (λ n. walk_next (walk system help positive target n) target n state (one_round system help positive state)) (one-less left)
+
+pub untangled-step : (columns : List (List Float × Float)) (n : ℕ) (left : List Float) → 0 < n
+  → untangled_from columns n left
+    ≡ over (item left (n - 1)) (column_at columns (n - 1)).1
+      ∷ untangled_from columns (n - 1) (advanced left (minus nought (over (item left (n - 1)) (column_at columns (n - 1)).1)) (column_at columns (n - 1)).0)
+untangled-step columns zero left more = absurd (omega only more)
+untangled-step columns (suc n) left more =
+  ap (λ n. over (item left n) (column_at columns n).1
+      ∷ untangled_from columns n (advanced left (minus nought (over (item left n) (column_at columns n).1)) (column_at columns n).0)) (one-less n)
+
+pub climb-step : (system : report-System) (help : report-Preconditioner) (size : ℕ) (target : Float) (width left : ℕ) (base : report-Base) → 0 < left
+  → climb system help size target width left base
+    ≡ cond (ltb (length base.columns) width)
+        (climb_next help size (climb system help size target width (left - 1)) target (left - 1) base (grown_base system help base))
+        (gathered_base help size base left report-Reason.Rounds)
+climb-step system help size target width zero base more = absurd (omega only more)
+climb-step system help size target width (suc left) base more =
+  ap (λ n. cond (ltb (length base.columns) width)
+        (climb_next help size (climb system help size target width n) target n base (grown_base system help base))
+        (gathered_base help size base (left + 1) report-Reason.Rounds)) (one-less left)
+    ∙ ap (λ m. cond (ltb (length base.columns) width)
+        (climb_next help size (climb system help size target width (suc left - 1)) target (suc left - 1) base (grown_base system help base))
+        (gathered_base help size base m report-Reason.Rounds)) (whole left)
+  where
+    whole : (left : ℕ) → left + 1 ≡ suc left
+    whole left = omega
+
+pub refined-step : (system : report-System) (help : report-Preconditioner) (method : report-Method) (right : List Float) (target : Float) (rounds turn : ℕ) (place : report-Place)
+  → 0 < turn → refined system help method right target rounds turn place
+    ≡ cond (ltb 0 place.left && not (le place.residual target))
+        (refined_found system right target rounds (refined system help method right target rounds (turn - 1)) place (next_stretch system help method target place))
+        (reported place rounds target (finished target place))
+refined-step system help method right target rounds zero place more = absurd (omega only more)
+refined-step system help method right target rounds (suc turn) place more =
+  ap (λ n. cond (ltb 0 place.left && not (le place.residual target))
+        (refined_found system right target rounds (refined system help method right target rounds n) place (next_stretch system help method target place))
+        (reported place rounds target (finished target place))) (one-less turn)
+
+-- ---- Honesty
+
+never-settled : (reason : report-Reason) (left : ℕ) → honest reason left ≡ report-Reason.Settled → ⊥
+never-settled report-Reason.Settled left same = grind only same
+never-settled report-Reason.Rounds zero same = grind only same
+never-settled report-Reason.Rounds (suc left) same = grind only same
+never-settled report-Reason.Stalled left same = grind only same
+never-settled report-Reason.Breakdown left same = grind only same
+never-settled report-Reason.Indefinite left same = grind only same
+never-settled report-Reason.NonFinite left same = grind only same
+
+mod _ (system : report-System) (help : report-Preconditioner) (method : report-Method) (right : List Float) (target : Float) (rounds : ℕ) where
+  -- The place has the error of its values, and all is finite.
+  abbrev pub Fair : report-Place → Type 0
+  Fair place = (usable place (system_width system) ≡ true) × (place.residual ≡ length_of (system_error system right place.values))
+
+  abbrev pub Good : report-Report → Type 0
+  Good report =
+    ((length report.values ≡ system_width system) × (finite report.values ≡ true))
+    × ((report.residual ≡ length_of (system_error system right report.values)) × (is_finite report.residual ≡ true))
+    × (report.target ≡ target)
+    × (report.rounds ≤ rounds)
+    × ((report.reason ≡ report-Reason.Settled → le report.residual report.target ≡ true)
+      × (le report.residual report.target ≡ true → report.reason ≡ report-Reason.Settled))
+
+  good : (place : report-Place) (reason : report-Reason) → Fair place
+    → (reason ≡ report-Reason.Settled → le place.residual target ≡ true) → (le place.residual target ≡ true → reason ≡ report-Reason.Settled)
+    → Good (reported place rounds target reason)
+  good place reason fair one two =
+    let all = fair.0 in
+    ((grind only all, grind only all), (fair.1, grind only all), refl, less place.left, (one, two))
+    where
+      less : (left : ℕ) → rounds - left ≤ rounds
+      less left = omega
+
+  far-off : (place : report-Place) (reason : report-Reason) (left : ℕ) → Fair place → le place.residual target ≡ false
+    → Good (reported place rounds target (honest reason left))
+  far-off place reason left fair off =
+    good place (honest reason left) fair (λ same. absurd (never-settled reason left same)) (λ small. absurd (grind only (small, off)))
+
+  ended : (place : report-Place) → Fair place → Good (reported place rounds target (finished target place))
+  ended place fair = decide (le place.residual target) refl
+    where
+      decide : (small : Bool) → le place.residual target ≡ small → Good (reported place rounds target (finished target place))
+      decide true is = good place (finished target place) fair (λ _. is) (λ _. ap (λ (b : Bool). cond b report-Reason.Settled (honest report-Reason.Rounds place.left)) is)
+      decide false is = subst (λ reason. Good (reported place rounds target reason))
+        (sym (ap (λ (b : Bool). cond b report-Reason.Settled (honest report-Reason.Rounds place.left)) is)) (far-off place report-Reason.Rounds place.left fair is)
+
+  placed-fair : (values : List Float) (left : ℕ) → usable (placed system right values left) (system_width system) ≡ true → Fair (placed system right values left)
+  placed-fair values left all = (all, refl)
+
+  after-next : (continue : report-Place → report-Report) (place next : report-Place) (reason : report-Reason)
+    → ((other : report-Place) → Fair other → Good (continue other))
+    → Fair place → le place.residual target ≡ false → next.residual ≡ length_of (system_error system right next.values)
+    → Good (refined_next (system_width system) target rounds continue place reason next)
+  after-next continue place next reason more fair off same = finite-next (usable next (system_width system)) refl
+    where
+      stop : Bool
+      stop = not (worthwhile reason place.residual next.residual) && not (le next.residual target)
+      settle : Fair next → (b : Bool) → stop ≡ b → Good (cond b (reported next rounds target (honest reason next.left)) (continue next))
+      settle next-fair true is = far-off next reason next.left next-fair (grind only is)
+      settle next-fair false is = more next next-fair
+      smaller : Fair next → (b : Bool)
+        → Good (cond b (cond stop (reported next rounds target (honest reason next.left)) (continue next)) (reported (kept place next) rounds target (honest reason next.left)))
+      smaller next-fair true = settle next-fair stop refl
+      smaller next-fair false = far-off (kept place next) reason next.left fair off
+      finite-next : (b : Bool) → usable next (system_width system) ≡ b
+        → Good (cond b (cond (lt next.residual place.residual) (cond stop (reported next rounds target (honest reason next.left)) (continue next))
+            (reported (kept place next) rounds target (honest reason next.left))) (reported (kept place next) rounds target report-Reason.NonFinite))
+      finite-next true is = smaller (is, same) (lt next.residual place.residual)
+      finite-next false is = far-off (kept place next) report-Reason.NonFinite next.left fair off
+
+  pub refined-good : (turn : ℕ) (place : report-Place) → Fair place → Good (refined system help method right target rounds turn place)
+  refined-good zero place fair = ended place fair
+  refined-good (suc turn) place fair = decide (refined-good turn) (ltb 0 place.left && not (le place.residual target)) refl
+    where
+      decide : ((other : report-Place) → Fair other → Good (refined system help method right target rounds turn other))
+        → (b : Bool) → (ltb 0 place.left && not (le place.residual target)) ≡ b
+        → Good (cond b (refined_found system right target rounds (refined system help method right target rounds turn) place (next_stretch system help method target place))
+            (reported place rounds target (finished target place)))
+      decide more true is =
+        let found = next_stretch system help method target place in
+        after-next (refined system help method right target rounds turn) place
+          (placed system right (advanced place.values (largest_from place.error nought) found.values) found.left) found.reason more fair (grind only is) refl
+      decide more false is = ended place fair
+
+pub solved-honest : (system : report-System) (help : report-Preconditioner) (method : report-Method) (height : ℕ) (right start : List Float) (stopping : report-Stopping)
+  → Honest system right stopping (solved_from system help method height right start stopping)
+solved-honest system help method height right start stopping =
+  sizes (eqb (length right) height && help_fits help (system_width system) && eqb (length start) (system_width system))
+  where
+    place : report-Place
+    place = placed system right start stopping.rounds
+    whole : Float
+    whole = length_of (system_whole system right)
+    answer : Result report-Report matrix-Error
+    answer = Ok (refined system help method right (solved_target system right stopping) stopping.rounds stopping.rounds place)
+    fine : (b : Bool) → (finite right && finite start && is_finite whole && usable place (system_width system)) ≡ b
+      → Honest system right stopping (cond b answer (Err matrix-Error.NonFinite))
+    fine true is = refined-good system help method right (solved_target system right stopping) stopping.rounds stopping.rounds place (grind only is, refl)
+    fine false is = tt
+    options : (b : Bool) → Honest system right stopping (cond b (cond (finite right && finite start && is_finite whole && usable place (system_width system)) answer (Err matrix-Error.NonFinite)) (Err matrix-Error.Option))
+    options true = fine (finite right && finite start && is_finite whole && usable place (system_width system)) refl
+    options false = tt
+    sizes : (b : Bool) → Honest system right stopping (cond b
+      (cond (option_fits stopping.relative && option_fits stopping.absolute)
+        (cond (finite right && finite start && is_finite whole && usable place (system_width system)) answer (Err matrix-Error.NonFinite)) (Err matrix-Error.Option))
+      (Err matrix-Error.Shape))
+    sizes true = options (option_fits stopping.relative && option_fits stopping.absolute)
+    sizes false = tt

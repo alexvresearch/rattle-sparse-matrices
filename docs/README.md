@@ -521,6 +521,53 @@ the right side by a constant first, and divide the answer by it. `solve` has no 
 
 A tolerance under about `1e-14` asks for more than an `f64` can give.
 
+### Reports that check the answer
+
+`conjugate_gradients`, `bicgstab` and `least_squares` follow the error from round
+to round, and rounding can make that drift from the real one. The solvers with a
+report compute the error again from the values and the matrix before they stop:
+
+```rust
+let stopping = Stopping { relative: 1e-10, absolute: 0.0, rounds: 1000 };
+let report = matrix.gmres(&right, None, Preconditioner::None, 30, stopping).unwrap();
+println!("{:?}: {} off after {} rounds", report.reason, report.residual, report.rounds);
+```
+
+It is proved that the reason is `Settled` exactly when that error is at most the
+target. If it is still too large, the solver goes on from the values it has. There
+is no limit on how small or large the right side is. Pass `Some(&values)` instead
+of `None` to start from values that you already have.
+
+| Your matrix | Use |
+| --- | --- |
+| Symmetric, all eigenvalues positive | `conjugate_gradients_report` |
+| Any square matrix | `bicgstab_report`, or `gmres` if that breaks down |
+| Any shape | `least_squares_report` |
+
+`gmres` keeps up to `width` vectors, 30 in the example. More of them need more
+memory and mostly fewer rounds.
+
+### Fewer rounds
+
+Give a solver something that is near the inverse of the matrix. It then needs fewer
+rounds for the same error:
+
+```rust
+let factors = matrix.factor_incomplete().unwrap();
+let report = matrix.gmres(&right, None, Preconditioner::Incomplete(&factors), 30, stopping);
+```
+
+[This example](../examples/precondition.rt) solves for a plate of 60 × 60 points:
+
+| Rounds | `bicgstab_report` | `gmres` |
+| --- | ---: | ---: |
+| Without help | 15 | 23 |
+| With the diagonal | 8 | 16 |
+| With incomplete factors | 3 | 6 |
+
+A scaling helps when the rows have very different sizes. Conjugate gradients take
+only a `Scaling`, since incomplete factors would spoil the symmetry it needs.
+
 ## Fit a line or a model
 
 `least_squares` finds weights for the columns. Add a column of ones for a

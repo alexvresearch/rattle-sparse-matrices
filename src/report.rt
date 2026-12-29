@@ -1,0 +1,601 @@
+//! Solvers in rounds that check their answer against the equations.
+
+use crate::factor::reversed;
+use crate::incomplete::IncompleteFactors;
+use crate::matrix::{Error, Sparse};
+use crate::number::{minus, over, plus, root, times};
+use crate::scaling::Scaling;
+use crate::solve::{advanced, all_finite, blank, copied, fits, inner};
+
+ghost { from Prim.Native.Nat use ◌-◌ };
+ghost { from native.List use length };
+ghost { from std.List use ◌++◌ };
+ghost { from std.Path use ◌≡◌ };
+
+/// When a solver may stop.
+#[derive(Clone, Copy, Debug, Drop, PartialEq)]
+pub struct Stopping {
+    /// The error may be this many times what it is for a solution of zeros.
+    pub relative: f64,
+    /// Or this large, if that is more.
+    pub absolute: f64,
+    /// How many rounds it may take in all.
+    pub rounds: usize,
+}
+
+/// Why a solver stopped.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum Reason {
+    /// The error is as small as asked.
+    Settled,
+    /// There are no rounds left.
+    Rounds,
+    /// More rounds don't make the error smaller. It is near what 64-bit
+    /// numbers can reach.
+    Stalled,
+    /// The method can't go on from here. Another one may.
+    Breakdown,
+    /// Conjugate gradients found a direction that a positive matrix can't have.
+    Indefinite,
+    /// A number became infinite or NaN. The values are from before that.
+    NonFinite,
+}
+
+/// What a solver found.
+#[derive(Clone, Debug, Drop, PartialEq)]
+pub struct Report {
+    pub values: Vec<f64>,
+    /// How many rounds it took.
+    pub rounds: usize,
+    /// The length of the error, computed from these values and the matrix.
+    pub residual: f64,
+    /// How large it may be.
+    pub target: f64,
+    pub reason: Reason,
+}
+
+/// Something that is near the inverse of the matrix.
+#[derive(Clone, Copy, Drop)]
+pub enum Preconditioner<'a> {
+    None,
+    Scaling(&'a Scaling),
+    Incomplete(&'a IncompleteFactors),
+}
+
+/// The equations: those of a matrix, or those for the least squares.
+#[derive(Clone, Copy, Drop)]
+enum System<'a> {
+    Square(&'a Sparse),
+    Normal(&'a Sparse, f64),
+}
+
+#[derive(Clone, Copy, Drop)]
+enum Method { Positive, General, Restarted(usize) }
+
+/// How a stretch of rounds ended. `left` counts the rounds that remain.
+#[derive(Drop)]
+struct Stretch { values: Vec<f64>, left: usize, reason: Reason }
+
+/// Where conjugate gradients or BiCGSTAB are.
+#[derive(Drop)]
+struct State {
+    values: Vec<f64>,
+    residual: Vec<f64>,
+    way: Vec<f64>,
+    guide: Vec<f64>,
+    weight: f64,
+    size: f64,
+}
+
+/// What one round adds to GMRES.
+#[derive(Drop)]
+struct Growth {
+    column: Vec<f64>,
+    pivot: f64,
+    turn: (f64, f64),
+    /// The next direction. It is empty if there is none.
+    next: Vec<f64>,
+    done: bool,
+}
+
+/// Where GMRES is: directions at right angles, and the triangle so far.
+#[derive(Drop)]
+struct Base {
+    basis: Vec<Vec<f64>>,
+    way: Vec<f64>,
+    columns: Vec<(Vec<f64>, f64)>,
+    turns: Vec<(f64, f64)>,
+    sides: Vec<f64>,
+    last: f64,
+}
+
+/// Values with the error that they really have.
+#[derive(Drop)]
+struct Place { values: Vec<f64>, error: Vec<f64>, residual: f64, left: usize }
+
+// ---- Vectors
+
+/// The largest distance from zero.
+fn largest(items: &[f64]) -> f64
+    ensures { result ≡ specs.largest_from items.now specs.nought }
+{
+    let mut most = 0.0f64;
+    for item in items { if item.abs() > most { most = item.abs(); } }
+    most
+}
+
+/// Each number divided by the same one.
+fn shrunk(items: &[f64], by: f64) -> Vec<f64>
+    ensures { result ≡ specs.shrunk items.now by }
+{
+    let mut output = Vec::with_capacity(items.len());
+    for item in items { output.push(over(*item, by)); }
+    output
+}
+
+/// The root of the sum of the squares, also where the squares don't fit.
+fn length_of(items: &[f64]) -> f64
+    ensures { result ≡ specs.length_of items.now }
+{
+    let most = largest(items);
+    if most == 0.0 { return 0.0; }
+    let small = shrunk(items, most);
+    times(most, root(inner(&small, &small)))
+}
+
+/// The product, or an empty list if the size is wrong.
+fn product(matrix: &Sparse, values: &[f64]) -> Vec<f64>
+    ensures { result ≡ specs.image_of matrix.now values.now }
+{
+    match matrix.apply(values) { Ok(output) => output, Err(_) => Vec::new() }
+}
+
+fn product_back(matrix: &Sparse, values: &[f64]) -> Vec<f64>
+    ensures { result ≡ specs.product_back matrix.now values.now }
+{
+    match matrix.apply_transpose(values) { Ok(output) => output, Err(_) => Vec::new() }
+}
+
+impl<'a> System<'a> {
+    fn width(&self) -> usize
+        ensures { result ≡ specs.system_width self.now }
+    {
+        match self { System::Square(matrix) => matrix.cols(), System::Normal(matrix, _) => matrix.cols() }
+    }
+
+    fn image(&self, way: &[f64]) -> Vec<f64>
+        ensures { result ≡ specs.system_image self.now way.now }
+    {
+        match self {
+            System::Square(matrix) => product(matrix, way),
+            System::Normal(matrix, penalty) => advanced(&product_back(matrix, &product(matrix, way)), *penalty, way),
+        }
+    }
+
+    /// What is left of the right side for these values.
+    fn error(&self, right: &[f64], values: &[f64]) -> Vec<f64>
+        ensures { result ≡ specs.system_error self.now right.now values.now }
+    {
+        match self {
+            System::Square(matrix) => advanced(right, -1.0, &product(matrix, values)),
+            System::Normal(matrix, penalty) =>
+                advanced(&product_back(matrix, &advanced(right, -1.0, &product(matrix, values))), minus(0.0, *penalty), values),
+        }
+    }
+
+    /// The same for values of zero.
+    fn whole(&self, right: &[f64]) -> Vec<f64>
+        ensures { result ≡ specs.system_whole self.now right.now }
+    {
+        match self { System::Square(_) => copied(right), System::Normal(matrix, _) => product_back(matrix, right) }
+    }
+}
+
+impl<'a> Preconditioner<'a> {
+    fn fits(&self, size: usize) -> bool
+        ensures { result ≡ specs.help_fits self.now size }
+    {
+        match self {
+            Preconditioner::None => true,
+            Preconditioner::Scaling(scaling) => scaling.weights().len() == size,
+            Preconditioner::Incomplete(factors) => factors.size() == size,
+        }
+    }
+
+    fn applied(&self, items: &[f64]) -> Vec<f64>
+        ensures { result ≡ specs.helped self.now items.now }
+    {
+        match self {
+            Preconditioner::None => copied(items),
+            Preconditioner::Scaling(scaling) => scaling.applied(items),
+            Preconditioner::Incomplete(factors) => factors.applied(items),
+        }
+    }
+}
+
+// ---- Conjugate gradients and BiCGSTAB
+
+fn sound(state: State) -> Result<State, Reason>
+    ensures { result ≡ specs.sound «state» }
+{
+    if all_finite(&state.values) && all_finite(&state.residual) && state.size.is_finite() { Ok(state) } else { Err(Reason::NonFinite) }
+}
+
+fn positive_round(system: &System<'_>, help: &Preconditioner<'_>, state: &State) -> Result<State, Reason>
+    ensures { result ≡ specs.positive_round system.now help.now state.now }
+{
+    let image = system.image(&state.way);
+    let bend = inner(&state.way, &image);
+    if !bend.is_finite() { return Err(Reason::NonFinite); }
+    if bend <= 0.0 { return Err(Reason::Indefinite); }
+    let far = over(state.weight, bend);
+    let values = advanced(&state.values, far, &state.way);
+    let residual = advanced(&state.residual, minus(0.0, far), &image);
+    let better = help.applied(&residual);
+    let weight = inner(&residual, &better);
+    let way = advanced(&better, over(weight, state.weight), &state.way);
+    let size = length_of(&residual);
+    sound(State { values, residual, way, guide: Vec::new(), weight, size })
+}
+
+/// How far BiCGSTAB goes in its second direction.
+fn second_step(other: &[f64], half: &[f64]) -> f64
+    ensures { result ≡ specs.bi_step other.now half.now }
+{
+    let square = inner(other, other);
+    if square > 0.0 { over(inner(other, half), square) } else { 0.0 }
+}
+
+fn general_round(system: &System<'_>, help: &Preconditioner<'_>, state: &State) -> Result<State, Reason>
+    ensures { result ≡ specs.general_round system.now help.now state.now }
+{
+    if state.weight == 0.0 { return Err(Reason::Breakdown); }
+    let first = help.applied(&state.way);
+    let image = system.image(&first);
+    let bend = inner(&state.guide, &image);
+    if !bend.is_finite() { return Err(Reason::NonFinite); }
+    if bend == 0.0 { return Err(Reason::Breakdown); }
+    let far = over(state.weight, bend);
+    let half = advanced(&state.residual, minus(0.0, far), &image);
+    let second = help.applied(&half);
+    let other = system.image(&second);
+    let step = second_step(&other, &half);
+    let values = advanced(&advanced(&state.values, far, &first), step, &second);
+    let residual = advanced(&half, minus(0.0, step), &other);
+    // Without this step the method has no next direction.
+    let weight = if step == 0.0 { 0.0 } else { inner(&state.guide, &residual) };
+    let turn = if step == 0.0 { 0.0 } else { times(over(weight, state.weight), over(far, step)) };
+    let way = advanced(&residual, turn, &advanced(&state.way, minus(0.0, step), &image));
+    let size = length_of(&residual);
+    sound(State { values, residual, way, guide: copied(&state.guide), weight, size })
+}
+
+fn one_round(system: &System<'_>, help: &Preconditioner<'_>, positive: bool, state: &State) -> Result<State, Reason>
+    ensures { result ≡ specs.one_round system.now help.now positive state.now }
+{
+    if positive { positive_round(system, help, state) } else { general_round(system, help, state) }
+}
+
+fn begun(help: &Preconditioner<'_>, positive: bool, residual: &[f64]) -> State
+    ensures { result ≡ specs.begun help.now positive residual.now }
+{
+    let way = if positive { help.applied(residual) } else { copied(residual) };
+    let weight = inner(residual, &way);
+    State { values: blank(residual.len()), residual: copied(residual), way, guide: copied(residual), weight, size: length_of(residual) }
+}
+
+/// Rounds of conjugate gradients or BiCGSTAB, from values of zero.
+fn walk(system: &System<'_>, help: &Preconditioner<'_>, positive: bool, residual: &[f64], target: f64, rounds: usize) -> Stretch
+    ensures { result ≡ specs.walk system.now help.now positive target rounds (specs.begun help.now positive residual.now) }
+{
+    let mut state = begun(help, positive, residual);
+    let mut left = rounds;
+    while left > 0 {
+        match one_round(system, help, positive, &state) {
+            Err(reason) => return Stretch { values: state.values, left, reason },
+            Ok(next) => state = next,
+        }
+        left -= 1;
+        if state.size <= target { return Stretch { values: state.values, left, reason: Reason::Settled }; }
+    }
+    Stretch { values: state.values, left, reason: Reason::Rounds }
+}
+
+// ---- GMRES
+
+/// Take from a vector its part along each of the others. Also say how long those are.
+fn straightened(basis: &[Vec<f64>], start: &[f64]) -> (Vec<f64>, Vec<f64>)
+    ensures { result ≡ specs.straight basis.now start.now }
+{
+    let mut parts = Vec::with_capacity(basis.len());
+    let mut items = copied(start);
+    for along in basis {
+        let part = inner(along, &items);
+        items = advanced(&items, minus(0.0, part), along);
+        parts.push(part);
+    }
+    (parts, items)
+}
+
+/// Turn the numbers of a column by the earlier turns.
+fn spun(turns: &[(f64, f64)], column: &[f64]) -> (Vec<f64>, f64)
+    ensures { result ≡ specs.spun turns.now column.now }
+{
+    let Some((first, more)) = column.split_first() else { return (Vec::new(), 0.0); };
+    let mut output = Vec::with_capacity(column.len());
+    let mut upper = *first;
+    let mut turns = turns;
+    let mut rest = more;
+    while let (Some((turn, others)), Some((next, more))) = (turns.split_first(), rest.split_first()) {
+        output.push(plus(times(turn.0, upper), times(turn.1, *next)));
+        upper = minus(times(turn.0, *next), times(turn.1, upper));
+        turns = others;
+        rest = more;
+    }
+    (output, upper)
+}
+
+/// The weights of the directions: solve the triangle, last column first.
+fn untangled(columns: &[(Vec<f64>, f64)], sides: &[f64]) -> Vec<f64>
+    ensures { result ≡ specs.untangled columns.now sides.now }
+{
+    let mut left = copied(sides);
+    let mut found = Vec::with_capacity(columns.len());
+    let mut n = columns.len();
+    while n > 0 {
+        let column = &columns[n - 1];
+        let side = match left.get(n - 1) { Some(side) => *side, None => 0.0 };
+        let value = over(side, column.1);
+        left = advanced(&left, minus(0.0, value), &column.0);
+        found.push(value);
+        n -= 1;
+    }
+    reversed(&found)
+}
+
+/// The sum of the vectors, each times its weight.
+fn mixed(basis: &[Vec<f64>], weights: &[f64], size: usize) -> Vec<f64>
+    ensures { result ≡ specs.combined basis.now weights.now (specs.blank size) }
+{
+    let mut output = blank(size);
+    let mut vectors = basis;
+    let mut rest = weights;
+    while let (Some((along, more)), Some((weight, others))) = (vectors.split_first(), rest.split_first()) {
+        output = advanced(&output, *weight, along);
+        vectors = more;
+        rest = others;
+    }
+    output
+}
+
+/// One more direction and one more column of the triangle.
+fn grown(system: &System<'_>, help: &Preconditioner<'_>, base: &Base) -> Result<Growth, Reason>
+    ensures { result ≡ specs.grown_base system.now help.now base.now }
+{
+    let image = system.image(&help.applied(&base.way));
+    // Less than this is only rounding.
+    let least = times(1e-15, length_of(&image));
+    let first = straightened(&base.basis, &image);
+    // Twice, since rounding leaves a part after the first time.
+    let second = straightened(&base.basis, &first.1);
+    let tail = length_of(&second.1);
+    let column = spun(&base.turns, &advanced(&first.0, 1.0, &second.0));
+    let pivot = length_of(&[column.1, tail]);
+    if !pivot.is_finite() || !all_finite(&column.0) { return Err(Reason::NonFinite); }
+    if pivot <= least { return Err(Reason::Breakdown); }
+    let done = tail <= least;
+    let next = if done { Vec::new() } else { shrunk(&second.1, tail) };
+    Ok(Growth { column: column.0, pivot, turn: (over(column.1, pivot), over(tail, pivot)), next, done })
+}
+
+fn extended(base: Base, growth: Growth) -> Base
+    ensures { result ≡ specs.extended «base» «growth» }
+{
+    let mut base = base;
+    let turn = growth.turn;
+    base.sides.push(times(turn.0, base.last));
+    base.last = minus(0.0, times(turn.1, base.last));
+    base.turns.push(turn);
+    base.columns.push((growth.column, growth.pivot));
+    base.way = copied(&growth.next);
+    base.basis.push(growth.next);
+    base
+}
+
+/// The values that the rounds so far lead to.
+fn gathered(help: &Preconditioner<'_>, size: usize, base: &Base, left: usize, reason: Reason) -> Stretch
+    ensures { result ≡ specs.gathered_base help.now size base.now left reason }
+{
+    let weights = untangled(&base.columns, &base.sides);
+    Stretch { values: help.applied(&mixed(&base.basis, &weights, size)), left, reason }
+}
+
+fn founded(residual: &[f64]) -> Base
+    ensures { result ≡ specs.founded residual.now }
+{
+    let size = length_of(residual);
+    let way = shrunk(residual, size);
+    let mut basis = Vec::new();
+    basis.push(copied(&way));
+    Base { basis, way, columns: Vec::new(), turns: Vec::new(), sides: Vec::new(), last: size }
+}
+
+/// Up to `width` rounds of GMRES, from values of zero.
+fn climb(system: &System<'_>, help: &Preconditioner<'_>, residual: &[f64], target: f64, width: usize, rounds: usize) -> Stretch
+    ensures { result ≡ specs.climb system.now help.now (length residual.now) target width rounds (specs.founded residual.now) }
+{
+    let size = residual.len();
+    let mut base = founded(residual);
+    let mut left = rounds;
+    while left > 0 && base.columns.len() < width {
+        let growth = match grown(system, help, &base) { Ok(growth) => growth, Err(reason) => return gathered(help, size, &base, left, reason) };
+        let done = growth.done;
+        base = extended(base, growth);
+        left -= 1;
+        if base.last.abs() <= target { return gathered(help, size, &base, left, Reason::Settled); }
+        if done { return gathered(help, size, &base, left, Reason::Rounds); }
+    }
+    gathered(help, size, &base, left, Reason::Rounds)
+}
+
+// ---- Stretch after stretch
+
+fn stretch(system: &System<'_>, help: &Preconditioner<'_>, method: Method, residual: &[f64], target: f64, rounds: usize) -> Stretch
+    ensures { result ≡ specs.stretch system.now help.now method residual.now target rounds }
+{
+    match method {
+        Method::Positive => walk(system, help, true, residual, target, rounds),
+        Method::General => walk(system, help, false, residual, target, rounds),
+        Method::Restarted(width) => climb(system, help, residual, target, width, rounds),
+    }
+}
+
+/// Whether another stretch is worth it.
+fn worthwhile(reason: Reason, before: f64, after: f64) -> bool
+    ensures { result ≡ specs.worthwhile reason before after }
+{
+    match reason {
+        Reason::Rounds => true,
+        Reason::Indefinite => false,
+        _ => after <= times(0.5, before),
+    }
+}
+
+/// Why the values are still too far off, when this is how the last stretch ended.
+fn honest(reason: Reason, left: usize) -> Reason
+    ensures { result ≡ specs.honest reason left }
+{
+    match reason {
+        Reason::Settled => Reason::Stalled,
+        Reason::Rounds => if left == 0 { Reason::Rounds } else { Reason::Stalled },
+        _ => reason,
+    }
+}
+
+fn placed(system: &System<'_>, right: &[f64], values: Vec<f64>, left: usize) -> Place
+    ensures { result ≡ specs.placed system.now right.now «values» left }
+{
+    let error = system.error(right, &values);
+    let residual = length_of(&error);
+    Place { values, error, residual, left }
+}
+
+/// Whether all numbers are finite and there are enough of them.
+fn usable(place: &Place, width: usize) -> bool
+    ensures { result ≡ specs.usable place.now width }
+{
+    place.values.len() == width && all_finite(&place.values) && all_finite(&place.error) && place.residual.is_finite()
+}
+
+fn reported(place: Place, rounds: usize, target: f64, reason: Reason) -> Report
+    ensures { result ≡ specs.reported «place» rounds target reason }
+{
+    Report { values: place.values, rounds: rounds.saturating_sub(place.left), residual: place.residual, target, reason }
+}
+
+/// Each stretch starts from the error that the values really have.
+fn refined(system: &System<'_>, help: &Preconditioner<'_>, method: Method, right: &[f64], start: Place, target: f64, rounds: usize) -> Report
+    ensures { result ≡ specs.refined system.now help.now method right.now target rounds rounds «start» }
+{
+    let mut place = start;
+    let mut turn = rounds;
+    while turn > 0 && place.left > 0 && !(place.residual <= target) {
+        let most = largest(&place.error);
+        let found = stretch(system, help, method, &shrunk(&place.error, most), over(target, most), place.left);
+        let next = placed(system, right, advanced(&place.values, most, &found.values), found.left);
+        let reason = honest(found.reason, found.left);
+        if !usable(&next, system.width()) {
+            place.left = found.left;
+            return reported(place, rounds, target, Reason::NonFinite);
+        }
+        if !(next.residual < place.residual) {
+            place.left = found.left;
+            return reported(place, rounds, target, reason);
+        }
+        let again = worthwhile(found.reason, place.residual, next.residual);
+        place = next;
+        if !again && !(place.residual <= target) { return reported(place, rounds, target, reason); }
+        turn -= 1;
+    }
+    let reason = if place.residual <= target { Reason::Settled } else { honest(Reason::Rounds, place.left) };
+    reported(place, rounds, target, reason)
+}
+
+/// The error that is small enough.
+fn target_of(stopping: Stopping, whole: f64) -> f64
+    ensures { result ≡ specs.target_of stopping whole }
+{
+    let share = times(stopping.relative, whole);
+    if share > stopping.absolute { share } else { stopping.absolute }
+}
+
+/// Check everything, then solve.
+fn solved(system: System<'_>, help: Preconditioner<'_>, method: Method, height: usize, right: &[f64], start: Option<&[f64]>, stopping: Stopping) -> Result<Report, Error>
+    ensures same { result ≡ specs.solved system help method height right.now start stopping }
+{
+    let width = system.width();
+    let start = match start { Some(values) => copied(values), None => blank(width) };
+    if right.len() != height || !help.fits(width) || start.len() != width { return Err(Error::Shape); }
+    if !fits(stopping.relative) || !fits(stopping.absolute) { return Err(Error::Option); }
+    if !all_finite(right) || !all_finite(&start) { return Err(Error::NonFinite); }
+    let whole = length_of(&system.whole(right));
+    let place = placed(&system, right, start, stopping.rounds);
+    if !whole.is_finite() || !usable(&place, width) { return Err(Error::NonFinite); }
+    Ok(refined(&system, &help, method, right, place, target_of(stopping, whole), stopping.rounds))
+}
+
+/// Conjugate gradients need factors above zero.
+fn positive_help<'a>(scaling: Option<&'a Scaling>) -> Result<Preconditioner<'a>, Error>
+    ensures { result ≡ specs.positive_help scaling }
+{
+    match scaling {
+        Some(scaling) => if scaling.is_positive() { Ok(Preconditioner::Scaling(scaling)) } else { Err(Error::Indefinite) },
+        None => Ok(Preconditioner::None),
+    }
+}
+
+impl Sparse {
+    /// Conjugate gradients, for a symmetric matrix whose eigenvalues are all
+    /// positive. Without a `start` the values start at zero. All factors of a
+    /// scaling must be above zero. It doesn't check that the matrix is symmetric.
+    pub fn conjugate_gradients_report(&self, right: &[f64], start: Option<&[f64]>, scaling: Option<&Scaling>, stopping: Stopping) -> Result<Report, Error>
+        ensures same { result ≡ specs.cg_report self right.now start scaling stopping }
+        ensures honest { specs.Honest (specs.square_system self) right.now stopping result }
+    {
+        if self.rows() != self.width { return Err(Error::Shape); }
+        let help = positive_help(scaling)?;
+        solved(System::Square(self), help, Method::Positive, self.rows(), right, start, stopping)
+    }
+
+    /// The stabilized biconjugate gradient method, for any square matrix. It
+    /// can break down, and then the report says so.
+    pub fn bicgstab_report(&self, right: &[f64], start: Option<&[f64]>, help: Preconditioner<'_>, stopping: Stopping) -> Result<Report, Error>
+        ensures same { result ≡ specs.bicgstab_report self right.now start help stopping }
+        ensures honest { specs.Honest (specs.square_system self) right.now stopping result }
+    {
+        if self.rows() != self.width { return Err(Error::Shape); }
+        solved(System::Square(self), help, Method::General, self.rows(), right, start, stopping)
+    }
+
+    /// The generalized minimal residual method, for any square matrix. It keeps
+    /// up to `width` directions, then starts again from the values it has.
+    pub fn gmres(&self, right: &[f64], start: Option<&[f64]>, help: Preconditioner<'_>, width: usize, stopping: Stopping) -> Result<Report, Error>
+        ensures same { result ≡ specs.gmres self right.now start help width stopping }
+        ensures honest { specs.Honest (specs.square_system self) right.now stopping result }
+    {
+        if self.rows() != self.width { return Err(Error::Shape); }
+        if width == 0 { return Err(Error::Option); }
+        solved(System::Square(self), help, Method::Restarted(width), self.rows(), right, start, stopping)
+    }
+
+    /// The least sum of squared differences plus `penalty` times the squared
+    /// values, for a matrix of any shape. The error is that of the gradient.
+    pub fn least_squares_report(&self, right: &[f64], penalty: f64, start: Option<&[f64]>, scaling: Option<&Scaling>, stopping: Stopping) -> Result<Report, Error>
+        ensures same { result ≡ specs.ls_report self right.now penalty start scaling stopping }
+        ensures honest { specs.Honest (specs.normal_system self penalty) right.now stopping result }
+    {
+        if !fits(penalty) { return Err(Error::Option); }
+        let help = positive_help(scaling)?;
+        solved(System::Normal(self, penalty), help, Method::Positive, self.rows(), right, start, stopping)
+    }
+}

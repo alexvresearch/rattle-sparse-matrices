@@ -1,0 +1,37 @@
+//! How many rounds a solver needs, with and without help.
+
+use sparse::{Error, Preconditioner, Report, Sparse, Stopping};
+
+/// Heat on a plate, with a wind and with points of different weight.
+fn plate(side: usize) -> Result<Sparse, Error> {
+    let mut items = Vec::new();
+    for y in 0..side {
+        for x in 0..side {
+            let i = y * side + x;
+            items.push((i, i, 4.0 * (1.0 + (i % 7) as f64)));
+            if x > 0 { items.push((i, i - 1, -1.8)); }
+            if x + 1 < side { items.push((i, i + 1, -0.2)); }
+            if y > 0 { items.push((i, i - side, -1.0)); }
+            if y + 1 < side { items.push((i, i + side, -1.0)); }
+        }
+    }
+    Sparse::from_triplets(side * side, side * side, &items)
+}
+
+fn show(label: &str, report: &Report) {
+    println!("{:<28} {:?} after {} rounds, {:.1e} off", label, report.reason, report.rounds, report.residual);
+}
+
+fn main() {
+    let matrix = plate(60).unwrap();
+    let right = vec![1.0; matrix.rows()];
+    let stopping = Stopping { relative: 1e-10, absolute: 0.0, rounds: 1000 };
+    let scaling = matrix.diagonal_scaling().unwrap();
+    let factors = matrix.factor_incomplete().unwrap();
+    for (label, help) in [("without help", Preconditioner::None), ("with the diagonal", Preconditioner::Scaling(&scaling)),
+        ("with incomplete factors", Preconditioner::Incomplete(&factors))] {
+        println!("{}", label);
+        show("  bicgstab", &matrix.bicgstab_report(&right, None, help, stopping).unwrap());
+        show("  gmres", &matrix.gmres(&right, None, help, 30, stopping).unwrap());
+    }
+}

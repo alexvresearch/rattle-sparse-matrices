@@ -37,3 +37,6 @@ pub from Rattle.sparse.specs.Many use *
 
 pub mod Incomplete
 pub from Rattle.sparse.specs.Incomplete use *
+
+pub mod Reports
+pub from Rattle.sparse.specs.Reports use *

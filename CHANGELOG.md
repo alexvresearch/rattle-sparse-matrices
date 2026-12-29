@@ -2,6 +2,12 @@
 
 ## Unreleased (main)
 
+- Solve with [a report](docs/README.md#reports-that-check-the-answer) that computes the
+  error again from the answer. It is proved to say `Settled` exactly when that error is
+  small enough. There is one for conjugate gradients, BiCGSTAB, least squares and
+  `gmres`, which is new. They take a start and a
+  [preconditioner](docs/README.md#fewer-rounds).
+
 - Make [incomplete factors](API.md#incomplete-factors) with `factor_incomplete`. They
   are proved to keep exactly the cells of the matrix. Make a [scaling](API.md#scaling)
   from the diagonal or from the columns.

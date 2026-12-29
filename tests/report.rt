@@ -1,0 +1,194 @@
+//! Solvers that check their answer: on friendly, awkward and hopeless systems.
+
+use sparse::{Error, Preconditioner, Reason, Report, Scaling, Sparse, Stopping};
+
+#[derive(Drop)]
+struct Dice { seed: u64 }
+impl Dice {
+    fn next(&mut self, limit: usize) -> usize {
+        self.seed = self.seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        ((self.seed >> 33) as usize) % limit
+    }
+    fn number(&mut self) -> f64 { self.next(2_000_001) as f64 / 1_000_000.0 - 1.0 }
+}
+
+fn grid(side: usize, wind: f64, stretch: f64) -> Sparse {
+    let mut items = Vec::new();
+    for y in 0..side {
+        for x in 0..side {
+            let i = y * side + x;
+            let size = 1.0 + stretch * ((i * 7919) % 101) as f64;
+            items.push((i, i, 4.0 * size));
+            if x > 0 { items.push((i, i - 1, -1.0 - wind)); }
+            if x + 1 < side { items.push((i, i + 1, -1.0 + wind)); }
+            if y > 0 { items.push((i, i - side, -1.0)); }
+            if y + 1 < side { items.push((i, i + side, -1.0)); }
+        }
+    }
+    Sparse::from_triplets(side * side, side * side, &items).unwrap()
+}
+
+/// The length of what is left, with a scale so that the squares fit.
+fn left_over(matrix: &Sparse, right: &[f64], values: &[f64]) -> f64 {
+    let product = matrix.apply(values).unwrap();
+    let mut most = 0.0f64;
+    for i in 0..right.len() { let d = (right[i] - product[i]).abs(); if d > most { most = d; } }
+    if most == 0.0 { return 0.0; }
+    let mut sum = 0.0f64;
+    for i in 0..right.len() { let d = (right[i] - product[i]) / most; sum += d * d; }
+    most * sum.sqrt()
+}
+
+fn right_side(size: usize) -> Vec<f64> {
+    let mut output = Vec::new();
+    for i in 0..size { output.push(((i * 31) % 17) as f64 - 8.0); }
+    output
+}
+
+/// The report is honest, settled, and took between so many rounds.
+fn settled(matrix: &Sparse, right: &[f64], found: Result<Report, Error>, least: usize, most: usize) {
+    let report = found.unwrap();
+    assert_eq!(report.reason, Reason::Settled);
+    assert!(report.residual <= report.target);
+    let off = left_over(matrix, right, &report.values);
+    assert!((off - report.residual).abs() <= 1e-9 * report.residual);
+    if report.rounds < least || report.rounds > most { println!("took {} rounds, not {} to {}", report.rounds, least, most); assert!(false); }
+}
+
+fn rounds() {
+    let stop = Stopping { relative: 1e-10, absolute: 0.0, rounds: 3000 };
+    let right = right_side(1600);
+    let none = Preconditioner::None;
+
+    // SciPy 1.18.1 takes 135 rounds of cg, 106 of bicgstab, and 250 and 132 of gmres.
+    let heat = grid(40, 0.0, 0.0);
+    let cells = heat.factor_incomplete().unwrap();
+    settled(&heat, &right, heat.conjugate_gradients_report(&right, None, None, stop), 134, 136);
+    settled(&heat, &right, heat.bicgstab_report(&right, None, none, stop), 95, 115);
+    settled(&heat, &right, heat.gmres(&right, None, none, 30, stop), 249, 251);
+    settled(&heat, &right, heat.gmres(&right, None, none, 200, stop), 131, 133);
+    settled(&heat, &right, heat.bicgstab_report(&right, None, Preconditioner::Incomplete(&cells), stop), 1, 45);
+    settled(&heat, &right, heat.gmres(&right, None, Preconditioner::Incomplete(&cells), 200, stop), 1, 50);
+
+    // Uneven rows. SciPy: 77 rounds of cg, and 8 with the diagonal.
+    let uneven = grid(40, 0.0, 1.0);
+    let scaling = uneven.diagonal_scaling().unwrap();
+    settled(&uneven, &right, uneven.conjugate_gradients_report(&right, None, None, stop), 76, 78);
+    settled(&uneven, &right, uneven.conjugate_gradients_report(&right, None, Some(&scaling), stop), 7, 9);
+    settled(&uneven, &right, uneven.bicgstab_report(&right, None, Preconditioner::Scaling(&scaling), stop), 3, 5);
+
+    // A strong wind. SciPy: 43 rounds of bicgstab and 60 of gmres.
+    let windy = grid(40, 5.0, 0.3);
+    let cells = windy.factor_incomplete().unwrap();
+    settled(&windy, &right, windy.bicgstab_report(&right, None, none, stop), 38, 48);
+    settled(&windy, &right, windy.gmres(&right, None, none, 30, stop), 59, 61);
+    settled(&windy, &right, windy.gmres(&right, None, Preconditioner::Incomplete(&cells), 30, stop), 1, 7);
+
+    // Starting from the solution takes no rounds, and near it takes fewer.
+    let done = heat.conjugate_gradients_report(&right, None, None, stop).unwrap();
+    assert_eq!(heat.conjugate_gradients_report(&right, Some(&done.values), None, stop).unwrap().rounds, 0);
+    let rough = heat.conjugate_gradients_report(&right, None, None, Stopping { relative: 1e-5, absolute: 0.0, rounds: 3000 }).unwrap();
+    settled(&heat, &right, heat.conjugate_gradients_report(&right, Some(&rough.values), None, stop), 20, 110);
+    println!("rounds agree with SciPy");
+}
+
+fn sizes() {
+    let stop = Stopping { relative: 1e-10, absolute: 0.0, rounds: 500 };
+    let matrix = grid(20, 0.0, 0.0);
+    for by in [1e-290f64, 1e-160, 1.0, 1e160, 1e300] {
+        let mut right = right_side(400);
+        for i in 0..400 { right[i] = right[i] * by; }
+        settled(&matrix, &right, matrix.conjugate_gradients_report(&right, None, None, stop), 69, 71);
+        settled(&matrix, &right, matrix.gmres(&right, None, Preconditioner::None, 50, stop), 85, 95);
+    }
+    // An absolute target.
+    let right = right_side(400);
+    let loose = matrix.conjugate_gradients_report(&right, None, None, Stopping { relative: 0.0, absolute: 1.0, rounds: 500 }).unwrap();
+    assert_eq!(loose.target, 1.0);
+    assert_eq!(loose.reason, Reason::Settled);
+}
+
+fn hopeless() {
+    let stop = Stopping { relative: 1e-10, absolute: 0.0, rounds: 500 };
+    let none = Preconditioner::None;
+    let matrix = grid(20, 0.0, 0.0);
+    let right = right_side(400);
+    // No 64-bit values reach an error of zero here, and the report admits it.
+    let never = Stopping { relative: 0.0, absolute: 0.0, rounds: 500 };
+    for report in [matrix.conjugate_gradients_report(&right, None, None, never).unwrap(),
+        matrix.gmres(&right, None, none, 50, never).unwrap(), matrix.bicgstab_report(&right, None, none, never).unwrap()] {
+        assert!(report.reason == Reason::Rounds || report.reason == Reason::Stalled);
+        assert!(report.residual > 0.0 && report.residual < 1e-12);
+    }
+    let few = matrix.gmres(&right, None, none, 50, Stopping { relative: 1e-10, absolute: 0.0, rounds: 7 }).unwrap();
+    assert_eq!((few.reason, few.rounds), (Reason::Rounds, 7));
+    assert_eq!(matrix.conjugate_gradients_report(&right, None, None, Stopping { relative: 1e-10, absolute: 0.0, rounds: 0 }).unwrap().reason, Reason::Rounds);
+
+    // A turn by a quarter: BiCGSTAB breaks down and GMRES needs two rounds.
+    let quarter = Sparse::from_dense(2, 2, &[0.0, 1.0, -1.0, 0.0]).unwrap();
+    let two = [1.0, 2.0];
+    assert_eq!(quarter.bicgstab_report(&two, None, none, stop).unwrap().reason, Reason::Breakdown);
+    assert_eq!(quarter.gmres(&two, None, none, 5, stop).unwrap().rounds, 2);
+    assert_eq!(quarter.gmres(&two, None, none, 1, stop).unwrap().reason, Reason::Stalled);
+
+    // Without a solution GMRES still finds the nearest values.
+    let flat = Sparse::from_dense(2, 2, &[1.0, 1.0, 1.0, 1.0]).unwrap();
+    let near = flat.gmres(&two, None, none, 5, stop).unwrap();
+    assert_eq!(near.reason, Reason::Breakdown);
+    assert!((near.residual - 0.5f64.sqrt()).abs() < 1e-15);
+    assert_eq!(Sparse::empty(2, 2).gmres(&two, None, none, 5, stop).unwrap().reason, Reason::Breakdown);
+    assert_eq!(Sparse::from_diagonal(&[1.0, -3.0]).conjugate_gradients_report(&two, None, None, stop).unwrap().reason, Reason::Indefinite);
+    // The values that would solve this one don't fit.
+    let tiny = Sparse::from_diagonal(&[1e-300, 1e-300]).conjugate_gradients_report(&[1e200, 1e200], None, None, stop).unwrap();
+    assert_eq!((tiny.reason, tiny.rounds), (Reason::NonFinite, 1));
+    assert_eq!(tiny.values, vec![0.0, 0.0]);
+
+    // A right side of zeros is solved at the start.
+    let still = quarter.gmres(&[0.0, 0.0], None, none, 5, stop).unwrap();
+    assert_eq!((still.reason, still.rounds, still.residual), (Reason::Settled, 0, 0.0));
+
+    // What can't be asked.
+    let wide = Sparse::empty(2, 3);
+    assert_eq!(wide.gmres(&two, None, none, 5, stop), Err(Error::Shape));
+    assert_eq!(quarter.gmres(&[1.0], None, none, 5, stop), Err(Error::Shape));
+    assert_eq!(quarter.gmres(&two, Some(&[1.0]), none, 5, stop), Err(Error::Shape));
+    assert_eq!(quarter.gmres(&two, None, none, 0, stop), Err(Error::Option));
+    assert_eq!(quarter.gmres(&two, None, none, 5, Stopping { relative: -1.0, absolute: 0.0, rounds: 5 }), Err(Error::Option));
+    assert_eq!(quarter.gmres(&two, None, none, 5, Stopping { relative: 0.0, absolute: f64::NAN, rounds: 5 }), Err(Error::Option));
+    assert_eq!(quarter.gmres(&[1.0, f64::NAN], None, none, 5, stop), Err(Error::NonFinite));
+    assert_eq!(quarter.gmres(&two, Some(&[1.0, f64::INFINITY]), none, 5, stop), Err(Error::NonFinite));
+    let long = Scaling::new(vec![1.0, 1.0, 1.0]).unwrap();
+    assert_eq!(quarter.bicgstab_report(&two, None, Preconditioner::Scaling(&long), stop), Err(Error::Shape));
+    let negative = Scaling::new(vec![1.0, -1.0]).unwrap();
+    assert_eq!(flat.conjugate_gradients_report(&two, None, Some(&negative), stop), Err(Error::Indefinite));
+    assert_eq!(wide.least_squares_report(&two, -1.0, None, None, stop), Err(Error::Option));
+}
+
+fn squares() {
+    let stop = Stopping { relative: 1e-12, absolute: 0.0, rounds: 3000 };
+    let mut dice = Dice { seed: 5 };
+    let mut items = Vec::new();
+    for i in 0..300usize {
+        for _ in 0..4 { let c = dice.next(40); items.push((i, c, dice.number() * (1.0 + c as f64 * 10.0))); }
+    }
+    let tall = Sparse::from_triplets(300, 40, &items).unwrap();
+    let right = right_side(300);
+    let scaling = tall.least_squares_scaling(0.5).unwrap();
+    let plain = tall.least_squares_report(&right, 0.5, None, None, stop).unwrap();
+    let good = tall.least_squares_report(&right, 0.5, None, Some(&scaling), stop).unwrap();
+    let old = tall.least_squares(&right, 0.5, 1e-12, 3000).unwrap();
+    assert_eq!((plain.reason, good.reason), (Reason::Settled, Reason::Settled));
+    assert!(good.rounds * 2 < plain.rounds);
+    for i in 0..40 {
+        assert!((old.values[i] - good.values[i]).abs() < 1e-9);
+        assert!((old.values[i] - plain.values[i]).abs() < 1e-9);
+    }
+}
+
+fn main() {
+    rounds();
+    sizes(); println!("sizes fine");
+    hopeless(); println!("limits fine");
+    squares();
+    println!("every report is honest");
+}

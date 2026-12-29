@@ -166,6 +166,46 @@ Solving with right side `[1, 1]` then gives `NonFinite`. `Sparse::solve`
 factors first, so a factorization error takes precedence over a wrong length
 on the right.
 
+### Solvers with a report
+
+| Call | For |
+| --- | --- |
+| `conjugate_gradients_report(right, start, scaling, stopping)` | A symmetric matrix with positive eigenvalues. |
+| `bicgstab_report(right, start, help, stopping)` | Any square matrix. It can break down. |
+| `gmres(right, start, help, width, stopping)` | Any square matrix. It keeps up to `width` vectors, then starts again. |
+| `least_squares_report(right, penalty, start, scaling, stopping)` | A matrix of any shape. The error is that of the gradient. |
+
+`start` is an `Option<&[f64]>`, and `None` stands for zeros. `help` is a
+`Preconditioner`: `None`, `Scaling(&scaling)` or `Incomplete(&factors)`. For conjugate
+gradients and least squares `scaling` is an `Option<&Scaling>`, and a factor that
+isn't above zero gives `Error::Indefinite`.
+
+| `Stopping` | Meaning |
+| --- | --- |
+| `relative` | The error may be this many times what it is for zeros. |
+| `absolute` | Or this large, if that is more. |
+| `rounds` | How many rounds it may take in all. |
+
+| `Report` | Meaning |
+| --- | --- |
+| `values` | The best values. They are always finite. |
+| `rounds` | How many rounds it took. |
+| `residual` | The length of the error, computed from these values and the matrix. |
+| `target` | How large it may be. |
+| `reason` | Why it stopped. |
+
+| `Reason` | Meaning |
+| --- | --- |
+| `Settled` | The error is at most the target. It is proved that no other reason is given then. |
+| `Rounds` | There are no rounds left. |
+| `Stalled` | More rounds don't make the error smaller. |
+| `Breakdown` | The method can't go on from here. Another one may. |
+| `Indefinite` | Conjugate gradients found a direction that a positive matrix can't have. |
+| `NonFinite` | A number became infinite or NaN. The values are from before that. |
+
+An infinite or NaN number in `right` or `start` gives `Error::NonFinite`. So do ones
+that are so large that the first error doesn't fit.
+
 ### Incomplete factors
 
 | Call | Result |

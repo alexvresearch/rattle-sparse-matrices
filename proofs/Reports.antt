@@ -1,0 +1,111 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Reports {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.sparse.crate.needs {𝓁} as needs
+use Rattle.sparse.specs as specs
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.sparse.crate.proofs.Layouts use as-listing
+from Rattle.sparse.crate.proofs.Honest use climb-step, refined-step, solved-honest, untangled-step, walk-step
+from Rattle.sparse.types use report-Method
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from RattleIeee.Float use Float
+from native.List use get_elem?-eq-get_or, get_or-eq_default, length
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌≡◌, ◌∙◌
+
+ruleset making = (auto, append-nil, append_assoc, get_elem?-eq-get_or)
+
+pub report-product-returns : needs.report-product-returns-goal
+report-product-returns known =
+  let matrix = known.args.matrix.now in
+  let values = known.args.values.now in
+  elim known.match-apply.branch [
+    | inl way ↦
+        let list = as-listing (length matrix.ends) (λ i. specs.dot (specs.row matrix i) (specs.item values) specs.nought) known.match-apply.value (grind auto) in grind (auto, list)
+    | inr way ↦ grind auto
+    ]
+
+pub report-product_back-returns : needs.report-product_back-returns-goal
+report-product_back-returns known =
+  let matrix = known.args.matrix.now in
+  let values = known.args.values.now in
+  elim known.match-apply_transpose.branch [
+    | inl way ↦
+        let list = as-listing (matrix.width) (λ col. specs.spreads matrix (specs.item values) col (length matrix.ends)) known.match-apply_transpose.value (grind auto) in grind (auto, list)
+    | inr way ↦ grind auto
+    ]
+
+pub report-untangled-loop-n-preserved : needs.report-untangled-loop-n-preserved-goal
+report-untangled-loop-n-preserved known =
+  let old = known.loop-n.invariant in
+  let step = untangled-step known.args.columns.now known.loop-n.n known.loop-n.left (grind auto) in
+  let same = old.same in
+  let n = known.loop-n.n in
+  let at : known.n.result ≡ n - 1 = grind auto in
+  let less : n - 1 < length known.args.columns.now = grind auto in
+  let column : known.element-columns.value ≡ specs.column_at known.args.columns.now (n - 1) = grind (making, less) in
+  let side : known.match-get.side ≡ specs.item known.loop-n.left (n - 1) = elim known.match-get.branch [ | inl way ↦ grind making | inr way ↦ way.side-is ∙ sym (get_or-eq_default known.loop-n.left specs.nought (grind (auto, way.in-None.is))) ] in
+  record { inside = grind auto; same = grind (making, step, same, at, column, side); }
+
+pub report-untangled-returns : needs.report-untangled-returns-goal
+report-untangled-returns known =
+  let found = known.loop-n.found in
+  let list = as-listing (length found) (λ i. specs.item found (length found - (i + 1))) known.reversed.result (grind auto) in
+  let all : found ≡ specs.untangled_from known.args.columns.now (length known.args.columns.now) known.args.sides.now =
+    (let last : known.loop-n.n ≡ 0 = grind auto in
+      sym (append-nil found) ∙ subst (λ n. found ++ specs.untangled_from known.args.columns.now n known.loop-n.left ≡ specs.untangled_from known.args.columns.now (length known.args.columns.now) known.args.sides.now) last known.loop-n.invariant.same) in
+  list ∙ ap specs.backwards all
+
+pub report-refined-returns-then-not-residual-residual : needs.report-refined-returns-then-not-residual-residual-goal
+report-refined-returns-then-not-residual-residual known =
+  let step = refined-step known.args.system.now known.args.help.now known.args.method known.args.right.now known.args.target known.args.rounds known.loop-turn.turn known.loop-turn.place (grind auto) in
+  let old = known.loop-turn.invariant in
+  grind (auto, step, old)
+
+pub report-refined-returns-then-not-usable : needs.report-refined-returns-then-not-usable-goal
+report-refined-returns-then-not-usable known =
+  let step = refined-step known.args.system.now known.args.help.now known.args.method known.args.right.now known.args.target known.args.rounds known.loop-turn.turn known.loop-turn.place (grind auto) in
+  let old = known.loop-turn.invariant in
+  grind (auto, step, old)
+
+pub report-refined-returns-then-not-residual-target : needs.report-refined-returns-then-not-residual-target-goal
+report-refined-returns-then-not-residual-target known =
+  let step = refined-step known.args.system.now known.args.help.now known.args.method known.args.right.now known.args.target known.args.rounds known.loop-turn.turn known.loop-turn.place (grind auto) in
+  let old = known.loop-turn.invariant in
+  grind (auto, step, old)
+
+pub report-impl-Sparse-conjugate_gradients_report-returns-clause-honest : needs.report-impl-Sparse-conjugate_gradients_report-returns-clause-honest-goal
+report-impl-Sparse-conjugate_gradients_report-returns-clause-honest known =
+  let self = known.args.self in
+  let system = specs.square_system self in
+  let right = known.args.right.now in
+  let good = solved-honest system known.in_ok-help.field-0 report-Method.Positive (length self.now.ends) right (specs.started system known.args.start) known.args.stopping in
+  let same = known.solved.ensures.same in
+  subst (specs.Honest system right known.args.stopping) (sym (grind (auto, same))) good
+
+pub report-impl-Sparse-bicgstab_report-returns-clause-honest : needs.report-impl-Sparse-bicgstab_report-returns-clause-honest-goal
+report-impl-Sparse-bicgstab_report-returns-clause-honest known =
+  let self = known.args.self in
+  let system = specs.square_system self in
+  let right = known.args.right.now in
+  let good = solved-honest system known.args.help report-Method.General (length self.now.ends) right (specs.started system known.args.start) known.args.stopping in
+  let same = known.solved.ensures.same in
+  subst (specs.Honest system right known.args.stopping) (sym (grind (auto, same))) good
+
+pub report-impl-Sparse-gmres-returns-clause-honest : needs.report-impl-Sparse-gmres-returns-clause-honest-goal
+report-impl-Sparse-gmres-returns-clause-honest known =
+  let self = known.args.self in
+  let system = specs.square_system self in
+  let right = known.args.right.now in
+  let good = solved-honest system known.args.help (report-Method.Restarted known.args.width) (length self.now.ends) right (specs.started system known.args.start) known.args.stopping in
+  let same = known.solved.ensures.same in
+  subst (specs.Honest system right known.args.stopping) (sym (grind (auto, same))) good
+
+pub report-impl-Sparse-least_squares_report-returns-clause-honest : needs.report-impl-Sparse-least_squares_report-returns-clause-honest-goal
+report-impl-Sparse-least_squares_report-returns-clause-honest known =
+  let self = known.args.self in
+  let system = specs.normal_system self known.args.penalty in
+  let right = known.args.right.now in
+  let good = solved-honest system known.in_ok-help.field-0 report-Method.Positive (length self.now.ends) right (specs.started system known.args.start) known.args.stopping in
+  let same = known.solved.ensures.same in
+  subst (specs.Honest system right known.args.stopping) (sym (grind (auto, same))) good

@@ -1,0 +1,454 @@
+-- Solvers that check their answer against the equations.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.core.specs.Numbers.F64 use abs
+from Rattle.core.specs.Numbers.F64.Plain use is_finite
+from Rattle.sparse.specs.Factors use first_of
+from Rattle.sparse.specs.Incomplete use all_positive, each_times, incomplete_solution
+from Rattle.sparse.specs.Numbers use item, minus, minus_one, nought, one, over, plus, root_of, times
+from Rattle.sparse.specs.Raw use listing
+from Rattle.sparse.specs.Solving use advanced, applied, applied_back, bi_step, blank, finite, inner, option_fits
+from Rattle.sparse.types use incomplete-IncompleteFactors, matrix-Error, matrix-Sparse, report-Base, report-Growth, report-Method, report-Place, report-Preconditioner, report-Reason, report-Report, report-State, report-Stopping, report-Stretch, report-System, scaling-Scaling
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some, ⊤
+from RattleIeee.Bits use of_bits
+from RattleIeee.Compare use eq, le, lt
+from RattleIeee.Float use Float, binary64
+from RattleOwnership.References use RefValue
+from native.Bool use eqb, ltb
+from native.List use get_or, length
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+-- ---- Vectors
+
+abbrev pub largest_from : List Float → Float → Float
+largest_from [] most = most
+largest_from (it ∷ rest) most = largest_from rest (cond (lt most (abs it)) (abs it) most)
+
+abbrev pub shrunk : List Float → Float → List Float
+shrunk [] by = []
+shrunk (it ∷ rest) by = over it by ∷ shrunk rest by
+
+abbrev pub length_by : List Float → Float → Float
+length_by items most = cond (eq most nought) nought (times most (root_of (inner (shrunk items most) (shrunk items most))))
+
+abbrev pub length_of : List Float → Float
+length_of items = length_by items (largest_from items nought)
+
+abbrev pub image_of : matrix-Sparse → List Float → List Float
+image_of matrix values = cond (eqb matrix.width (length values)) (applied matrix values) []
+
+abbrev pub product_back : matrix-Sparse → List Float → List Float
+product_back matrix values = cond (eqb (length matrix.ends) (length values)) (applied_back matrix values) []
+
+-- ---- The equations
+
+abbrev pub system_width : report-System → ℕ
+system_width (report-System.Square matrix) = matrix.now.width
+system_width (report-System.Normal matrix penalty) = matrix.now.width
+
+abbrev pub system_image : report-System → List Float → List Float
+system_image (report-System.Square matrix) way = image_of matrix.now way
+system_image (report-System.Normal matrix penalty) way = advanced (product_back matrix.now (image_of matrix.now way)) penalty way
+
+-- The right side less the products, or the gradient of the least squares.
+abbrev pub system_error : report-System → List Float → List Float → List Float
+system_error (report-System.Square matrix) right values = advanced right minus_one (image_of matrix.now values)
+system_error (report-System.Normal matrix penalty) right values =
+  advanced (product_back matrix.now (advanced right minus_one (image_of matrix.now values))) (minus nought penalty) values
+
+abbrev pub system_whole : report-System → List Float → List Float
+system_whole (report-System.Square matrix) right = right
+system_whole (report-System.Normal matrix penalty) right = product_back matrix.now right
+
+abbrev pub help_fits : report-Preconditioner → ℕ → Bool
+help_fits report-Preconditioner.None size = true
+help_fits (report-Preconditioner.Scaling scaling) size = eqb (length scaling.now.weights) size
+help_fits (report-Preconditioner.Incomplete factors) size = eqb factors.now.lines.width size
+
+abbrev pub helped : report-Preconditioner → List Float → List Float
+helped report-Preconditioner.None items = items
+helped (report-Preconditioner.Scaling scaling) items = each_times scaling.now.weights items
+helped (report-Preconditioner.Incomplete factors) items = incomplete_solution factors.now items
+
+-- ---- Conjugate gradients and BiCGSTAB
+
+abbrev pub Step : Type 0
+Step = Result report-State report-Reason
+
+abbrev pub sound : report-State → Step
+sound state = cond (finite state.values && finite state.residual && is_finite state.size) (Ok state) (Err report-Reason.NonFinite)
+
+abbrev pub positive_state : report-State → List Float → List Float → List Float → report-State
+positive_state state values residual better = record {
+  values = values;
+  residual = residual;
+  way = advanced better (over (inner residual better) state.weight) state.way;
+  guide = [];
+  weight = inner residual better;
+  size = length_of residual;
+}
+
+abbrev pub positive_end : report-Preconditioner → report-State → List Float → List Float → Step
+positive_end help state values residual = sound (positive_state state values residual (helped help residual))
+
+abbrev pub positive_move : report-Preconditioner → report-State → List Float → Float → Step
+positive_move help state image far = positive_end help state (advanced state.values far state.way) (advanced state.residual (minus nought far) image)
+
+abbrev pub positive_bend : report-Preconditioner → report-State → List Float → Float → Step
+positive_bend help state image bend =
+  cond (is_finite bend) (cond (le bend nought) (Err report-Reason.Indefinite) (positive_move help state image (over state.weight bend))) (Err report-Reason.NonFinite)
+
+abbrev pub positive_from : report-Preconditioner → report-State → List Float → Step
+positive_from help state image = positive_bend help state image (inner state.way image)
+
+abbrev pub positive_round : report-System → report-Preconditioner → report-State → Step
+positive_round system help state = positive_from help state (system_image system state.way)
+
+abbrev pub general_weight : report-State → Float → List Float → Float
+general_weight state step residual = cond (eq step nought) nought (inner state.guide residual)
+
+abbrev pub general_turn : report-State → Float → Float → Float → Float
+general_turn state far step weight = cond (eq step nought) nought (times (over weight state.weight) (over far step))
+
+abbrev pub general_state : report-State → List Float → Float → Float → List Float → List Float → report-State
+general_state state image far step values residual = record {
+  values = values;
+  residual = residual;
+  way = advanced residual (general_turn state far step (general_weight state step residual)) (advanced state.way (minus nought step) image);
+  guide = state.guide;
+  weight = general_weight state step residual;
+  size = length_of residual;
+}
+
+abbrev pub general_end : report-State → List Float → List Float → Float → List Float → List Float → List Float → Float → Step
+general_end state first image far half second other step =
+  sound (general_state state image far step (advanced (advanced state.values far first) step second) (advanced half (minus nought step) other))
+
+abbrev pub general_other : report-State → List Float → List Float → Float → List Float → List Float → List Float → Step
+general_other state first image far half second other = general_end state first image far half second other (bi_step other half)
+
+abbrev pub general_second : report-System → report-State → List Float → List Float → Float → List Float → List Float → Step
+general_second system state first image far half second = general_other state first image far half second (system_image system second)
+
+abbrev pub general_half : report-System → report-Preconditioner → report-State → List Float → List Float → Float → List Float → Step
+general_half system help state first image far half = general_second system state first image far half (helped help half)
+
+abbrev pub general_move : report-System → report-Preconditioner → report-State → List Float → List Float → Float → Step
+general_move system help state first image far = general_half system help state first image far (advanced state.residual (minus nought far) image)
+
+abbrev pub general_bend : report-System → report-Preconditioner → report-State → List Float → List Float → Float → Step
+general_bend system help state first image bend =
+  cond (is_finite bend) (cond (eq bend nought) (Err report-Reason.Breakdown) (general_move system help state first image (over state.weight bend))) (Err report-Reason.NonFinite)
+
+abbrev pub general_image : report-System → report-Preconditioner → report-State → List Float → List Float → Step
+general_image system help state first image = general_bend system help state first image (inner state.guide image)
+
+abbrev pub general_from : report-System → report-Preconditioner → report-State → List Float → Step
+general_from system help state first = general_image system help state first (system_image system first)
+
+abbrev pub general_round : report-System → report-Preconditioner → report-State → Step
+general_round system help state = cond (eq state.weight nought) (Err report-Reason.Breakdown) (general_from system help state (helped help state.way))
+
+abbrev pub one_round : report-System → report-Preconditioner → Bool → report-State → Step
+one_round system help positive state = cond positive (positive_round system help state) (general_round system help state)
+
+abbrev pub first_way : report-Preconditioner → Bool → List Float → List Float
+first_way help positive residual = cond positive (helped help residual) residual
+
+abbrev pub begun : report-Preconditioner → Bool → List Float → report-State
+begun help positive residual = record {
+  values = blank (length residual);
+  residual = residual;
+  way = first_way help positive residual;
+  guide = residual;
+  weight = inner residual (first_way help positive residual);
+  size = length_of residual;
+}
+
+abbrev pub walk_next : (report-State → report-Stretch) → Float → ℕ → report-State → Step → report-Stretch
+walk_next continue target left state (Err reason) = record { values = state.values; left = left + 1; reason = reason; }
+walk_next continue target left state (Ok next) =
+  cond (le next.size target) (record { values = next.values; left = left; reason = report-Reason.Settled; }) (continue next)
+
+abbrev pub walk : report-System → report-Preconditioner → Bool → Float → ℕ → report-State → report-Stretch
+walk system help positive target zero state = record { values = state.values; left = 0; reason = report-Reason.Rounds; }
+walk system help positive target (suc left) state =
+  walk_next (walk system help positive target left) target left state (one_round system help positive state)
+
+-- ---- GMRES
+
+abbrev pub onto : Float → List Float × List Float → List Float × List Float
+onto part rest = (part ∷ rest.0, rest.1)
+
+-- What each direction takes from a vector, and what is left of it.
+abbrev pub straight : List (List Float) → List Float → List Float × List Float
+straight [] items = ([], items)
+straight (along ∷ basis) items = onto (inner along items) (straight basis (advanced items (minus nought (inner along items)) along))
+
+abbrev pub ahead : Float → List Float × Float → List Float × Float
+ahead value rest = (value ∷ rest.0, rest.1)
+
+abbrev pub spun_from : List (Float × Float) → List Float → Float → List Float × Float
+spun_from [] rest upper = ([], upper)
+spun_from (turn ∷ turns) [] upper = ([], upper)
+spun_from (turn ∷ turns) (next ∷ rest) upper =
+  ahead (plus (times turn.0 upper) (times turn.1 next)) (spun_from turns rest (minus (times turn.0 next) (times turn.1 upper)))
+
+abbrev pub spun : List (Float × Float) → List Float → List Float × Float
+spun turns [] = ([], nought)
+spun turns (first ∷ rest) = spun_from turns rest first
+
+abbrev pub column_at : List (List Float × Float) → ℕ → List Float × Float
+column_at columns n = get_or columns n ([], nought)
+
+-- Solve the triangle from the last column down.
+abbrev pub untangled_from : List (List Float × Float) → ℕ → List Float → List Float
+untangled_from columns zero left = []
+untangled_from columns (suc n) left =
+  over (item left n) (column_at columns n).1
+    ∷ untangled_from columns n (advanced left (minus nought (over (item left n) (column_at columns n).1)) (column_at columns n).0)
+
+abbrev pub backwards : List Float → List Float
+backwards list = listing (length list) (λ i. item list (length list - (i + 1)))
+
+abbrev pub untangled : List (List Float × Float) → List Float → List Float
+untangled columns sides = backwards (untangled_from columns (length columns) sides)
+
+abbrev pub combined : List (List Float) → List Float → List Float → List Float
+combined [] weights output = output
+combined (along ∷ basis) [] output = output
+combined (along ∷ basis) (weight ∷ weights) output = combined basis weights (advanced output weight along)
+
+-- 1e-15
+abbrev pub rounding : Float
+rounding = of_bits binary64 4382569440205035030
+
+abbrev pub Growing : Type 0
+Growing = Result report-Growth report-Reason
+
+abbrev pub growth : Float → List Float → Float → List Float × Float → Float → report-Growth
+growth least left tail column pivot = record {
+  column = column.0;
+  pivot = pivot;
+  turn = (over column.1 pivot, over tail pivot);
+  next = cond (le tail least) [] (shrunk left tail);
+  done = le tail least;
+}
+
+abbrev pub grown_pivot : Float → List Float → Float → List Float × Float → Float → Growing
+grown_pivot least left tail column pivot =
+  cond (is_finite pivot && finite column.0) (cond (le pivot least) (Err report-Reason.Breakdown) (Ok (growth least left tail column pivot))) (Err report-Reason.NonFinite)
+
+abbrev pub grown_column : Float → List Float → Float → List Float × Float → Growing
+grown_column least left tail column = grown_pivot least left tail column (length_of (column.1 ∷ (tail ∷ [])))
+
+abbrev pub grown_twice : List (Float × Float) → Float → List Float × List Float → List Float × List Float → Growing
+grown_twice turns least first second = grown_column least second.1 (length_of second.1) (spun turns (advanced first.0 one second.0))
+
+abbrev pub grown_once : report-Base → Float → List Float × List Float → Growing
+grown_once base least first = grown_twice base.turns least first (straight base.basis first.1)
+
+abbrev pub grown_image : report-Base → List Float → Growing
+grown_image base image = grown_once base (times rounding (length_of image)) (straight base.basis image)
+
+abbrev pub grown_base : report-System → report-Preconditioner → report-Base → Growing
+grown_base system help base = grown_image base (system_image system (helped help base.way))
+
+abbrev pub extended : report-Base → report-Growth → report-Base
+extended base more = record {
+  basis = base.basis ++ [ more.next ];
+  way = more.next;
+  columns = base.columns ++ [ (more.column, more.pivot) ];
+  turns = base.turns ++ [ more.turn ];
+  sides = base.sides ++ [ times more.turn.0 base.last ];
+  last = minus nought (times more.turn.1 base.last);
+}
+
+abbrev pub gathered_base : report-Preconditioner → ℕ → report-Base → ℕ → report-Reason → report-Stretch
+gathered_base help size base left reason = record {
+  values = helped help (combined base.basis (untangled base.columns base.sides) (blank size));
+  left = left;
+  reason = reason;
+}
+
+abbrev pub founded : List Float → report-Base
+founded residual = record {
+  basis = [ shrunk residual (length_of residual) ];
+  way = shrunk residual (length_of residual);
+  columns = [];
+  turns = [];
+  sides = [];
+  last = length_of residual;
+}
+
+abbrev pub climb_after : report-Preconditioner → ℕ → (report-Base → report-Stretch) → Float → ℕ → Bool → report-Base → report-Stretch
+climb_after help size continue target left done base =
+  cond (le (abs base.last) target) (gathered_base help size base left report-Reason.Settled)
+    (cond done (gathered_base help size base left report-Reason.Rounds) (continue base))
+
+abbrev pub climb_next : report-Preconditioner → ℕ → (report-Base → report-Stretch) → Float → ℕ → report-Base → Growing → report-Stretch
+climb_next help size continue target left base (Err reason) = gathered_base help size base (left + 1) reason
+climb_next help size continue target left base (Ok more) = climb_after help size continue target left more.done (extended base more)
+
+abbrev pub climb : report-System → report-Preconditioner → ℕ → Float → ℕ → ℕ → report-Base → report-Stretch
+climb system help size target width zero base = gathered_base help size base 0 report-Reason.Rounds
+climb system help size target width (suc left) base =
+  cond (ltb (length base.columns) width) (climb_next help size (climb system help size target width left) target left base (grown_base system help base))
+    (gathered_base help size base (left + 1) report-Reason.Rounds)
+
+-- ---- Stretch after stretch
+
+abbrev pub stretch : report-System → report-Preconditioner → report-Method → List Float → Float → ℕ → report-Stretch
+stretch system help report-Method.Positive residual target rounds = walk system help true target rounds (begun help true residual)
+stretch system help report-Method.General residual target rounds = walk system help false target rounds (begun help false residual)
+stretch system help (report-Method.Restarted width) residual target rounds = climb system help (length residual) target width rounds (founded residual)
+
+-- 0.5
+abbrev pub a_half : Float
+a_half = of_bits binary64 4602678819172646912
+
+abbrev pub worthwhile : report-Reason → Float → Float → Bool
+worthwhile report-Reason.Settled before after = le after (times a_half before)
+worthwhile report-Reason.Rounds before after = true
+worthwhile report-Reason.Stalled before after = le after (times a_half before)
+worthwhile report-Reason.Breakdown before after = le after (times a_half before)
+worthwhile report-Reason.Indefinite before after = false
+worthwhile report-Reason.NonFinite before after = le after (times a_half before)
+
+abbrev pub honest : report-Reason → ℕ → report-Reason
+honest report-Reason.Settled left = report-Reason.Stalled
+honest report-Reason.Rounds left = cond (eqb left 0) report-Reason.Rounds report-Reason.Stalled
+honest report-Reason.Stalled left = report-Reason.Stalled
+honest report-Reason.Breakdown left = report-Reason.Breakdown
+honest report-Reason.Indefinite left = report-Reason.Indefinite
+honest report-Reason.NonFinite left = report-Reason.NonFinite
+
+abbrev pub placed : report-System → List Float → List Float → ℕ → report-Place
+placed system right values left = record {
+  values = values;
+  error = system_error system right values;
+  residual = length_of (system_error system right values);
+  left = left;
+}
+
+abbrev pub usable : report-Place → ℕ → Bool
+usable place width = eqb (length place.values) width && finite place.values && finite place.error && is_finite place.residual
+
+abbrev pub reported : report-Place → ℕ → Float → report-Reason → report-Report
+reported place rounds target reason = record {
+  values = place.values;
+  rounds = rounds - place.left;
+  residual = place.residual;
+  target = target;
+  reason = reason;
+}
+
+-- The values of the first place with the rounds that remain after the second.
+abbrev pub kept : report-Place → report-Place → report-Place
+kept place next = record { values = place.values; error = place.error; residual = place.residual; left = next.left; }
+
+abbrev pub refined_next : ℕ → Float → ℕ → (report-Place → report-Report) → report-Place → report-Reason → report-Place → report-Report
+refined_next width target rounds continue place reason next =
+  cond (usable next width)
+    (cond (lt next.residual place.residual)
+      (cond (not (worthwhile reason place.residual next.residual) && not (le next.residual target))
+        (reported next rounds target (honest reason next.left)) (continue next))
+      (reported (kept place next) rounds target (honest reason next.left)))
+    (reported (kept place next) rounds target report-Reason.NonFinite)
+
+abbrev pub refined_found : report-System → List Float → Float → ℕ → (report-Place → report-Report) → report-Place → report-Stretch → report-Report
+refined_found system right target rounds continue place found =
+  refined_next (system_width system) target rounds continue place found.reason
+    (placed system right (advanced place.values (largest_from place.error nought) found.values) found.left)
+
+abbrev pub next_stretch : report-System → report-Preconditioner → report-Method → Float → report-Place → report-Stretch
+next_stretch system help method target place =
+  stretch system help method (shrunk place.error (largest_from place.error nought)) (over target (largest_from place.error nought)) place.left
+
+abbrev pub finished : Float → report-Place → report-Reason
+finished target place = cond (le place.residual target) report-Reason.Settled (honest report-Reason.Rounds place.left)
+
+abbrev pub refined : report-System → report-Preconditioner → report-Method → List Float → Float → ℕ → ℕ → report-Place → report-Report
+refined system help method right target rounds zero place = reported place rounds target (finished target place)
+refined system help method right target rounds (suc turn) place =
+  cond (ltb 0 place.left && not (le place.residual target))
+    (refined_found system right target rounds (refined system help method right target rounds turn) place (next_stretch system help method target place))
+    (reported place rounds target (finished target place))
+
+-- The larger of the two.
+abbrev pub target_of : report-Stopping → Float → Float
+target_of stopping whole = cond (lt stopping.absolute (times stopping.relative whole)) (times stopping.relative whole) stopping.absolute
+
+abbrev pub Reporting : Type 0
+Reporting = Result report-Report matrix-Error
+
+abbrev pub started : report-System → Option (RefValue (List Float)) → List Float
+started system None = blank (system_width system)
+started system (Some values) = values.now
+
+abbrev pub solved_target : report-System → List Float → report-Stopping → Float
+solved_target system right stopping = target_of stopping (length_of (system_whole system right))
+
+abbrev pub solved_from : report-System → report-Preconditioner → report-Method → ℕ → List Float → List Float → report-Stopping → Reporting
+solved_from system help method height right start stopping =
+  cond (eqb (length right) height && help_fits help (system_width system) && eqb (length start) (system_width system))
+    (cond (option_fits stopping.relative && option_fits stopping.absolute)
+      (cond (finite right && finite start && is_finite (length_of (system_whole system right)) && usable (placed system right start stopping.rounds) (system_width system))
+        (Ok (refined system help method right (solved_target system right stopping) stopping.rounds stopping.rounds (placed system right start stopping.rounds)))
+        (Err matrix-Error.NonFinite))
+      (Err matrix-Error.Option))
+    (Err matrix-Error.Shape)
+
+abbrev pub solved : report-System → report-Preconditioner → report-Method → ℕ → List Float → Option (RefValue (List Float)) → report-Stopping → Reporting
+solved system help method height right start stopping = solved_from system help method height right (started system start) stopping
+
+abbrev pub positive_help : Option (RefValue scaling-Scaling) → Result report-Preconditioner matrix-Error
+positive_help None = Ok report-Preconditioner.None
+positive_help (Some scaling) = cond (all_positive scaling.now.weights) (Ok (report-Preconditioner.Scaling scaling)) (Err matrix-Error.Indefinite)
+
+abbrev pub helped_by : Result report-Preconditioner matrix-Error → (report-Preconditioner → Reporting) → Reporting
+helped_by (Ok help) solve = solve help
+helped_by (Err error) solve = Err error
+
+abbrev pub square_system : RefValue matrix-Sparse → report-System
+square_system matrix = report-System.Square matrix
+
+abbrev pub normal_system : RefValue matrix-Sparse → Float → report-System
+normal_system matrix penalty = report-System.Normal matrix penalty
+
+abbrev pub if_square : RefValue matrix-Sparse → Reporting → Reporting
+if_square matrix rest = cond (eqb (length matrix.now.ends) matrix.now.width) rest (Err matrix-Error.Shape)
+
+abbrev pub cg_report : RefValue matrix-Sparse → List Float → Option (RefValue (List Float)) → Option (RefValue scaling-Scaling) → report-Stopping → Reporting
+cg_report matrix right start scaling stopping =
+  if_square matrix (helped_by (positive_help scaling) (λ help. solved (square_system matrix) help report-Method.Positive (length matrix.now.ends) right start stopping))
+
+abbrev pub bicgstab_report : RefValue matrix-Sparse → List Float → Option (RefValue (List Float)) → report-Preconditioner → report-Stopping → Reporting
+bicgstab_report matrix right start help stopping =
+  if_square matrix (solved (square_system matrix) help report-Method.General (length matrix.now.ends) right start stopping)
+
+abbrev pub gmres : RefValue matrix-Sparse → List Float → Option (RefValue (List Float)) → report-Preconditioner → ℕ → report-Stopping → Reporting
+gmres matrix right start help width stopping =
+  if_square matrix (cond (eqb width 0) (Err matrix-Error.Option)
+    (solved (square_system matrix) help (report-Method.Restarted width) (length matrix.now.ends) right start stopping))
+
+abbrev pub ls_report : RefValue matrix-Sparse → List Float → Float → Option (RefValue (List Float)) → Option (RefValue scaling-Scaling) → report-Stopping → Reporting
+ls_report matrix right penalty start scaling stopping =
+  cond (option_fits penalty)
+    (helped_by (positive_help scaling) (λ help. solved (normal_system matrix penalty) help report-Method.Positive (length matrix.now.ends) right start stopping))
+    (Err matrix-Error.Option)
+
+-- ---- What a report promises
+
+-- The residual is that of these values, not one that the solver followed. The
+-- report says `Settled` exactly when it is at most the target.
+abbrev pub Honest : report-System → List Float → report-Stopping → Reporting → Type 0
+Honest system right stopping (Err error) = ⊤
+Honest system right stopping (Ok report) =
+  ((length report.values ≡ system_width system) × (finite report.values ≡ true))
+  × ((report.residual ≡ length_of (system_error system right report.values)) × (is_finite report.residual ≡ true))
+  × (report.target ≡ solved_target system right stopping)
+  × (report.rounds ≤ stopping.rounds)
+  × ((report.reason ≡ report-Reason.Settled → le report.residual report.target ≡ true)
+    × (le report.residual report.target ≡ true → report.reason ≡ report-Reason.Settled))

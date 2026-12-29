@@ -84,13 +84,13 @@ A data length other than `cols * offsets.len()` or a duplicate offset
 gives `Error::Layout`. Each offset must intersect the matrix or the call
 returns `Error::Index`. Use empty offsets and data for an empty axis.
 
-On `main`, `m.to_dia(limit)` writes the arrays that `from_dia` reads. It keeps every
+`m.to_dia(limit)` writes the arrays that `from_dia` reads. It keeps every
 diagonal with a stored entry, with the offsets rising. The limit counts the cells,
 `offsets.len() * cols`, so a matrix with entries all over needs a large one.
 
 ## Row, column and value arrays
 
-On `main`, `Sparse::from_coo(rows, cols, row_indices, columns, values)` reads three arrays
+`Sparse::from_coo(rows, cols, row_indices, columns, values)` reads three arrays
 in any order, which other tools call COO. `from_coo_u32`, `from_coo_i32` and `from_coo_i64`
 take narrower or signed indices. Values for the same cell are added in the order they come.
 Arrays of different lengths give `Error::Layout`, and an index outside the matrix, such as a
@@ -118,7 +118,7 @@ the buffers stay below them is worked out by hand and not proved.
 
 ## Change single cells
 
-On `main`, `RowLists` holds one list per row, so a cell can change without moving the rest
+`RowLists` holds one list per row, so a cell can change without moving the rest
 of the matrix. `m.edit()` copies a matrix into lists and `finish()` makes a matrix again.
 
 ```rust
@@ -134,7 +134,7 @@ column by halves and moves the entries behind it in that row.
 
 ## Read and write small blocks
 
-On `main`, `Sparse::from_bsr(cols, high, wide, offsets, columns, values)` reads a matrix
+`Sparse::from_bsr(cols, high, wide, offsets, columns, values)` reads a matrix
 of small dense blocks, each `high` rows by `wide` columns. These are the arrays
 `indptr`, `indices` and `data.ravel()` of SciPy's `bsr_array`.
 
@@ -188,7 +188,7 @@ the same first differences and path Laplacian.
 
 ## Read Matrix Market files
 
-On `main` (unreleased), `Sparse::from_market(bytes, extent, limit)` reads a
+`Sparse::from_market(bytes, extent, limit)` reads a
 [Matrix Market](https://math.nist.gov/MatrixMarket/formats.html) coordinate
 file, the format of the [SuiteSparse collection](https://sparse.tamu.edu).
 
@@ -213,7 +213,7 @@ Text that isn't a number gives `Error::Layout`.
 
 ## Write a Matrix Market file
 
-On `main` (unreleased), `matrix.to_market()` gives the bytes of a `real general`
+`matrix.to_market()` gives the bytes of a `real general`
 file with one line for each stored entry, row by row.
 
 ```rust
@@ -347,7 +347,7 @@ the [same arrays and scores](../tests/operations.rt) in Rattle.
 
 ## Export compressed rows
 
-On `main`, `matrix.to_arrays_u32()` returns offsets, columns and values in
+`matrix.to_arrays_u32()` returns offsets, columns and values in
 that order. Keep `matrix.cols()` alongside them to preserve trailing empty
 columns. A wide matrix can still use this format if all stored column
 numbers fit. Export checks every offset and stored column before allocating

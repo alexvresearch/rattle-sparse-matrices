@@ -1,0 +1,33 @@
+//! A project of its own that proves something with the contracts of the library.
+
+use sparse::{Error, FillError, Sparse};
+
+ghost { from Prim.Native.Nat use ◌<◌ };
+ghost { from Rattle.sparse.specs use Gives, cols_fault, picked_cols, row };
+ghost { from native.List use length };
+ghost { from std.Path use ◌≡◌ };
+
+/// The columns that a saved model knows, in its order.
+pub fn aligned(table: &Sparse, columns: &[usize]) -> Result<Sparse, Error>
+    ensures {
+        Gives (cols_fault table.now.width columns.now) (length table.now.ends) (length columns.now)
+          (λ i. picked_cols (row table.now i) 0 columns.now) result
+    }
+{
+    table.gather_cols(columns)
+}
+
+/// How many entries a row has, or zero if there is no such row.
+pub fn count_in(table: &Sparse, at: usize) -> usize
+    ensures { at < length table.now.ends → result ≡ length (row table.now at) }
+{
+    match table.get_row(at) { Some(entries) => entries.len(), None => 0 }
+}
+
+/// Solve for two right sides with one set of factors.
+pub fn solved(table: &Sparse, first: &[f64], second: &[f64], most: usize) -> Result<(Vec<f64>, Vec<f64>), FillError> {
+    let factors = table.factor_ordered(most)?;
+    let one = match factors.solve(first) { Ok(values) => values, Err(error) => { return Err(FillError::Failed(error)); } };
+    let two = match factors.solve(second) { Ok(values) => values, Err(error) => { return Err(FillError::Failed(error)); } };
+    Ok((one, two))
+}

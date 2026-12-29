@@ -1,0 +1,8 @@
+module(name = "consumer")
+
+bazel_dep(name = "rattle")
+bazel_dep(name = "rattle_sparse_matrices", version = "0.3.0")
+local_path_override(
+    module_name = "rattle_sparse_matrices",
+    path = "../rattle-sparse-matrices",
+)

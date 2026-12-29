@@ -13,7 +13,9 @@ into it. To use your own build of the compiler instead, set
 | `./run tests/market.rt`, `./run tests/market_values.rt` | Matrix Market patterns and values, malformed records and limits. Compare the same fixtures with `python3 tests/scipy_market.py` using SciPy. |
 | `./run tests/blocks.rt` | Blocks and diagonals, written and read back. Pipe the output to `python3 tests/scipy_blocks.py` to compare it with SciPy. |
 | `./run tests/arrays.rt` | COO and CSR with each index type, size estimates, and random edits against a full table. |
+| `./run tests/migration.rt` | 400 random matrices built, converted, gathered and scored. Pipe the output to `python3 tests/scipy_migration.py` to compare every number with SciPy. |
 | `./run prove` | The proofs of the whole library |
+| `./run consumer` | A [separate project](tests/consumer) that imports the library and proves with its contracts |
 | `./run check` | Tests, examples and proofs |
 | `./run benches/speed.rt` | [Times of common tasks](benches/README.md) |
 

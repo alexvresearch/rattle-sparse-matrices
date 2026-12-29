@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (main)
+## 0.3.0
 
 - Take a matrix apart with its columns in [another order](docs/README.md#smaller-factors),
   so that the factors stay smaller, and set a limit for them. The order is proved to have
@@ -39,6 +39,9 @@
 - Read [Matrix Market files with values](docs/README.md#read-matrix-market-files)
   with `Sparse::from_market`. It takes real, integer and pattern entries, general
   or symmetric, and allows tabs, repeated spaces, blank lines and CRLF.
+
+- Compare [400 random matrices](tests/scipy_migration.py) with SciPy, and prove a
+  [separate project](tests/consumer) with the library's contracts.
 
 ## 0.2.0
 

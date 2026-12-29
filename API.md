@@ -9,20 +9,20 @@ helps to choose a solver.
 | Call | Result |
 | --- | --- |
 | `Sparse::from_triplets(rows, cols, items)` | From `(row, column, value)` in any order. Values for the same cell are added in the order they come. |
-| [`Sparse::from_market(bytes, extent, limit)`](docs/README.md#read-matrix-market-files) | On `main` (unreleased), read a Matrix Market coordinate file with real, integer or pattern entries. Bound both dimensions with `extent` and the expanded triplet count with `limit`. |
+| [`Sparse::from_market(bytes, extent, limit)`](docs/README.md#read-matrix-market-files) | Read a Matrix Market coordinate file with real, integer or pattern entries. Bound both dimensions with `extent` and the expanded triplet count with `limit`. |
 | `Sparse::from_market_pattern(bytes, extent, limit)` | Read a [Matrix Market coordinate pattern](docs/README.md#read-matrix-market-patterns) from `&[u8]`. Bound both dimensions with `extent` and the expanded triplet count with `limit`. |
-| `push_row(row, max_entries)` | On `main`, [append sorted pairs](docs/README.md#append-sorted-rows) in place and return the new row index. The total stored count must fit the limit. An error leaves the matrix unchanged. |
+| `push_row(row, max_entries)` | [append sorted pairs](docs/README.md#append-sorted-rows) in place and return the new row index. The total stored count must fit the limit. An error leaves the matrix unchanged. |
 | `Sparse::from_dense(rows, cols, cells)` | From every cell. Zeros aren't stored. |
 | `Sparse::from_arrays(cols, offsets, columns, values)` | From the three arrays that other tools call CSR. |
 | `Sparse::from_arrays_u32(cols, offsets, columns, values)` | Import [CSR](docs/README.md#import-compressed-rows) with `u32` offsets and column indices, `usize` width and `f64` values. Invalid layout returns `Error::Layout`. |
 | `Sparse::from_arrays_i32(cols, offsets, columns, values)`, `Sparse::from_arrays_i64(…)` | Import [signed CSR indices](docs/README.md#import-compressed-rows) from two `i32` or two `i64` arrays. Negative indices and malformed layouts give `Error::Layout`. |
-| [`Sparse::from_coo(rows, cols, row_indices, columns, values)`](docs/README.md#row-column-and-value-arrays) | From three arrays in any order. `from_coo_u32`, `from_coo_i32` and `from_coo_i64` take other indices (`main`). |
+| [`Sparse::from_coo(rows, cols, row_indices, columns, values)`](docs/README.md#row-column-and-value-arrays) | From three arrays in any order. `from_coo_u32`, `from_coo_i32` and `from_coo_i64` take other indices. |
 | `Sparse::new(cols, ends, entries)` | From where each row ends, and all `(column, value)` pairs. It takes both lists over. |
 | `Sparse::one_hot(cols, indices)` | A one in each row that has a column. `None` gives an empty row. |
 | [`a.kronecker(&b, limit)`](docs/README.md#build-a-grid-operator) | Multiply every stored pair into compressed rows within a byte limit. |
 | [`Sparse::from_dia(rows, cols, offsets, cells, limit)`](docs/README.md#import-padded-diagonals) | Read full-width DIA rows. The limit counts both dimensions and all padded input cells. |
-| [`Sparse::from_bsr(cols, high, wide, offsets, columns, values)`](docs/README.md#read-and-write-small-blocks) | Read blocks of `high` by `wide` cells (`main`). |
-| [`Sparse::from_offset_diagonal(rows, cols, offset, values, limit)`](docs/README.md#build-an-offset-diagonal) | Store a complete diagonal within a byte limit. Positive offsets start above the main diagonal (`main`). |
+| [`Sparse::from_bsr(cols, high, wide, offsets, columns, values)`](docs/README.md#read-and-write-small-blocks) | Read blocks of `high` by `wide` cells. |
+| [`Sparse::from_offset_diagonal(rows, cols, offset, values, limit)`](docs/README.md#build-an-offset-diagonal) | Store a complete diagonal within a byte limit. Positive offsets start above the main diagonal. |
 | `Sparse::empty(rows, cols)`, `identity(size)`, `from_diagonal(values)` | No entries, ones on the diagonal, or these numbers there. |
 
 ## Build from batches
@@ -37,12 +37,12 @@ Import `sparse::TripletBuilder` for [unsorted chunks](docs/README.md#collect-uns
 | `finish()` | Consume the builder and return the `Sparse` matrix for the concatenated chunks, adding duplicate values in arrival order. |
 
 `TripletBuilder::within(rows, cols, bytes)` takes a [budget in bytes](docs/README.md#sizes-in-bytes)
-instead, and `limit()` gives the number of triplets that it allows (`main`).
+instead, and `limit()` gives the number of triplets that it allows.
 
 ## Change it
 
 `m.edit()` gives [`RowLists`](docs/README.md#change-single-cells), and `RowLists::new(rows, cols)` starts
-with empty rows (`main`).
+with empty rows.
 
 | Call | Result |
 | --- | --- |
@@ -63,13 +63,13 @@ with empty rows (`main`).
 | `entries()`, `ends()` | All pairs, and where each row ends in them. |
 | `offsets()`, `columns()`, `values()` | The arrays that `from_arrays` takes. |
 | `to_arrays_u32()` | Return `(offsets, columns, values)` as two `Vec<u32>` and a `Vec<f64>`. Returns `Error::Shape` if any offset or stored column exceeds `u32::MAX`. |
-| [`to_coo_u32()`, `to_coo_i32()`, `to_coo_i64()`](docs/README.md#row-column-and-value-arrays) | Row, column and value of each entry (`main`). |
-| [`to_arrays_i32()`, `to_arrays_i64()`](docs/README.md#row-column-and-value-arrays) | Offsets, columns and values with signed indices (`main`). |
-| [`Sparse::csr_bytes(…)`, `coo_bytes(…)`, `triplet_bytes(…)`](docs/README.md#sizes-in-bytes) | The size of the arrays before you make them (`main`). |
-| [`m.to_bsr(high, wide, limit)`](docs/README.md#read-and-write-small-blocks) | Offsets, block columns and the cells of every block with an entry (`main`). |
-| [`m.to_dia(limit)`](docs/README.md#import-padded-diagonals) | Rising offsets and one padded row for every diagonal with an entry (`main`). |
-| `Sparse::csr_u32_bytes(rows, count)` | On `main`, payload bytes for those arrays. Returns `Error::Shape` if the stored count exceeds `u32::MAX` or the byte count exceeds `usize::MAX`. |
-| [`to_market()`](docs/README.md#write-a-matrix-market-file) | On `main` (unreleased), the bytes of a `real general` Matrix Market file. `from_market` reads a finite matrix back exactly. |
+| [`to_coo_u32()`, `to_coo_i32()`, `to_coo_i64()`](docs/README.md#row-column-and-value-arrays) | Row, column and value of each entry. |
+| [`to_arrays_i32()`, `to_arrays_i64()`](docs/README.md#row-column-and-value-arrays) | Offsets, columns and values with signed indices. |
+| [`Sparse::csr_bytes(…)`, `coo_bytes(…)`, `triplet_bytes(…)`](docs/README.md#sizes-in-bytes) | The size of the arrays before you make them. |
+| [`m.to_bsr(high, wide, limit)`](docs/README.md#read-and-write-small-blocks) | Offsets, block columns and the cells of every block with an entry. |
+| [`m.to_dia(limit)`](docs/README.md#import-padded-diagonals) | Rising offsets and one padded row for every diagonal with an entry. |
+| `Sparse::csr_u32_bytes(rows, count)` | Payload bytes for those arrays. Returns `Error::Shape` if the stored count exceeds `u32::MAX` or the byte count exceeds `usize::MAX`. |
+| [`to_market()`](docs/README.md#write-a-matrix-market-file) | The bytes of a `real general` Matrix Market file. `from_market` reads a finite matrix back exactly. |
 | `to_triplets()`, `to_dense()` | Every entry, or every cell. |
 | `diagonal()` | The cells on the diagonal, zeros included. |
 | `is_finite()` | Whether every stored entry is finite. Construction checks the final entries once, so this takes constant time. |
@@ -97,7 +97,7 @@ Both conversions allocate new storage and preserve the shape and stored entries.
 | [`apply_rows(rows, values)`](docs/README.md#score-a-batch-of-rows) | Multiply just the requested rows by a vector, keeping their order and repetitions. |
 | `apply_transpose(values)` | The transposed matrix times a vector. Either sign of zero skips a finite row. If any entry in the matrix is infinite or NaN, zero-weight rows are checked individually. |
 | `apply_block(block, cols)` | The matrix times a full matrix with that many columns. |
-| `apply_transpose_block(block, cols, limit)` | On `main`, [multiply the transpose by a block](docs/README.md#fit-several-targets). Requires `rows() * cols` inputs. Returns `cols() * cols` output cells or `Error::Shape` on mismatched input, size overflow or excess output. |
+| `apply_transpose_block(block, cols, limit)` | [multiply the transpose by a block](docs/README.md#fit-several-targets). Requires `rows() * cols` inputs. Returns `cols() * cols` output cells or `Error::Shape` on mismatched input, size overflow or excess output. |
 | `multiply(other)` | The matrix times another. |
 | `add(other)`, `subtract(other)` | A sum or difference. |
 | `combine(by, other, also)` | `by` times this one plus `also` times the other. |

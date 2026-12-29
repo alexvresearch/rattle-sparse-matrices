@@ -42,7 +42,23 @@ case "${1-example}" in
                     //:sparse
             '
         ;;
+    consumer)
+        # A project next to this one that imports the library and proves with its contracts.
+        if [ -n "${RATTLE_SOURCE-}" ]; then echo "./run consumer needs the container image" >&2; exit 2; fi
+        COPYFILE_DISABLE=1 tar -cf - MODULE.bazel BUILD.bazel src specs proofs tests/consumer |
+            with_rattle sh -ec '
+                work=$(mktemp -d)
+                mkdir "$work/rattle-sparse-matrices"
+                cd "$work/rattle-sparse-matrices"
+                tar --no-same-owner --warning=no-unknown-keyword -xf -
+                mv tests/consumer "$work/consumer"
+                cd "$work/consumer"
+                cp "$RATTLE_HOME/cache/MODULE.bazel.lock" .
+                exec bazel --batch build --override_module=rattle="$RATTLE_HOME/rattle" \
+                    //:consumer
+            '
+        ;;
     check) ./run test; for file in examples/*.rt; do ./run "$file"; done; exec ./run prove ;;
     *.rt) compile "$1" ;;
-    *) echo "usage: ./run [example|test|prove|check|build-workload|examples/file.rt]" >&2; exit 2 ;;
+    *) echo "usage: ./run [example|test|prove|consumer|check|build-workload|examples/file.rt]" >&2; exit 2 ;;
 esac

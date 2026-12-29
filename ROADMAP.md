@@ -12,7 +12,7 @@ reference for what a sparse library covers.
 | Building | Triplets, CSR arrays, all cells, one-hot, diagonals | [COO and CSR](docs/README.md#row-column-and-value-arrays) with signed 32-bit and 64-bit or unsigned 32-bit indices. |
 | Incremental construction | Append sorted rows or collect unsorted triplet batches | Batches stay in memory until assembly. No disk spill. |
 | Editing | [Set and remove single cells](docs/README.md#change-single-cells) | One row's later entries move with each change |
-| Matrix Market | Read general and symmetric coordinate files. [Values](docs/README.md#read-matrix-market-files) and [writing](docs/README.md#write-a-matrix-market-file) are on `main` (unreleased) | No complex, skew-symmetric or dense array files. Writes `real general` only |
+| Matrix Market | Read general and symmetric coordinate files. [Values](docs/README.md#read-matrix-market-files) and [writing](docs/README.md#write-a-matrix-market-file) too | No complex, skew-symmetric or dense array files. Writes `real general` only |
 | Diagonals | Square main diagonal, rectangular offset diagonals and [DIA import and export](docs/README.md#import-padded-diagonals) | Padded rows must be as long as the matrix is wide |
 | Blocks | [BSR import and export](docs/README.md#read-and-write-small-blocks) | One block size for the whole matrix. Stored as single entries |
 | Kronecker products | Build compressed rows directly under a payload limit | Both inputs and the result must fit in memory. |
@@ -20,8 +20,8 @@ reference for what a sparse library covers.
 | Arithmetic | Sums, products, scaling, transposes, forward and transpose blocks | One thread |
 | Selecting | Rows and columns in any order, column ranges, joining, triangles | Use `gather_cols` for columns in any order |
 | Machine Learning | [Grouped ridge example](examples/learning/README.md) with sparse rows and a fitted vocabulary | One target is reloaded in memory. |
-| Direct solving | Elimination with row swaps, factors to use again, [several right sides](docs/README.md#several-right-sides), and [a column order with a limit](docs/README.md#smaller-factors) (both unreleased) | One right side at a time with a column order |
-| Solving in rounds | Conjugate gradients, BiCGSTAB, least squares. On `main` (unreleased): GMRES, [reports](docs/README.md#reports-that-check-the-answer) and [preconditioners](docs/README.md#fewer-rounds) | One right side at a time |
+| Direct solving | Elimination with row swaps, factors to use again, [several right sides](docs/README.md#several-right-sides), and [a column order with a limit](docs/README.md#smaller-factors) | One right side at a time with a column order |
+| Solving in rounds | Conjugate gradients, BiCGSTAB, GMRES, least squares, with [reports](docs/README.md#reports-that-check-the-answer) and [preconditioners](docs/README.md#fewer-rounds) | One right side at a time |
 
 ## Next
 

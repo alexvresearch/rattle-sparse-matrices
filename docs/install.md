@@ -6,7 +6,7 @@ Use Git, tar and Docker with Linux x86-64 and AVX2 support. On Apple silicon
 the Linux container runs under translation. The community macOS port is untested.
 
 ```sh
-git clone --branch v0.2.0 https://github.com/alexvresearch/rattle-sparse-matrices.git
+git clone --branch v0.3.0 https://github.com/alexvresearch/rattle-sparse-matrices.git
 cd rattle-sparse-matrices
 ./run examples/quickstart.rt
 ```
@@ -78,7 +78,7 @@ In `sample/MODULE.bazel`, declare the local library.
 module(name = "sample")
 
 bazel_dep(name = "rattle")
-bazel_dep(name = "rattle_sparse_matrices", version = "0.2.0")
+bazel_dep(name = "rattle_sparse_matrices", version = "0.3.0")
 local_path_override(
     module_name = "rattle_sparse_matrices",
     path = "../rattle-sparse-matrices",
@@ -119,5 +119,5 @@ Run `./run prove` in the library checkout to check it.
 ## Call the library from proved code
 
 The same target works in a proved library. Only `row(i)` has a condition: the row
-must exist. On `main`, `get_row(i)` accepts any index and returns `None` for
+must exist. `get_row(i)` accepts any index and returns `None` for
 a missing row. To name terms from the contracts, use `Rattle.sparse.specs`.

@@ -18,14 +18,19 @@
 
 - **Building** from triplets in any order, CSR arrays, full matrices or one-hot categories
 - **Arithmetic**: sums, products, transposes, scaling, and sums of rows and columns
-- **Selecting and joining** rows and columns
-- **Direct solving** by elimination with row swaps, with factors to use again
-- **Solving in rounds** with conjugate gradients or BiCGSTAB
+- **Selecting and joining** rows and columns, and changing single cells
+- **Files and arrays**: Matrix Market, CSR, CSC, COO, BSR and DIA
+- **Direct solving** by elimination with row swaps, for one or many right sides, with
+  a [column order](docs/README.md#smaller-factors) that keeps the factors smaller
+- **Solving in rounds** with conjugate gradients, BiCGSTAB or GMRES, with
+  [preconditioners](docs/README.md#fewer-rounds) and [reports](docs/README.md#reports-that-check-the-answer)
+  that check the answer
 - **Least squares** for any shape, with an optional penalty
 
 Every function has a [proved contract](CONTRIBUTING.md#proof-coverage) that names
 the exact floating-point operations and their order. The tests also compare 3,000
-random matrices with the same work on every cell.
+random matrices with the same work on every cell, and [400 more](tests/scipy_migration.py)
+with SciPy.
 
 ## Quick start
 
@@ -33,7 +38,7 @@ You need Docker with Linux x86-64 and AVX2. On Apple silicon it runs under
 translation. You can also [use a compiler that you built](docs/install.md#use-a-compiler-that-you-built).
 
 ```sh
-git clone --branch v0.2.0 https://github.com/alexvresearch/rattle-sparse-matrices.git
+git clone --branch v0.3.0 https://github.com/alexvresearch/rattle-sparse-matrices.git
 cd rattle-sparse-matrices
 ./run
 ```
@@ -87,17 +92,19 @@ Row 99, middle: 0.34 degrees
 | Program | What it shows |
 | --- | --- |
 | [factor.rt](examples/factor.rt) | One matrix taken apart once and solved for several orders |
-| [returns.rt](examples/returns.rt) | Combine sales and returns from several batches and retry a corrected batch (`main`) |
-| [grid.rt](examples/grid.rt) | Combine horizontal and vertical differences into a five-point stencil (`main`) |
-| [dia.rt](examples/dia.rt) | Import a SciPy DIA difference operator and skip its padding (`main`) |
-| [differences.rt](examples/differences.rt) | Build a first difference operator and apply the path Laplacian (`main`) |
-| [gradients.rt](examples/gradients.rt) | Update two regression targets using the same compressed columns (`main`) |
-| [postings.rt](examples/postings.rt) | Find documents containing a term using compressed columns (`main`) |
-| [csr.rt](examples/csr.rt) | Round-trip unsigned 32-bit CSR arrays and score three records (`main`) |
-| [orders.rt](examples/orders.rt) | Count items in a single order and distinguish empty orders from unknown ones (`main`) |
+| [returns.rt](examples/returns.rt) | Combine sales and returns from several batches and retry a corrected batch |
+| [grid.rt](examples/grid.rt) | Combine horizontal and vertical differences into a five-point stencil |
+| [dia.rt](examples/dia.rt) | Import a SciPy DIA difference operator and skip its padding |
+| [differences.rt](examples/differences.rt) | Build a first difference operator and apply the path Laplacian |
+| [gradients.rt](examples/gradients.rt) | Update two regression targets using the same compressed columns |
+| [postings.rt](examples/postings.rt) | Find documents containing a term using compressed columns |
+| [csr.rt](examples/csr.rt) | Round-trip unsigned 32-bit CSR arrays and score three records |
+| [orders.rt](examples/orders.rt) | Count items in a single order and distinguish empty orders from unknown ones |
+| [ordered.rt](examples/ordered.rt) | What another order of the columns does to the factors |
+| [precondition.rt](examples/precondition.rt) | How many rounds BiCGSTAB and GMRES save with a preconditioner |
 | [ranks.rt](examples/ranks.rt) | The pages of a site that people reach most, from its links |
 | [learning](examples/learning/main.rt) | Delivery costs per zone, with [Machine Learning](https://github.com/alexvresearch/rattle-machine-learning)'s encoder and folds |
-| [grouped ridge](examples/learning/grouped.rt) | Fit two targets, hold out whole shops and reload a fitted vocabulary and quantity model (`main`) |
+| [grouped ridge](examples/learning/grouped.rt) | Fit two targets, hold out whole shops and reload a fitted vocabulary and quantity model |
 
 Run one with `./run examples/factor.rt`. For the two learning examples,
 see the [checkout and run instructions](examples/learning/README.md).

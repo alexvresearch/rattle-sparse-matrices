@@ -30,6 +30,9 @@ pub mod Factoring
 pub mod Floats
 pub mod Market
 pub mod Many
+pub mod Cells
+pub mod Incomplete
+pub mod Scaling
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Traits.Clone use all_equal
 use Rattle.sparse.crate.needs as needs

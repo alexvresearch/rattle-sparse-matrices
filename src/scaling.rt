@@ -1,0 +1,123 @@
+//! A factor for each value, so that a solver needs fewer rounds.
+
+use crate::matrix::{Error, Sparse};
+use crate::number::{Number, keep, over, plus, read, times};
+use crate::solve::{all_finite, fits};
+use crate::vectors::zeros;
+
+ghost { from Prim.Native.Nat use ℕ, ◌<◌ };
+ghost { from native.List use length };
+ghost { from std.Bool use false, true };
+ghost { from std.Path use ◌≡◌ };
+
+/// One factor for each row. None is zero, infinite or NaN.
+#[derive(Clone, Debug, Drop, PartialEq)]
+pub struct Scaling {
+    weights: Vec<f64>,
+}
+
+fn has_zero(items: &[f64]) -> bool
+    ensures { result ≡ specs.has_zero items.now }
+{
+    for item in items { if *item == 0.0 { return true; } }
+    false
+}
+
+/// One divided by each number.
+fn inverses(items: &[f64]) -> Vec<f64>
+    ensures { result ≡ specs.inverses items.now }
+{
+    let mut output = Vec::with_capacity(items.len());
+    for item in items { output.push(over(1.0, *item)); }
+    output
+}
+
+/// Add the square of each value to its column.
+fn add_squares(row: &[(usize, f64)], output: &mut [Number])
+    requires inside { specs.below (length output.old) row.now ≡ true }
+    ensures size { length output.new ≡ length output.old }
+    ensures cells {
+        (col : ℕ) → col < length output.old → specs.item output.new col ≡ specs.squared row.now col (specs.item output.old col)
+    }
+{
+    for (col, value) in row { output[*col] = output[*col] + read(*value) * read(*value); }
+}
+
+/// One divided by each number, where that is possible.
+fn inverted(items: &[f64]) -> Result<Scaling, Error>
+    ensures { specs.Scales (specs.inverses_fault items.now) (specs.inverses items.now) result }
+{
+    if !all_finite(items) { return Err(Error::NonFinite); }
+    if has_zero(items) { return Err(Error::Singular); }
+    Scaling::new(inverses(items))
+}
+
+impl Scaling {
+    /// Use these factors. A zero gives `Error::Singular`.
+    pub fn new(weights: Vec<f64>) -> Result<Scaling, Error>
+        ensures { specs.Scales (specs.weights_fault «weights») «weights» result }
+    {
+        if !all_finite(&weights) { return Err(Error::NonFinite); }
+        if has_zero(&weights) { return Err(Error::Singular); }
+        Ok(Scaling { weights })
+    }
+
+    pub fn weights(&self) -> &[f64]
+        ensures { result.now ≡ self.now.weights }
+    {
+        &self.weights
+    }
+
+    /// Whether all factors are above zero, as conjugate gradients need them.
+    pub fn is_positive(&self) -> bool
+        ensures { result ≡ specs.all_positive self.now.weights }
+    {
+        for weight in &self.weights { if !(*weight > 0.0) { return false; } }
+        true
+    }
+
+    /// Each number times its factor.
+    pub(crate) fn applied(&self, items: &[f64]) -> Vec<f64>
+        ensures { result ≡ specs.each_times self.now.weights items.now }
+    {
+        let mut output = Vec::with_capacity(items.len());
+        let mut left = self.weights.as_slice();
+        let mut right = items;
+        while let (Some((x, more)), Some((y, others))) = (left.split_first(), right.split_first()) {
+            output.push(times(*x, *y));
+            left = more;
+            right = others;
+        }
+        output
+    }
+}
+
+impl Sparse {
+    /// One divided by each value on the diagonal of a square matrix. A cell
+    /// that is missing or zero gives `Error::Singular`.
+    pub fn diagonal_scaling(&self) -> Result<Scaling, Error>
+        ensures { specs.Scales (specs.diagonal_fault self.now) (specs.inverses (specs.diagonal_of self.now)) result }
+    {
+        if self.rows() != self.width { return Err(Error::Shape); }
+        inverted(&self.diagonal())
+    }
+
+    /// The scaling for least squares: one divided by the sum of the squares in
+    /// each column plus the penalty.
+    pub fn least_squares_scaling(&self, penalty: f64) -> Result<Scaling, Error>
+        ensures {
+            specs.Scales (specs.normal_fault self.now penalty) (specs.inverses (specs.normal_diagonal self.now penalty)) result
+        }
+    {
+        if !fits(penalty) { return Err(Error::Option); }
+        let mut sums = zeros(self.width);
+        let mut i = 0usize;
+        while i < self.rows() {
+            add_squares(self.row(i), &mut sums);
+            i += 1;
+        }
+        let mut items = Vec::with_capacity(sums.len());
+        for sum in &sums { items.push(plus(keep(*sum), penalty)); }
+        inverted(&items)
+    }
+}

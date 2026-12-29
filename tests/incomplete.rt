@@ -1,0 +1,96 @@
+//! Factors in the cells of the matrix, and scalings.
+
+use sparse::{Error, Scaling, Sparse};
+
+#[derive(Drop)]
+struct Dice { seed: u64 }
+
+impl Dice {
+    fn next(&mut self, limit: usize) -> usize {
+        self.seed = self.seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        ((self.seed >> 33) as usize) % limit
+    }
+
+    fn number(&mut self) -> f64 { self.next(2_000_001) as f64 / 1_000_000.0 - 1.0 }
+}
+
+/// The same factors, made in a table of all cells.
+fn table(size: usize, cells: &[f64], kept: &[bool]) -> Vec<f64> {
+    let mut work = cells.to_vec();
+    for i in 0..size {
+        for k in 0..i {
+            if !kept[i * size + k] { continue; }
+            work[i * size + k] = work[i * size + k] / work[k * size + k];
+            for j in k + 1..size {
+                if kept[i * size + j] && kept[k * size + j] { work[i * size + j] = work[i * size + j] - work[i * size + k] * work[k * size + j]; }
+            }
+        }
+    }
+    work
+}
+
+fn main() {
+    let mut dice = Dice { seed: 21 };
+    for _ in 0..500 {
+        let size = 1 + dice.next(12);
+        let mut items = Vec::new();
+        for i in 0..size {
+            items.push((i, i, 5.0 + dice.number()));
+            for _ in 0..3 { let j = dice.next(size); if j != i { items.push((i, j, dice.number())); } }
+        }
+        let matrix = Sparse::from_triplets(size, size, &items).unwrap();
+        let cells = matrix.to_dense().unwrap();
+        let mut kept = vec![false; size * size];
+        for i in 0..size { for (j, _) in matrix.row(i) { kept[i * size + *j] = true; } }
+        let work = table(size, &cells, &kept);
+        let factors = matrix.factor_incomplete().unwrap();
+        assert_eq!(factors.size(), size);
+        assert_eq!(factors.count(), matrix.count());
+
+        let mut right = Vec::new();
+        for _ in 0..size { right.push(dice.number()); }
+        let mut values = right.clone();
+        for i in 0..size { for j in 0..i { if kept[i * size + j] { values[i] = values[i] - work[i * size + j] * values[j]; } } }
+        for back in 0..size {
+            let i = size - 1 - back;
+            for j in i + 1..size { if kept[i * size + j] { values[i] = values[i] - work[i * size + j] * values[j]; } }
+            values[i] = values[i] / work[i * size + i];
+        }
+        let found = factors.solve(&right).unwrap();
+        for i in 0..size { assert_eq!(found[i].to_bits(), values[i].to_bits()); }
+    }
+
+    // Without fill the factors are exact.
+    let band = Sparse::from_dense(3, 3, &[4.0, 1.0, 0.0, 2.0, 5.0, 1.0, 0.0, 2.0, 6.0]).unwrap();
+    let right = [5.0, 8.0, 8.0];
+    assert_eq!(band.factor_incomplete().unwrap().solve(&right).unwrap(), band.solve(&right).unwrap());
+    assert_eq!(band.factor_incomplete().unwrap().solve(&[1.0]), Err(Error::Shape));
+    assert_eq!(band.factor_incomplete().unwrap().solve(&[f64::NAN, 1.0, 1.0]), Err(Error::NonFinite));
+
+    // Pivots that aren't there, that vanish and that aren't finite.
+    let swapped = Sparse::from_dense(2, 2, &[0.0, 1.0, 1.0, 0.0]).unwrap();
+    assert_eq!(swapped.factor_incomplete().err(), Some(Error::Singular));
+    assert_eq!(swapped.diagonal_scaling().err(), Some(Error::Singular));
+    let flat = Sparse::from_dense(2, 2, &[1.0, 1.0, 1.0, 1.0]).unwrap();
+    assert_eq!(flat.factor_incomplete().err(), Some(Error::Singular));
+    let bad = Sparse::from_dense(2, 2, &[1.0, f64::INFINITY, 1.0, 1.0]).unwrap();
+    assert_eq!(bad.factor_incomplete().err(), Some(Error::NonFinite));
+    let wide = Sparse::empty(2, 3);
+    assert_eq!(wide.factor_incomplete().err(), Some(Error::Shape));
+    assert_eq!(wide.diagonal_scaling().err(), Some(Error::Shape));
+    assert_eq!(Sparse::empty(0, 0).factor_incomplete().unwrap().solve(&[]), Ok(Vec::new()));
+
+    // Scalings.
+    assert_eq!(band.diagonal_scaling().unwrap().weights(), &[0.25, 0.2, 1.0 / 6.0]);
+    assert!(band.diagonal_scaling().unwrap().is_positive());
+    assert!(!Sparse::from_diagonal(&[1.0, -2.0]).diagonal_scaling().unwrap().is_positive());
+    let tall = Sparse::from_dense(3, 2, &[1.0, 2.0, 0.0, 3.0, 2.0, 0.0]).unwrap();
+    assert_eq!(tall.least_squares_scaling(3.0).unwrap().weights(), &[0.125, 0.0625]);
+    assert_eq!(tall.least_squares_scaling(-1.0).err(), Some(Error::Option));
+    assert_eq!(Sparse::empty(3, 2).least_squares_scaling(0.0).err(), Some(Error::Singular));
+    assert_eq!(Scaling::new(vec![1.0, 0.0]).err(), Some(Error::Singular));
+    assert_eq!(Scaling::new(vec![1.0, f64::NAN]).err(), Some(Error::NonFinite));
+    // One divided by the smallest numbers doesn't fit.
+    assert_eq!(Sparse::from_diagonal(&[1e-310]).diagonal_scaling().err(), Some(Error::NonFinite));
+    println!("incomplete factors and scalings are right");
+}

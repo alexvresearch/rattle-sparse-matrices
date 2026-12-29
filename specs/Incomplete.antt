@@ -1,0 +1,143 @@
+-- Factors in the cells of the matrix, and factors for each value.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌<◌
+from Rattle.sparse.specs.BlockRows use cell_in
+from Rattle.sparse.specs.Factors use first_of, reduced_below, upper_values
+from Rattle.sparse.specs.Numbers use item, minus, nought, number, one, over, plus, times
+from Rattle.sparse.specs.Raw use listing
+from Rattle.sparse.specs.Rows use Entry, Is, Row, find, row
+from Rattle.sparse.specs.Shapes use needs
+from Rattle.sparse.specs.Solving use finite, option_fits
+from Rattle.sparse.specs.Vectors use all_finite, cell
+from Rattle.sparse.types use incomplete-IncompleteFactors, matrix-Error, matrix-Sparse, scaling-Scaling
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
+from RattleIeee.Arithmetic use add, mul
+from RattleIeee.Compare use eq, lt
+from RattleIeee.Float use Float, binary64
+from native.Bool use eqb, ltb
+from native.List use length
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+abbrev pub less_above : Float → Option Float → Float → Float
+less_above by None value = value
+less_above by (Some above) value = minus value (times by above)
+
+-- A row less `by` times another one, in the cells that the row has.
+abbrev pub thinned : Float → Row → Row → Row
+thinned by other [] = []
+thinned by other (entry ∷ rest) = (entry.0, less_above by (find other entry.0) entry.1) ∷ thinned by other rest
+
+-- The rows above go one after the other. What is left of the diagonal are the factors.
+abbrev pub eliminated_from : (ℕ → Row) → ℕ → ℕ → Row → Row
+eliminated_from above i zero row = row
+eliminated_from above i (suc n) [] = []
+eliminated_from above i (suc n) (entry ∷ rest) =
+  cond (ltb entry.0 i)
+    ((entry.0, over entry.1 (cell_in (above entry.0) entry.0))
+      ∷ eliminated_from above i n (thinned (over entry.1 (cell_in (above entry.0) entry.0)) (above entry.0) rest))
+    (entry ∷ rest)
+
+abbrev pub eliminated : (ℕ → Row) → ℕ → Row → Row
+eliminated above i row = eliminated_from above i (length row) row
+
+-- The first rows of the factors.
+abbrev pub incomplete_upto : matrix-Sparse → ℕ → ℕ → Row
+incomplete_upto matrix zero = λ k. []
+incomplete_upto matrix (suc i) = λ k.
+  cond (eqb k i) (eliminated (incomplete_upto matrix i) i (row matrix i)) (incomplete_upto matrix i k)
+
+abbrev pub incomplete_row : matrix-Sparse → ℕ → Row
+incomplete_row matrix i = eliminated (incomplete_upto matrix i) i (row matrix i)
+
+abbrev pub line_fault : Row → ℕ → Option matrix-Error
+line_fault line i = cond (all_finite line) (cond (eq (cell_in line i) nought) (Some matrix-Error.Singular) None) (Some matrix-Error.NonFinite)
+
+abbrev pub lines_fault : matrix-Sparse → ℕ → Option matrix-Error
+lines_fault matrix zero = None
+lines_fault matrix (suc i) = first_of (lines_fault matrix i) (line_fault (incomplete_row matrix i) i)
+
+abbrev pub columns_of : Row → List ℕ
+columns_of [] = []
+columns_of (entry ∷ rest) = entry.0 ∷ columns_of rest
+
+-- The factors have the cells of the matrix, all numbers in them are finite,
+-- and no pivot is zero.
+abbrev pub FactoredInCells : matrix-Sparse → Result incomplete-IncompleteFactors matrix-Error → Type 0
+FactoredInCells matrix (Err error) = cond (eqb (length matrix.ends) matrix.width) (lines_fault matrix matrix.width) (Some matrix-Error.Shape) ≡ Some error
+FactoredInCells matrix (Ok factors) = (length matrix.ends ≡ matrix.width)
+  × Is matrix.width matrix.width (incomplete_row matrix) factors.lines
+  × ((i : ℕ) → i < matrix.width → (columns_of (row factors.lines i) ≡ columns_of (row matrix i)) × (line_fault (row factors.lines i) i ≡ None))
+
+-- The lower triangle has ones on its diagonal, which aren't stored.
+abbrev pub unit_lower : matrix-Sparse → List Float → ℕ → List Float
+unit_lower matrix right zero = []
+unit_lower matrix right (suc i) = unit_lower matrix right i ++ [ reduced_below (row matrix i) i (unit_lower matrix right i) (item right i) ]
+
+abbrev pub incomplete_solution : incomplete-IncompleteFactors → List Float → List Float
+incomplete_solution factors right =
+  cond (eqb (length right) factors.lines.width)
+    (listing factors.lines.width (λ i.
+      item (upper_values factors.lines (unit_lower factors.lines right factors.lines.width) factors.lines.width) (factors.lines.width - (i + 1))))
+    []
+
+abbrev pub incomplete_fault : incomplete-IncompleteFactors → List Float → Option matrix-Error
+incomplete_fault factors right =
+  cond (eqb (length right) factors.lines.width) (needs matrix-Error.NonFinite (finite (incomplete_solution factors right))) (Some matrix-Error.Shape)
+
+-- ---- A factor for each value
+
+abbrev pub has_zero : List Float → Bool
+has_zero [] = false
+has_zero (it ∷ rest) = eq it nought || has_zero rest
+
+abbrev pub all_positive : List Float → Bool
+all_positive [] = true
+all_positive (it ∷ rest) = lt nought it && all_positive rest
+
+abbrev pub inverses : List Float → List Float
+inverses [] = []
+inverses (it ∷ rest) = over one it ∷ inverses rest
+
+abbrev pub each_times : List Float → List Float → List Float
+each_times [] items = []
+each_times (weight ∷ weights) [] = []
+each_times (weight ∷ weights) (it ∷ items) = times weight it ∷ each_times weights items
+
+abbrev pub weights_fault : List Float → Option matrix-Error
+weights_fault weights = cond (finite weights) (cond (has_zero weights) (Some matrix-Error.Singular) None) (Some matrix-Error.NonFinite)
+
+abbrev pub Scales : Option matrix-Error → List Float → Result scaling-Scaling matrix-Error → Type 0
+Scales None weights (Ok scaling) = scaling.weights ≡ weights
+Scales None weights (Err _) = ⊥
+Scales (Some error) weights (Ok _) = ⊥
+Scales (Some error) weights (Err other) = other ≡ error
+
+-- Neither the numbers nor what one divided by them gives may be zero, infinite or NaN.
+abbrev pub inverses_fault : List Float → Option matrix-Error
+inverses_fault items = first_of (weights_fault items) (weights_fault (inverses items))
+
+abbrev pub diagonal_of : matrix-Sparse → List Float
+diagonal_of matrix = listing matrix.width (λ i. cell matrix i i)
+
+abbrev pub diagonal_fault : matrix-Sparse → Option matrix-Error
+diagonal_fault matrix = cond (eqb (length matrix.ends) matrix.width) (inverses_fault (diagonal_of matrix)) (Some matrix-Error.Shape)
+
+-- The sum so far plus the squares in one column.
+abbrev pub squared : Row → ℕ → Float → Float
+squared [] col sum = sum
+squared (entry ∷ rest) col sum = squared rest col (cond (eqb entry.0 col) (add binary64 sum (mul binary64 (number entry.1) (number entry.1))) sum)
+
+abbrev pub column_squares : matrix-Sparse → ℕ → ℕ → Float
+column_squares matrix col zero = nought
+column_squares matrix col (suc i) = squared (row matrix i) col (column_squares matrix col i)
+
+abbrev pub plus_each : Float → List Float → List Float
+plus_each more [] = []
+plus_each more (it ∷ rest) = plus it more ∷ plus_each more rest
+
+abbrev pub normal_diagonal : matrix-Sparse → Float → List Float
+normal_diagonal matrix penalty = listing matrix.width (λ col. plus (column_squares matrix col (length matrix.ends)) penalty)
+
+abbrev pub normal_fault : matrix-Sparse → Float → Option matrix-Error
+normal_fault matrix penalty = cond (option_fits penalty) (inverses_fault (normal_diagonal matrix penalty)) (Some matrix-Error.Option)

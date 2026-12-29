@@ -1,0 +1,153 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Incomplete {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.sparse.crate.needs {𝓁} as needs
+use Rattle.sparse.specs as specs
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.sparse.crate.proofs.Cells use agree, all-fine, known-above, last-line, next-line, next-lines, next-unit, row-columns, row-rises, stays-bad, thinned-size
+from Rattle.sparse.crate.proofs.Eliminating use next-values
+from Rattle.sparse.crate.proofs.Layouts use as-listing
+from Rattle.sparse.crate.proofs.Rising use all-below
+from Rattle.sparse.crate.proofs.Tables use close, rising
+from Rattle.sparse.types use matrix-Error, matrix-Sparse
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from RattleGenerated.Prelude use None
+from RattleIeee.Float use Float
+from native.List use get_elem?-eq-get_or, length
+from std.Bool use true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌≡◌, ◌∙◌
+
+ruleset making = (auto, append-nil, append_assoc, get_elem?-eq-get_or)
+
+-- What the elimination makes of row `i`, when the rows above are finished.
+is-row : (matrix : matrix-Sparse) (ends : List ℕ) (entries : specs.Row) (i : ℕ) → specs.Built ends entries (specs.incomplete_row matrix) i
+  → specs.eliminated (specs.row_in ends entries) i (specs.row matrix i) ≡ specs.incomplete_row matrix i
+is-row matrix ends entries i built =
+  agree (specs.row_in ends entries) (specs.incomplete_upto matrix i) i (length (specs.row matrix i)) (specs.row matrix i)
+    (λ k less. built.2 k less ∙ sym (known-above matrix i k less))
+
+pub incomplete-impl-Sparse-factor_incomplete-eliminated-row-requires-clause-rises : needs.incomplete-impl-Sparse-factor_incomplete-eliminated-row-requires-clause-rises-goal
+incomplete-impl-Sparse-factor_incomplete-eliminated-row-requires-clause-rises known k less =
+  let self = known.args.self.now in
+  let built = known.loop-i.invariant.built in
+  let square : length self.ends ≡ self.width = grind auto in
+  let up = row-rises self k (known.ranges.self-invariant.rises k (grind (auto, less))) in
+  let same = built.2 k less in
+  (self.width, grind (auto, up, same))
+
+pub incomplete-impl-Sparse-factor_incomplete-returns-then-not-all_finite : needs.incomplete-impl-Sparse-factor_incomplete-returns-then-not-all_finite-goal
+incomplete-impl-Sparse-factor_incomplete-returns-then-not-all_finite known =
+  let self = known.args.self.now in
+  let i = known.loop-i.i in
+  let old = known.loop-i.invariant in
+  let line = is-row self known.loop-i.ends known.loop-i.entries i old.built in
+  let bad = stays-bad self i self.width matrix-Error.NonFinite known.loop-i-test.is old.fine (grind (auto, line)) in
+  grind (auto, bad)
+
+pub incomplete-impl-Sparse-factor_incomplete-pivot_of-requires-clause-rises : needs.incomplete-impl-Sparse-factor_incomplete-pivot_of-requires-clause-rises-goal
+incomplete-impl-Sparse-factor_incomplete-pivot_of-requires-clause-rises known =
+  let self = known.args.self.now in
+  let i = known.loop-i.i in
+  let line = is-row self known.loop-i.ends known.loop-i.entries i known.loop-i.invariant.built in
+  let up = row-rises self i (known.ranges.self-invariant.rises i (grind auto)) in
+  (self.width, grind (auto, line, up))
+
+pub incomplete-impl-Sparse-factor_incomplete-returns-then-pivot_of-eq0 : needs.incomplete-impl-Sparse-factor_incomplete-returns-then-pivot_of-eq0-goal
+incomplete-impl-Sparse-factor_incomplete-returns-then-pivot_of-eq0 known =
+  let self = known.args.self.now in
+  let i = known.loop-i.i in
+  let old = known.loop-i.invariant in
+  let line = is-row self known.loop-i.ends known.loop-i.entries i old.built in
+  let bad = stays-bad self i self.width matrix-Error.Singular known.loop-i-test.is old.fine (grind (auto, line)) in
+  grind (auto, bad)
+
+pub incomplete-impl-Sparse-factor_incomplete-loop-i-preserved : needs.incomplete-impl-Sparse-factor_incomplete-loop-i-preserved-goal
+incomplete-impl-Sparse-factor_incomplete-loop-i-preserved known =
+  let self = known.args.self.now in
+  let i = known.loop-i.i in
+  let old = known.loop-i.invariant in
+  let line = is-row self known.loop-i.ends known.loop-i.entries i old.built in
+  record {
+    inside = grind auto;
+    fine = let next = next-lines self i in let was = old.fine in grind (auto, next, was, line);
+    built = close (specs.incomplete_row self) i old.built known.i.is (grind (making, line)) (grind making);
+  }
+
+pub incomplete-impl-Sparse-factor_incomplete-invariant_of-result : needs.incomplete-impl-Sparse-factor_incomplete-invariant_of-result-goal
+incomplete-impl-Sparse-factor_incomplete-invariant_of-result known =
+  let self = known.args.self.now in
+  let old = known.loop-i.invariant in
+  record {
+    steps = old.built.1;
+    checked = grind auto;
+    rises = rising self.width (specs.incomplete_row self) old.built
+      (λ k less. row-rises self k (known.ranges.self-invariant.rises k (let inside = old.inside in grind (auto, less, inside))));
+  }
+
+pub incomplete-impl-Sparse-factor_incomplete-returns : needs.incomplete-impl-Sparse-factor_incomplete-returns-goal
+incomplete-impl-Sparse-factor_incomplete-returns known =
+  let self = known.args.self.now in
+  let old = known.loop-i.invariant in
+  let whole : known.loop-i.i ≡ self.width = grind auto in
+  let square : length self.ends ≡ self.width = grind auto in
+  let fine = subst (λ n. specs.lines_fault self n ≡ None) whole old.fine in
+  let rows : (k : ℕ) → k < self.width → specs.row_in known.loop-i.ends known.loop-i.entries k ≡ specs.incomplete_row self k =
+    λ k less. old.built.2 k (grind only (less, whole)) in
+  (square, (refl, old.built.0 ∙ whole, rows), λ k less.
+    (ap specs.columns_of (rows k less) ∙ row-columns self k, ap (λ line. specs.line_fault line k) (rows k less) ∙ all-fine self self.width k less fine))
+
+pub incomplete-eliminated-loop-rest-preserved : needs.incomplete-eliminated-loop-rest-preserved-goal
+incomplete-eliminated-loop-rest-preserved known =
+  let e = known.in-Some.field-0.0.now in
+  let more = known.in-Some.field-0.1.now in
+  let above = specs.row_in known.args.ends.now known.args.entries.now in
+  let step = next-line above known.args.i e.0 e.1 more (grind auto) in
+  let old = known.loop-rest.invariant in
+  grind (making, step, old)
+
+pub incomplete-eliminated-loop-rest-smaller : needs.incomplete-eliminated-loop-rest-smaller-goal
+incomplete-eliminated-loop-rest-smaller known =
+  let size = thinned-size known.over-by.result (specs.row_in known.args.ends.now known.args.entries.now known.in-Some.field-0.0.now.0) known.in-Some.field-0.1.now in
+  grind (auto, size)
+
+pub incomplete-eliminated-returns : needs.incomplete-eliminated-returns-goal
+incomplete-eliminated-returns known =
+  let above = specs.row_in known.args.ends.now known.args.entries.now in
+  let old = known.loop-rest.invariant in
+  elim known.after-loop-rest.branch [
+    | inl way ↦
+        let e = way.in-Some.field-0.0.now in
+        let stop = last-line above known.args.i e.0 e.1 way.in-Some.field-0.1.now (grind auto) in
+        grind (making, stop, old)
+    | inr way ↦ grind (making, old)
+  ]
+
+pub incomplete-impl-IncompleteFactors-applied-loop-i-preserved : needs.incomplete-impl-IncompleteFactors-applied-loop-i-preserved-goal
+incomplete-impl-IncompleteFactors-applied-loop-i-preserved known =
+  let next = next-unit known.args.self.now.lines known.args.right.now known.loop-i.i in
+  record { inside = grind auto; size = grind auto; built = grind (making, next); }
+
+pub incomplete-impl-IncompleteFactors-applied-reduced-requires-clause-inside : needs.incomplete-impl-IncompleteFactors-applied-reduced-requires-clause-inside-goal
+incomplete-impl-IncompleteFactors-applied-reduced-requires-clause-inside known =
+  let lines = known.args.self.now.lines in
+  let at = known.at.result in
+  let size = known.loop-done.invariant.size in
+  let inside = all-below 0 lines.width lines.width (specs.row lines at) (omega) (known.ranges.self-lines-invariant.rises at (grind auto)) in
+  let whole : at + 1 + known.loop-done.done ≡ lines.width = grind auto in
+  grind (auto, inside, size, whole)
+
+pub incomplete-impl-IncompleteFactors-applied-loop-done-preserved : needs.incomplete-impl-IncompleteFactors-applied-loop-done-preserved-goal
+incomplete-impl-IncompleteFactors-applied-loop-done-preserved known =
+  let next = next-values known.args.self.now.lines known.loop-i.middle known.loop-done.done in
+  record { inside = grind auto; size = grind auto; built = grind (making, next); }
+
+pub incomplete-impl-IncompleteFactors-applied-returns : needs.incomplete-impl-IncompleteFactors-applied-returns-goal
+incomplete-impl-IncompleteFactors-applied-returns known =
+  let lines = known.args.self.now.lines in
+  let output = known.loop-done.output in
+  let list = as-listing (length output) (λ i. specs.item output (length output - (i + 1))) known.reversed.result (grind auto) in
+  let size : length output ≡ lines.width = grind auto in
+  let middle : known.loop-i.middle ≡ specs.unit_lower lines known.args.right.now lines.width = grind auto in
+  let values : output ≡ specs.upper_values lines known.loop-i.middle lines.width = grind auto in
+  grind (auto, subst (λ n. known.reversed.result ≡ specs.listing n (λ i. specs.item output (n - (i + 1)))) size list, middle, values)

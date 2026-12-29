@@ -119,7 +119,7 @@ fn sweep(lines: &[Line], best: usize, pivot: &Line, shelves: &mut Vec<Vec<Line>>
 
 /// The right side less the products with the values that are known, for the
 /// entries after column `i`. `known` has them from the last one down.
-fn reduced(row: &[(usize, f64)], i: usize, known: &[f64], right: f64) -> f64
+pub(crate) fn reduced(row: &[(usize, f64)], i: usize, known: &[f64], right: f64) -> f64
     requires inside { specs.below (i + 1 + length known.now) row.now ≡ true }
     ensures { result ≡ specs.reduced row.now i known.now right }
 {
@@ -131,7 +131,7 @@ fn reduced(row: &[(usize, f64)], i: usize, known: &[f64], right: f64) -> f64
 }
 
 /// The same for the entries before column `i`, from the first value up.
-fn reduced_below(row: &[(usize, f64)], i: usize, known: &[f64], right: f64) -> f64
+pub(crate) fn reduced_below(row: &[(usize, f64)], i: usize, known: &[f64], right: f64) -> f64
     requires long { i ≤ length known.now }
     ensures { result ≡ specs.reduced_below row.now i known.now right }
 {
@@ -142,7 +142,7 @@ fn reduced_below(row: &[(usize, f64)], i: usize, known: &[f64], right: f64) -> f
     sum
 }
 
-fn reversed(items: &[f64]) -> Vec<f64>
+pub(crate) fn reversed(items: &[f64]) -> Vec<f64>
     ensures { specs.Lists (length items.now) (λ i. specs.item items.now (length items.now - (i + 1))) result }
 {
     let mut output = Vec::with_capacity(items.len());

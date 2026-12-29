@@ -166,6 +166,30 @@ Solving with right side `[1, 1]` then gives `NonFinite`. `Sparse::solve`
 factors first, so a factorization error takes precedence over a wrong length
 on the right.
 
+### Incomplete factors
+
+| Call | Result |
+| --- | --- |
+| `Sparse::factor_incomplete()` | The `IncompleteFactors` of a square matrix: lower and upper factors in the cells that the matrix has. |
+| `solve(right)` | The solution for the factors. It is only near the one for the matrix. |
+| `size()`, `count()` | The number of rows, and how many numbers are kept: as many as the matrix has. |
+
+No rows change places. A pivot that is missing or zero gives `Singular`, and a
+number that is infinite or NaN gives `NonFinite`, for the first row that fails.
+
+### Scaling
+
+| Call | Result |
+| --- | --- |
+| `Sparse::diagonal_scaling()` | One divided by each value on the diagonal of a square matrix. |
+| `Sparse::least_squares_scaling(penalty)` | One divided by each column's sum of squares plus the penalty. |
+| `Scaling::new(weights)` | Your own factors. |
+| `weights()`, `is_positive()` | The factors, and whether all of them are above zero. |
+
+A factor is never zero, infinite or NaN. A diagonal value that is missing or zero
+gives `Singular`. One that is infinite or NaN, or too small to divide by, gives
+`NonFinite`.
+
 ### Answer
 
 | Field | Meaning |

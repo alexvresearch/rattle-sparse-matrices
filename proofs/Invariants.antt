@@ -1191,3 +1191,78 @@ many-solve_block = record {
     fine : (k : ℕ) → k < now.col → specs.solver_fault now.solver (specs.block_column now.block.now now.cols now.size k) ≡ None;
   };
 }
+
+-- ---- Factors in the cells of the matrix
+
+abbrev pub incomplete-thinned : goal.incomplete-thinned-given {0}
+incomplete-thinned = record {
+  loop-col = λ now. now.output ++ specs.thinned now.by now.other.now now.col-iterator ≡ specs.thinned now.by now.other.now now.row.now;
+}
+
+abbrev pub incomplete-eliminated : goal.incomplete-eliminated-given {0}
+incomplete-eliminated = record {
+  loop-rest-measure = λ now. length now.rest;
+  loop-rest = λ now. now.output ++ specs.eliminated (specs.row_in now.ends.now now.entries.now) now.i now.rest
+    ≡ specs.eliminated (specs.row_in now.ends.now now.entries.now) now.i now.row.now;
+}
+
+abbrev pub incomplete-impl-Sparse-factor_incomplete : goal.incomplete-impl-Sparse-factor_incomplete-given {0}
+incomplete-impl-Sparse-factor_incomplete = record {
+  loop-i-measure = λ now. now.size - now.i;
+  loop-i = λ now. record {
+    inside : now.i ≤ now.size;
+    fine : specs.lines_fault now.self.now now.i ≡ None;
+    built : specs.Built now.ends now.entries (specs.incomplete_row now.self.now) now.i;
+  };
+}
+
+abbrev pub incomplete-impl-IncompleteFactors-applied : goal.incomplete-impl-IncompleteFactors-applied-given {0}
+incomplete-impl-IncompleteFactors-applied = record {
+  loop-i-measure = λ now. now.size - now.i;
+  loop-i = λ now. record {
+    inside : now.i ≤ now.size;
+    size : length now.middle ≡ now.i;
+    built : now.middle ≡ specs.unit_lower now.self.now.lines now.right.now now.i;
+  };
+  loop-done-measure = λ now. now.size - now.done;
+  loop-done = λ now. record {
+    inside : now.done ≤ now.size;
+    size : length now.output ≡ now.done;
+    built : now.output ≡ specs.upper_values now.self.now.lines now.middle now.done;
+  };
+}
+
+abbrev pub scaling-has_zero : goal.scaling-has_zero-given {0}
+scaling-has_zero = record { loop-item = λ now. specs.has_zero now.item-iterator ≡ specs.has_zero now.items.now; }
+
+abbrev pub scaling-inverses : goal.scaling-inverses-given {0}
+scaling-inverses = record { loop-item = λ now. now.output ++ specs.inverses now.item-iterator ≡ specs.inverses now.items.now; }
+
+abbrev pub scaling-add_squares : goal.scaling-add_squares-given {0}
+scaling-add_squares = record {
+  loop-col = λ now. record {
+    inside : specs.below (length now.output.old) now.col-iterator ≡ true;
+    size : length now.output.old ≡ length now.args.output.old;
+    cells : (col : ℕ) → col < length now.args.output.old
+      → specs.squared now.col-iterator col (specs.item now.output.old col) ≡ specs.squared now.row.now col (specs.item now.args.output.old col);
+  };
+}
+
+abbrev pub scaling-impl-Scaling-is_positive : goal.scaling-impl-Scaling-is_positive-given {0}
+scaling-impl-Scaling-is_positive = record { loop-weight = λ now. specs.all_positive now.weight-iterator ≡ specs.all_positive now.self.now.weights; }
+
+abbrev pub scaling-impl-Scaling-applied : goal.scaling-impl-Scaling-applied-given {0}
+scaling-impl-Scaling-applied = record {
+  loop-x-measure = λ now. length now.left;
+  loop-x = λ now. now.output ++ specs.each_times now.left.now now.right.now ≡ specs.each_times now.self.now.weights now.items.now;
+}
+
+abbrev pub scaling-impl-Sparse-least_squares_scaling : goal.scaling-impl-Sparse-least_squares_scaling-given {0}
+scaling-impl-Sparse-least_squares_scaling = record {
+  loop-i-measure = λ now. length now.self.ends - now.i;
+  loop-i = λ now. record {
+    inside : now.i ≤ length now.self.now.ends;
+    built : specs.Lists now.self.now.width (λ col. specs.column_squares now.self.now col now.i) now.sums;
+  };
+  loop-sum = λ now. now.items ++ specs.plus_each now.penalty now.sum-iterator ≡ specs.plus_each now.penalty now.sums;
+}

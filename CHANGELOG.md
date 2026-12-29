@@ -2,6 +2,10 @@
 
 ## Unreleased (main)
 
+- Make [incomplete factors](API.md#incomplete-factors) with `factor_incomplete`. They
+  are proved to keep exactly the cells of the matrix. Make a [scaling](API.md#scaling)
+  from the diagonal or from the columns.
+
 - Solve for [several right sides](docs/README.md#several-right-sides) with
   `Factors::solve_block`, `solve_upper_block` and `solve_lower_block`. Every column
   is proved to be what a single solve gives, and an error names the first column

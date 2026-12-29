@@ -1,0 +1,69 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Scaling {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.sparse.crate.needs {𝓁} as needs
+use Rattle.sparse.specs as specs
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.sparse.crate.proofs.Layouts use as-listing
+from Rattle.sparse.crate.proofs.Lists use spread-next
+from Rattle.sparse.crate.proofs.Rising use all-below
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌<◌
+from RattleIeee.Arithmetic use add, mul
+from RattleIeee.Float use Float, binary64
+from native.List use get_elem?-eq-get_or, length, length-set, set
+from std.Bool use true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌≡◌, ◌∙◌
+
+ruleset making = (auto, append-nil, append_assoc, get_elem?-eq-get_or)
+
+plus-append : (more : Float) (a b : List Float) → specs.plus_each more (a ++ b) ≡ specs.plus_each more a ++ specs.plus_each more b
+plus-append more [] b = refl
+plus-append more (x ∷ a) b = ap (λ l. specs.plus x more ∷ l) (plus-append more a b)
+
+plus-listing : (more : Float) (n : ℕ) (f : ℕ → Float) → specs.plus_each more (specs.listing n f) ≡ specs.listing n (λ i. specs.plus (f i) more)
+plus-listing more zero f = refl
+plus-listing more (suc n) f = plus-append more (specs.listing n f) [ f n ] ∙ ap (λ l. l ++ [ specs.plus (f n) more ]) (plus-listing more n f)
+
+pub scaling-add_squares-loop-col-preserved : needs.scaling-add_squares-loop-col-preserved-goal
+scaling-add_squares-loop-col-preserved known =
+  let old = known.loop-col.invariant in
+  let e = known.in-Some.field-0.now in
+  let out = known.loop-col.output in
+  let by = specs.number e.1 in
+  record {
+    inside = grind auto;
+    size = grind auto;
+    cells = λ col less.
+      let next = spread-next [] by e.0 e.1 known.element-output.value out col (grind auto) (grind auto) (grind making) in
+      let before = old.cells col less in grind (auto, next, before);
+  }
+
+pub scaling-impl-Sparse-diagonal_scaling-returns : needs.scaling-impl-Sparse-diagonal_scaling-returns-goal
+scaling-impl-Sparse-diagonal_scaling-returns known =
+  let self = known.args.self.now in
+  let square : length self.ends ≡ self.width = grind auto in
+  let got = known.diagonal.ensures.value in
+  let list = as-listing (specs.lesser (length self.ends) self.width) (λ i. specs.cell self i i) known.diagonal.result got in
+  let size : specs.lesser (length self.ends) self.width ≡ self.width = grind (auto, square) in
+  let same = subst (λ n. known.diagonal.result ≡ specs.listing n (λ i. specs.cell self i i)) size list in
+  grind (auto, square, same)
+
+pub scaling-impl-Sparse-least_squares_scaling-add_squares-requires-clause-inside : needs.scaling-impl-Sparse-least_squares_scaling-add_squares-requires-clause-inside-goal
+scaling-impl-Sparse-least_squares_scaling-add_squares-requires-clause-inside known =
+  let self = known.args.self.now in
+  let inside = all-below 0 self.width self.width (specs.row self known.loop-i.i) (omega) (known.ranges.self-invariant.rises known.loop-i.i (grind auto)) in
+  let size = known.loop-i.invariant.built.0 in
+  grind (auto, inside, size)
+
+pub scaling-impl-Sparse-least_squares_scaling-returns : needs.scaling-impl-Sparse-least_squares_scaling-returns-goal
+scaling-impl-Sparse-least_squares_scaling-returns known =
+  let self = known.args.self.now in
+  let penalty = known.args.penalty in
+  let rows = length self.ends in
+  let whole : known.loop-i.i ≡ rows = grind auto in
+  let squares = λ (col : ℕ). specs.column_squares self col rows in
+  let built : specs.Lists self.width squares known.loop-i.sums =
+    subst (λ n. specs.Lists self.width (λ col. specs.column_squares self col n) known.loop-i.sums) whole known.loop-i.invariant.built in
+  let list = as-listing self.width squares known.loop-i.sums built in
+  let items = ap (specs.plus_each penalty) list ∙ plus-listing penalty self.width squares in
+  grind (making, items)

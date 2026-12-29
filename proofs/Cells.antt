@@ -1,0 +1,128 @@
+-- Elimination that keeps the cells of the matrix.
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.sparse.specs use Row, all_finite, cell_in, columns_of, eliminated, eliminated_from, find, first_of, incomplete_row, incomplete_upto, less_above, line_fault, lines_fault, reduced_below, rises, row, thinned, unit_lower, item, over
+from Rattle.sparse.types use matrix-Error, matrix-Sparse
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌<◌
+from RattleGenerated.Prelude use None, Option, Some
+from RattleIeee.Float use Float
+from native.Bool use eqb, leb, ltb
+from native.List use length
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌≡◌, ◌∙◌
+
+one-more : (n : ℕ) → suc n ≡ n + 1
+one-more n = omega
+
+earlier : (k n : ℕ) → k < suc n → (k < n) ⊎ (k ≡ n)
+earlier k n less = omega only less
+
+pub thinned-size : (by : Float) (other a : Row) → length (thinned by other a) ≡ length a
+thinned-size by other [] = refl
+thinned-size by other (e ∷ rest) = ap suc (thinned-size by other rest)
+
+thinned-columns : (by : Float) (other a : Row) → columns_of (thinned by other a) ≡ columns_of a
+thinned-columns by other [] = refl
+thinned-columns by other (e ∷ rest) = ap (λ l. e.0 ∷ l) (thinned-columns by other rest)
+
+pub next-line : (above : ℕ → Row) (i col : ℕ) (value : Float) (rest : Row) → col < i
+  → eliminated above i ((col, value) ∷ rest)
+    ≡ (col, over value (cell_in (above col) col)) ∷ eliminated above i (thinned (over value (cell_in (above col) col)) (above col) rest)
+next-line above i col value rest less =
+  let by = over value (cell_in (above col) col) in
+  let size = thinned-size by (above col) rest in
+  let inside : ltb col i ≡ true = grind only less in
+  ap (λ (b : Bool). cond b ((col, by) ∷ eliminated_from above i (length rest) (thinned by (above col) rest)) ((col, value) ∷ rest)) inside
+    ∙ ap (λ n. (col, by) ∷ eliminated_from above i n (thinned by (above col) rest)) (sym size)
+
+pub last-line : (above : ℕ → Row) (i col : ℕ) (value : Float) (rest : Row) → ltb col i ≡ false
+  → eliminated above i ((col, value) ∷ rest) ≡ (col, value) ∷ rest
+last-line above i col value rest past =
+  let by = over value (cell_in (above col) col) in
+  ap (λ (b : Bool). cond b ((col, by) ∷ eliminated_from above i (length rest) (thinned by (above col) rest)) ((col, value) ∷ rest)) past
+
+pub same-columns : (above : ℕ → Row) (i n : ℕ) (a : Row) → columns_of (eliminated_from above i n a) ≡ columns_of a
+same-columns above i zero a = refl
+same-columns above i (suc n) [] = refl
+same-columns above i (suc n) (e ∷ rest) =
+  let by = over e.1 (cell_in (above e.0) e.0) in
+  decide (ltb e.0 i) by (same-columns above i n (thinned by (above e.0) rest) ∙ thinned-columns by (above e.0) rest)
+  where
+    decide : (b : Bool) (by : Float) → columns_of (eliminated_from above i n (thinned by (above e.0) rest)) ≡ columns_of rest
+      → columns_of (cond b ((e.0, by) ∷ eliminated_from above i n (thinned by (above e.0) rest)) (e ∷ rest)) ≡ columns_of (e ∷ rest)
+    decide true by same = ap (λ l. e.0 ∷ l) same
+    decide false by same = refl
+
+rises-columns : (low w : ℕ) (a b : Row) → columns_of a ≡ columns_of b → rises low w a ≡ rises low w b
+rises-columns low w [] [] same = refl
+rises-columns low w [] (y ∷ b) same = absurd (grind only same)
+rises-columns low w (x ∷ a) [] same = absurd (grind only same)
+rises-columns low w (x ∷ a) (y ∷ b) same =
+  let first : x.0 ≡ y.0 = grind only same in
+  let rest = rises-columns (x.0 + 1) w a b (grind only same) in
+  grind only (first, rest)
+
+pub agree : (f g : ℕ → Row) (i n : ℕ) (a : Row) → ((k : ℕ) → k < i → f k ≡ g k) → eliminated_from f i n a ≡ eliminated_from g i n a
+agree f g i zero a same = refl
+agree f g i (suc n) [] same = refl
+agree f g i (suc n) (e ∷ rest) same =
+  decide (agree f g i n (thinned (over e.1 (cell_in (f e.0) e.0)) (f e.0) rest) same) (ltb e.0 i) refl
+  where
+    step : (above : Row) → Row
+    step above = (e.0, over e.1 (cell_in above e.0)) ∷ eliminated_from g i n (thinned (over e.1 (cell_in above e.0)) above rest)
+    decide : eliminated_from f i n (thinned (over e.1 (cell_in (f e.0) e.0)) (f e.0) rest) ≡ eliminated_from g i n (thinned (over e.1 (cell_in (f e.0) e.0)) (f e.0) rest)
+      → (b : Bool) → ltb e.0 i ≡ b
+      → cond b ((e.0, over e.1 (cell_in (f e.0) e.0)) ∷ eliminated_from f i n (thinned (over e.1 (cell_in (f e.0) e.0)) (f e.0) rest)) (e ∷ rest)
+        ≡ cond b ((e.0, over e.1 (cell_in (g e.0) e.0)) ∷ eliminated_from g i n (thinned (over e.1 (cell_in (g e.0) e.0)) (g e.0) rest)) (e ∷ rest)
+    decide more true less = ap (λ l. (e.0, over e.1 (cell_in (f e.0) e.0)) ∷ l) more ∙ ap step (same e.0 (grind only less))
+    decide more false past = refl
+
+pub known-above : (matrix : matrix-Sparse) (n k : ℕ) → k < n → incomplete_upto matrix n k ≡ incomplete_row matrix k
+known-above matrix zero k less = absurd (omega only less)
+known-above matrix (suc n) k less = elim (earlier k n less) [
+    | inl before ↦ ap (λ (b : Bool). cond b (incomplete_row matrix n) (incomplete_upto matrix n k)) (differs before) ∙ known-above matrix n k before
+    | inr last ↦ ap (λ (b : Bool). cond b (incomplete_row matrix n) (incomplete_upto matrix n k)) (is last) ∙ ap (incomplete_row matrix) (sym last)
+  ]
+  where
+    differs : k < n → eqb k n ≡ false
+    differs before = grind only before
+    is : k ≡ n → eqb k n ≡ true
+    is last = grind only last
+
+pub row-columns : (matrix : matrix-Sparse) (i : ℕ) → columns_of (incomplete_row matrix i) ≡ columns_of (row matrix i)
+row-columns matrix i = same-columns (incomplete_upto matrix i) i (length (row matrix i)) (row matrix i)
+
+pub row-rises : (matrix : matrix-Sparse) (i : ℕ) → rises 0 matrix.width (row matrix i) ≡ true → rises 0 matrix.width (incomplete_row matrix i) ≡ true
+row-rises matrix i up = rises-columns 0 matrix.width (incomplete_row matrix i) (row matrix i) (row-columns matrix i) ∙ up
+
+-- ---- The first line that fails
+
+pub next-lines : (matrix : matrix-Sparse) (i : ℕ) → lines_fault matrix (i + 1) ≡ first_of (lines_fault matrix i) (line_fault (incomplete_row matrix i) i)
+next-lines matrix i = ap (lines_fault matrix) (sym (one-more i))
+
+pub stays-bad : (matrix : matrix-Sparse) (i n : ℕ) (error : matrix-Error) → i < n → lines_fault matrix i ≡ None
+  → line_fault (incomplete_row matrix i) i ≡ Some error → lines_fault matrix n ≡ Some error
+stays-bad matrix i zero error less fine bad = absurd (omega only less)
+stays-bad matrix i (suc n) error less fine bad = elim (earlier i n less) [
+    | inl before ↦ ap (λ fault. first_of fault (line_fault (incomplete_row matrix n) n)) (stays-bad matrix i n error before fine bad)
+    | inr last ↦ subst (λ m. lines_fault matrix (suc m) ≡ Some error) last
+        (ap (λ fault. first_of fault (line_fault (incomplete_row matrix i) i)) fine ∙ bad)
+  ]
+
+both-fine : (a b : Option matrix-Error) → first_of a b ≡ None → (a ≡ None) × (b ≡ None)
+both-fine None b fine = (refl, fine)
+both-fine (Some _) b fine = absurd (grind only fine)
+
+pub all-fine : (matrix : matrix-Sparse) (n i : ℕ) → i < n → lines_fault matrix n ≡ None → line_fault (incomplete_row matrix i) i ≡ None
+all-fine matrix zero i less fine = absurd (omega only less)
+all-fine matrix (suc n) i less fine =
+  let parts = both-fine (lines_fault matrix n) (line_fault (incomplete_row matrix n) n) fine in
+  elim (earlier i n less) [
+    | inl before ↦ all-fine matrix n i before parts.0
+    | inr last ↦ subst (λ m. line_fault (incomplete_row matrix m) m ≡ None) (sym last) parts.1
+  ]
+
+pub next-unit : (matrix : matrix-Sparse) (right : List Float) (i : ℕ) → unit_lower matrix right (i + 1) ≡ unit_lower matrix right i
+  ++ [ reduced_below (row matrix i) i (unit_lower matrix right i) (item right i) ]
+next-unit matrix right i = ap (unit_lower matrix right) (sym (one-more i))

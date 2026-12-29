@@ -1,0 +1,138 @@
+//! Factors that keep only the cells which the matrix has.
+
+use crate::factor::{reduced, reduced_below, reversed};
+use crate::matrix::{Error, Sparse, all_finite, end_of, start_of};
+use crate::number::{minus, over, times};
+use crate::rows::find;
+
+ghost { from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌ };
+ghost { from native.List use length };
+ghost { from std.Bool use false, true };
+ghost { from std.List use ◌++◌ };
+ghost { from std.Path use ◌≡◌ };
+
+/// Lower and upper factors in the cells of the matrix. Their product is near
+/// the matrix, so a solver that works in rounds needs fewer of them.
+#[derive(Clone, Debug, Drop, PartialEq)]
+pub struct IncompleteFactors {
+    lines: Sparse,
+    ghost square: { length lines.ends ≡ lines.width },
+}
+
+/// The value on the diagonal, or zero.
+fn pivot_of(row: &[(usize, f64)], i: usize) -> f64
+    requires rises { (width : ℕ) × (specs.rises 0 width row.now ≡ true) }
+    ensures { result ≡ specs.cell_in row.now i }
+{
+    match find(row, i) { Some(value) => value, None => 0.0 }
+}
+
+/// Take `by` times another row from a row, in the cells that the row has.
+fn thinned(row: &[(usize, f64)], by: f64, other: &[(usize, f64)]) -> Vec<(usize, f64)>
+    requires rises { (width : ℕ) × (specs.rises 0 width other.now ≡ true) }
+    ensures { result ≡ specs.thinned by other.now row.now }
+{
+    let mut output = Vec::with_capacity(row.len());
+    for (col, value) in row {
+        output.push((*col, match find(other, *col) { Some(above) => minus(*value, times(by, above)), None => *value }));
+    }
+    output
+}
+
+/// Take the finished rows above from row `i`.
+fn eliminated(ends: &[usize], entries: &[(usize, f64)], i: usize, row: &[(usize, f64)]) -> Vec<(usize, f64)>
+    requires above { i ≤ length ends.now }
+    requires steps { specs.Steps ends.now (length entries.now) }
+    requires rises { (k : ℕ) → k < i → (width : ℕ) × (specs.rises 0 width (specs.row_in ends.now entries.now k) ≡ true) }
+    ensures { result ≡ specs.eliminated (specs.row_in ends.now entries.now) i row.now }
+{
+    let mut output = Vec::with_capacity(row.len());
+    let mut rest = Vec::with_capacity(row.len());
+    crate::rows::copy(row, &mut rest);
+    while let Some((entry, more)) = rest.split_first() {
+        let (col, value) = *entry;
+        if col >= i { break; }
+        let start = start_of(ends, col);
+        let above = &entries[start..][..end_of(ends, col) - start];
+        let by = over(value, pivot_of(above, col));
+        output.push((col, by));
+        rest = thinned(more, by, above);
+    }
+    crate::rows::copy(&rest, &mut output);
+    output
+}
+
+impl Sparse {
+    /// Take a square matrix apart, but leave out every cell that the matrix
+    /// doesn't have. No rows change places, so each pivot must be there: a
+    /// pivot that is missing or zero gives `Error::Singular`.
+    pub fn factor_incomplete(&self) -> Result<IncompleteFactors, Error>
+        ensures { specs.FactoredInCells self.now result }
+    {
+        if self.rows() != self.width { return Err(Error::Shape); }
+        let size = self.width;
+        let mut ends = Vec::with_capacity(size);
+        let mut entries = Vec::with_capacity(self.count());
+        let mut i = 0usize;
+        while i < size {
+            let row = eliminated(&ends, &entries, i, self.row(i));
+            if !all_finite(&row) { return Err(Error::NonFinite); }
+            if pivot_of(&row, i) == 0.0 { return Err(Error::Singular); }
+            crate::rows::copy(&row, &mut entries);
+            ends.push(entries.len());
+            i += 1;
+        }
+        Ok(IncompleteFactors { lines: Sparse { width: size, ends, finite: all_finite(&entries), entries } })
+    }
+}
+
+impl IncompleteFactors {
+    pub fn size(&self) -> usize
+        ensures { result ≡ self.now.lines.width }
+    {
+        self.lines.width
+    }
+
+    /// How many numbers the factors keep: as many as the matrix has.
+    pub fn count(&self) -> usize
+        ensures { result ≡ length self.now.lines.entries }
+    {
+        self.lines.count()
+    }
+
+    /// Solve with both triangles, one after the other. Nothing is checked
+    /// but the size: a list of another size gives an empty one.
+    pub(crate) fn applied(&self, right: &[f64]) -> Vec<f64>
+        ensures { result ≡ specs.incomplete_solution self.now right.now }
+    {
+        let size = self.lines.width;
+        if right.len() != size { return Vec::new(); }
+        let mut middle = Vec::with_capacity(size);
+        let mut i = 0usize;
+        while i < size {
+            middle.push(reduced_below(self.lines.row(i), i, &middle, right[i]));
+            i += 1;
+        }
+        let mut output = Vec::with_capacity(size);
+        let mut done = 0usize;
+        while done < size {
+            let at = size - (done + 1);
+            let row = self.lines.row(at);
+            output.push(over(reduced(row, at, &output, middle[at]), pivot_of(row, at)));
+            done += 1;
+        }
+        reversed(&output)
+    }
+
+    /// Solve with the factors. That is only near the solution for the matrix.
+    pub fn solve(&self, right: &[f64]) -> Result<Vec<f64>, Error>
+        ensures {
+            specs.AnswersWith (specs.incomplete_fault self.now right.now) (specs.incomplete_solution self.now right.now) result
+        }
+    {
+        if right.len() != self.lines.width { return Err(Error::Shape); }
+        let output = self.applied(right);
+        if !crate::solve::all_finite(&output) { return Err(Error::NonFinite); }
+        Ok(output)
+    }
+}

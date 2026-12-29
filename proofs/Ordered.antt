@@ -1,0 +1,140 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Ordered {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.sparse.crate.needs {𝓁} as needs
+use Rattle.sparse.specs as specs
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.sparse.crate.proofs.Order use last-at, nothing-sound, sound-next, sound-whole
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from native.List use get_elem?-eq-get_or, get_or, get_or-append, get_or-replicate, get_or-set-ne, get_or-set_same, length, length-append, length-set, set
+from std.Bool use Bool, false, true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌≡◌, ◌∙◌
+
+ruleset making = (auto, append-nil, append_assoc, get_elem?-eq-get_or)
+
+-- ---- The first columns of a list
+
+earlier : (k n : ℕ) → k < suc n → (k < n) ⊎ (k ≡ n)
+earlier k n less = omega only less
+
+first-length : (order : List ℕ) (n : ℕ) → length (specs.first_columns order n) ≡ n
+first-length order zero = refl
+first-length order (suc n) = length-append (specs.first_columns order n) [ specs.at order n ] ∙ (let rest = first-length order n in omega only rest)
+
+first-at : (order : List ℕ) (n k : ℕ) → k < n → specs.at (specs.first_columns order n) k ≡ specs.at order k
+first-at order zero k less = absurd (omega only less)
+first-at order (suc n) k less = elim (earlier k n less) [
+    | inl low ↦ get_or-append (specs.first_columns order n) [ specs.at order n ] 0 k (subst (λ m. k < m) (sym (first-length order n)) low) ∙ first-at order n k low
+    | inr last ↦ ap (specs.at (specs.first_columns order n ++ [ specs.at order n ])) (last ∙ sym (first-length order n))
+        ∙ last-at {𝓁} (specs.first_columns order n) (specs.at order n) ∙ ap (specs.at order) (sym last)
+  ]
+
+first-whole : (order : List ℕ) (size : ℕ) → length order ≡ size → specs.Permutation (specs.first_columns order size) size → specs.Permutation order size
+first-whole order size long known = (long, (λ k less. subst (λ c. c < size) (same k less) (known.1 k less)),
+    (λ j k less low is. known.2 j k less low (same j (omega only (less, low)) ∙ is ∙ sym (same k low))),
+    (λ col less. let one = known.3 col less in (one.0, one.1, sym (same one.0 one.1) ∙ one.2)))
+  where
+    same : (k : ℕ) → k < size → specs.at (specs.first_columns order size) k ≡ specs.at order k
+    same = first-at order size
+
+numbers-length : (n : ℕ) → length (specs.first_numbers n) ≡ n
+numbers-length zero = refl
+numbers-length (suc n) = length-append (specs.first_numbers n) [ n ] ∙ (let rest = numbers-length n in omega only rest)
+
+numbers-at : (n k : ℕ) → k < n → specs.at (specs.first_numbers n) k ≡ k
+numbers-at zero k less = absurd (omega only less)
+numbers-at (suc n) k less = elim (earlier k n less) [
+    | inl low ↦ get_or-append (specs.first_numbers n) [ n ] 0 k (subst (λ m. k < m) (sym (numbers-length n)) low) ∙ numbers-at n k low
+    | inr last ↦ ap (specs.at (specs.first_numbers n ++ [ n ])) (last ∙ sym (numbers-length n)) ∙ last-at {𝓁} (specs.first_numbers n) n ∙ sym last
+  ]
+
+numbers-whole : (n : ℕ) → specs.Permutation (specs.first_numbers n) n
+numbers-whole n = (numbers-length n, (λ k less. subst (λ c. c < n) (sym (numbers-at n k less)) less),
+  (λ j k less low is. let here = numbers-at n j (omega only (less, low)) in let there = numbers-at n k low in omega only (here, there, is, less)),
+  (λ col less. (col, less, numbers-at n col less)))
+
+below-all : (size : ℕ) (order : List ℕ) → ((k : ℕ) → k < length order → specs.at order k < size) → specs.all_below size order ≡ true
+below-all size [] low = refl
+below-all size (it ∷ rest) low =
+  let more = below-all size rest (λ k less. low (suc k) (omega only less)) in let first : it < size = low 0 (omega) in grind only (more, first)
+
+-- ---- Whether a list is an order
+
+pub ordered-is_order-loop-i-init : needs.ordered-is_order-loop-i-init-goal
+ordered-is_order-loop-i-init known = record {
+  inside = grind auto;
+  sound = subst (λ left. specs.Sound known.vec!from_zero-placed.result [] known.args.size left) (omega)
+    (nothing-sound {𝓁} known.vec!from_zero-placed.result known.args.size (grind auto) (λ k less. grind (auto, less, get_elem?-eq-get_or, get_or-replicate)));
+}
+
+pub ordered-is_order-returns-then-deref : needs.ordered-is_order-returns-then-deref-goal
+ordered-is_order-returns-then-deref known = λ whole.
+  let i = known.loop-i.i in
+  let order = known.args.order.now in
+  let col = specs.at order i in
+  let one = known.loop-i.invariant.sound.6 col (grind auto) (grind making) in
+  let low : one.0 < i = subst (λ n. one.0 < n) (first-length order i) one.1 in
+  whole.2 one.0 i low (grind auto) (sym (first-at order i one.0 low) ∙ one.2)
+
+pub ordered-is_order-loop-i-preserved : needs.ordered-is_order-loop-i-preserved-goal
+ordered-is_order-loop-i-preserved known =
+  let i = known.loop-i.i in
+  let size = known.args.size in
+  let order = known.args.order.now in
+  let col = specs.at order i in
+  let placed = known.loop-i.placed in
+  let old : specs.Sound placed (specs.first_columns order i) size (suc (size - (i + 1))) =
+    subst (λ left. specs.Sound placed (specs.first_columns order i) size left) (omega only known.loop-i-test.is) known.loop-i.invariant.sound in
+  let next = sound-next {𝓁} placed (specs.first_columns order i) size (size - (i + 1)) col old (grind making) (grind (making, old)) in
+  let new : known.borrow-deref_mut.new ≡ set placed col true = grind making in
+  let step : known.i.result ≡ suc i = grind auto in
+  record {
+    inside = grind auto;
+    sound = subst (λ n. specs.Sound known.borrow-deref_mut.new (specs.first_columns order n) size (size - n)) (sym step)
+      (subst (λ p. specs.Sound p (specs.first_columns order (suc i)) size (size - suc i)) (sym new) (subst (λ left. specs.Sound (set placed col true) (specs.first_columns order (suc i)) size left) (omega) next));
+  }
+
+pub ordered-is_order-returns : needs.ordered-is_order-returns-goal
+ordered-is_order-returns known = first-whole known.args.order.now known.args.size (grind auto)
+    (sound-whole {𝓁} known.loop-i.placed (specs.first_columns known.args.order.now known.args.size) known.args.size sound)
+  where
+    end : known.loop-i.i ≡ known.args.size
+    end = grind auto
+    sound : specs.Sound known.loop-i.placed (specs.first_columns known.args.order.now known.args.size) known.args.size 0
+    sound = subst (λ left. specs.Sound known.loop-i.placed (specs.first_columns known.args.order.now known.args.size) known.args.size left) (omega only end)
+      (subst (λ n. specs.Sound known.loop-i.placed (specs.first_columns known.args.order.now n) known.args.size (known.args.size - n)) end known.loop-i.invariant.sound)
+
+-- ---- The rest
+
+pub ordered-scattered-loop-i-preserved : needs.ordered-scattered-loop-i-preserved-goal
+ordered-scattered-loop-i-preserved known =
+  let i = known.loop-i.i in
+  let order = known.args.order.now in
+  let every = known.requires.every in
+  let old = known.loop-i.invariant in
+  let value = specs.item known.args.values.now i in
+  let col = specs.at order i in
+  let new : known.borrow-deref_mut.new ≡ set known.loop-i.output col value = grind making in
+  let low : i < length known.args.values.now = grind auto in
+  let inside : col < length known.loop-i.output = subst (λ n. col < n) (sym old.size) (every.1 i low) in
+  let step : known.i.result ≡ suc i = grind auto in
+  record {
+    inside = grind auto;
+    size = ap length new ∙ length-set known.loop-i.output col value ∙ old.size;
+    built = λ k less. ap (λ list. specs.item list (specs.at order k)) new ∙ elim (earlier k i (subst (λ n. k < n) step less)) [
+        | inl before ↦ get_or-set-ne known.loop-i.output col (specs.at order k) value specs.nought (λ is. every.2 k i before low (sym is)) ∙ old.built k before
+        | inr last ↦ ap (λ j. specs.item (set known.loop-i.output col value) (specs.at order j)) last
+            ∙ get_or-set_same known.loop-i.output col value specs.nought inside ∙ ap (specs.item known.args.values.now) (sym last)
+      ];
+  }
+
+pub ordered-arranged-returns-in-Err : needs.ordered-arranged-returns-in-Err-goal
+ordered-arranged-returns-in-Err known =
+  let every = known.requires.every in
+  let fine = below-all known.args.matrix.now.width known.args.order (λ k less. every.1 k (subst (λ n. k < n) every.0 less)) in
+  absurd (grind (auto, fine))
+
+pub ordered-impl-Sparse-factor_ordered-arranged-in-TooLarge-requires-clause-every : needs.ordered-impl-Sparse-factor_ordered-arranged-in-TooLarge-requires-clause-every-goal
+ordered-impl-Sparse-factor_ordered-arranged-in-TooLarge-requires-clause-every known =
+  subst (λ order. specs.Permutation order known.args.self.now.width) (sym known.natural_order.ensures.value) (subst (λ n. specs.Permutation (specs.first_numbers n) known.args.self.now.width) (sym known.cols.ensures.value) (numbers-whole known.args.self.now.width))

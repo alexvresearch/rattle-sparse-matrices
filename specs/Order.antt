@@ -1,0 +1,194 @@
+-- An order for the columns that keeps the factors small.
+from Prim.Native.Nat use ℕ, suc, zero, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.sparse.specs.Incomplete use columns_of
+from Rattle.sparse.specs.Rows use row
+from Rattle.sparse.specs.Shapes use at
+from Rattle.sparse.types use matrix-Sparse, order-Search
+from RattleGenerated.Prelude use None, Option, Some
+from native.Bool use eqb, ltb
+from native.List use get_or, length, set
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+abbrev pub ids_in : List (List ℕ) → ℕ → List ℕ
+ids_in lists i = get_or lists i []
+
+mod _ {A : Type 0} where
+  abbrev pub same_items : A → ℕ → List A
+  same_items value zero = []
+  same_items value (suc n) = value ∷ same_items value n
+
+abbrev pub not_yet : Bool
+not_yet = false
+
+abbrev pub is_dense : ℕ → ℕ → Bool
+is_dense count size = ltb size (((count - 16) / 10) * ((count - 16) / 10))
+
+abbrev pub is_fresh : List Bool → List ℕ → ℕ → ℕ → Bool
+is_fresh placed marks col stamp = ltb col (length placed) && ltb col (length marks) && not (get_or placed col true) && not (eqb (at marks col) stamp)
+
+abbrev pub Met : Type 0
+Met = List ℕ × List ℕ
+
+abbrev pub met_more : ℕ → Met → Met
+met_more col rest = (rest.0, col ∷ rest.1)
+
+abbrev pub met_then : List ℕ → Met → Met
+met_then cols rest = (rest.0, cols ++ rest.1)
+
+-- The marks after a row, and the columns that weren't met before.
+abbrev pub visit : List Bool → ℕ → List ℕ → List ℕ → Met
+visit placed stamp [] marks = (marks, [])
+visit placed stamp (col ∷ rest) marks =
+  cond (is_fresh placed marks col stamp) (met_more col (visit placed stamp rest (set marks col stamp))) (visit placed stamp rest marks)
+
+abbrev pub reached : List (List ℕ) → List Bool → ℕ → List ℕ → List ℕ → Met
+reached rows placed stamp [] marks = (marks, [])
+reached rows placed stamp (id ∷ ids) marks =
+  met_then (visit placed stamp (ids_in rows id) marks).1 (reached rows placed stamp ids (visit placed stamp (ids_in rows id) marks).0)
+
+abbrev pub add_one : ℕ → ℕ → List (List ℕ) → List (List ℕ)
+add_one id col lists = cond (ltb col (length lists)) (set lists col (ids_in lists col ++ [ id ])) lists
+
+abbrev pub add_to : ℕ → List ℕ → List (List ℕ) → List (List ℕ)
+add_to id [] lists = lists
+add_to id (col ∷ cols) lists = add_to id cols (add_one id col lists)
+
+abbrev pub cleared : List ℕ → List (List ℕ) → List (List ℕ)
+cleared [] rows = rows
+cleared (id ∷ ids) rows = cleared ids (cond (ltb id (length rows)) (set rows id []) rows)
+
+abbrev pub living : List (List ℕ) → List ℕ → List ℕ
+living rows [] = []
+living rows (id ∷ ids) = cond (eqb (length (ids_in rows id)) 0) (living rows ids) (id ∷ living rows ids)
+
+mod _ {A : Type 0} where
+  -- Only a place that is there changes.
+  abbrev pub put_at : List A → ℕ → A → List A
+  put_at list i value = cond (ltb i (length list)) (set list i value) list
+
+abbrev pub next_stamp : ℕ → ℕ
+next_stamp stamp = (stamp + 1) % (2 ^ 64)
+
+abbrev pub score_put : order-Search → ℕ → ℕ → Met → order-Search
+score_put search col stamp met = record {
+  rows = search.rows; lists = search.lists; placed = search.placed; order = search.order;
+  scores = put_at search.scores col (length met.1);
+  marks = met.0;
+  stamp = stamp;
+}
+
+abbrev pub scored : order-Search → ℕ → order-Search
+scored search col =
+  score_put search col (next_stamp search.stamp) (reached search.rows search.placed (next_stamp search.stamp) (ids_in search.lists col) search.marks)
+
+abbrev pub relisted : order-Search → ℕ → List ℕ → order-Search
+relisted search col ids = record {
+  rows = search.rows; scores = search.scores; placed = search.placed; order = search.order; marks = search.marks; stamp = search.stamp;
+  lists = put_at search.lists col ids;
+}
+
+abbrev pub renewed : ℕ → order-Search → ℕ → order-Search
+renewed id search col = scored (relisted search col (living search.rows (ids_in search.lists col) ++ [ id ])) col
+
+abbrev pub all_renewed : ℕ → List ℕ → order-Search → order-Search
+all_renewed id [] search = search
+all_renewed id (col ∷ cols) search = all_renewed id cols (renewed id search col)
+
+-- The column has its place, and its rows are one.
+abbrev pub joined_start : order-Search → ℕ → List Bool → Met → order-Search
+joined_start search best placed met = record {
+  rows = cleared (ids_in search.lists best) search.rows ++ [ met.1 ];
+  lists = search.lists; scores = search.scores;
+  placed = placed;
+  marks = met.0;
+  stamp = next_stamp search.stamp;
+  order = search.order ++ [ best ];
+}
+
+abbrev pub joined_rows : order-Search → ℕ → List Bool → Met → order-Search
+joined_rows search best placed met = all_renewed (length search.rows) met.1 (joined_start search best placed met)
+
+abbrev pub placed_next : order-Search → ℕ → order-Search
+placed_next search best = joined_rows search best (put_at search.placed best true)
+  (reached search.rows (put_at search.placed best true) (next_stamp search.stamp) (ids_in search.lists best) search.marks)
+
+abbrev pub closer : List ℕ → Option ℕ → ℕ → Option ℕ
+closer scores None col = Some col
+closer scores (Some other) col = cond (ltb (at scores col) (at scores other)) (Some col) (Some other)
+
+-- The first column with the lowest score, of the first ones without a place.
+abbrev pub lowest : List ℕ → List Bool → ℕ → Option ℕ
+lowest scores placed zero = None
+lowest scores placed (suc col) = cond (get_or placed col true) (lowest scores placed col) (closer scores (lowest scores placed col) col)
+
+abbrev pub Sets : Type 0
+Sets = List (List ℕ) × List (List ℕ)
+
+abbrev pub with_row : Sets → List ℕ → Bool → Sets
+with_row sets cols dense = cond dense sets (sets.0 ++ [ cols ], add_to (length sets.0) cols sets.1)
+
+abbrev pub first_sets : matrix-Sparse → ℕ → Sets
+first_sets matrix zero = ([], same_items [] matrix.width)
+first_sets matrix (suc i) = with_row (first_sets matrix i) (columns_of (row matrix i)) (is_dense (length (row matrix i)) matrix.width)
+
+abbrev pub unscored : Sets → ℕ → order-Search
+unscored sets size = record {
+  rows = sets.0; lists = sets.1; scores = same_items 0 size; placed = same_items not_yet size; marks = same_items 0 size; stamp = 0; order = [];
+}
+
+abbrev pub first_scores : order-Search → ℕ → order-Search
+first_scores search zero = search
+first_scores search (suc col) = scored (first_scores search col) col
+
+abbrev pub search_begun : matrix-Sparse → order-Search
+search_begun matrix = first_scores (unscored (first_sets matrix (length matrix.ends)) matrix.width) matrix.width
+
+abbrev pub search_next : (order-Search → order-Search) → order-Search → Option ℕ → order-Search
+search_next continue search None = search
+search_next continue search (Some best) = continue (placed_next search best)
+
+abbrev pub searched : ℕ → order-Search → order-Search
+searched zero search = search
+searched (suc left) search = search_next (searched left) search (lowest search.scores search.placed (length search.placed))
+
+abbrev pub column_order : matrix-Sparse → List ℕ
+column_order matrix = (searched matrix.width (search_begun matrix)).order
+
+-- Every number below `size` is in the list exactly once.
+abbrev pub Permutation : List ℕ → ℕ → Type 0
+Permutation order size = (length order ≡ size)
+  × ((k : ℕ) → k < size → at order k < size)
+  × ((j k : ℕ) → j < k → k < size → at order j ≡ at order k → ⊥)
+  × ((col : ℕ) → col < size → (k : ℕ) × (k < size) × (at order k ≡ col))
+
+-- ---- Finding out whether a list is an order
+
+-- How many of the first `n` columns have no place yet.
+abbrev pub waiting : List Bool → ℕ → ℕ
+waiting placed zero = 0
+waiting placed (suc n) = cond (get_or placed n true) (waiting placed n) (waiting placed n + 1)
+
+abbrev pub Found : List ℕ → ℕ → Type 0
+Found order col = (k : ℕ) × (k < length order) × (at order k ≡ col)
+
+-- The columns with a place are those in the order, each once.
+abbrev pub Sound : List Bool → List ℕ → ℕ → ℕ → Type 0
+Sound placed order size left = (length placed ≡ size) × (waiting placed size ≡ left) × (length order + left ≡ size)
+  × ((k : ℕ) → k < length order → at order k < size)
+  × ((k : ℕ) → k < length order → get_or placed (at order k) true ≡ true)
+  × ((j k : ℕ) → j < k → k < length order → at order j ≡ at order k → ⊥)
+  × ((col : ℕ) → col < size → get_or placed col true ≡ true → Found order col)
+
+abbrev pub Decides : Type 0 → Bool → Type 0
+Decides P true = P
+Decides P false = P → ⊥
+
+abbrev pub first_columns : List ℕ → ℕ → List ℕ
+first_columns order zero = []
+first_columns order (suc i) = first_columns order i ++ [ at order i ]
+
+abbrev pub first_numbers : ℕ → List ℕ
+first_numbers zero = []
+first_numbers (suc n) = first_numbers n ++ [ n ]

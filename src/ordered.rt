@@ -1,0 +1,130 @@
+//! Factors with the columns in an order that keeps them small.
+
+use crate::factor::{Factors, FillError};
+use crate::matrix::{Error, Sparse};
+
+ghost { from Prim.Native.Nat use ◌<◌ };
+ghost { from native.List use length };
+ghost { from std.Path use ◌≡◌ };
+
+/// The factors of a matrix whose columns were put in another order first. The
+/// solutions are in the order of the matrix itself.
+#[derive(Clone, Debug, Drop, PartialEq)]
+pub struct OrderedFactors {
+    factors: Factors,
+    order: Vec<usize>,
+    ghost every: { specs.Permutation order factors.upper.width },
+}
+
+/// Whether every number below `size` is in the list exactly once.
+fn is_order(order: &[usize], size: usize) -> bool
+    ensures { specs.Decides (specs.Permutation order.now size) result }
+{
+    if order.len() != size { return false; }
+    let mut placed = vec![false; size];
+    let mut i = 0usize;
+    while i < size {
+        let col = order[i];
+        if col >= size { return false; }
+        if placed[col] { return false; }
+        placed[col] = true;
+        i += 1;
+    }
+    true
+}
+
+/// The columns as they are.
+fn natural_order(size: usize) -> Vec<usize>
+    ensures { result ≡ specs.first_numbers size }
+{
+    let mut output = Vec::with_capacity(size);
+    let mut i = 0usize;
+    while i < size {
+        output.push(i);
+        i += 1;
+    }
+    output
+}
+
+/// Put each value at the place that the order names.
+fn scattered(order: &[usize], values: &[f64]) -> Vec<f64>
+    requires every { specs.Permutation order.now (length values.now) }
+    ensures { specs.Scattered order.now values.now result }
+{
+    let mut output = vec![0.0f64; values.len()];
+    let mut i = 0usize;
+    while i < values.len() {
+        output[order[i]] = values[i];
+        i += 1;
+    }
+    output
+}
+
+fn arranged(matrix: &Sparse, order: Vec<usize>, most: usize) -> Result<OrderedFactors, FillError>
+    requires every { specs.Permutation «order» matrix.now.width }
+    ensures { specs.InOrder matrix.now «order» most result }
+{
+    let turned = match matrix.gather_cols(&order) { Ok(turned) => turned, Err(error) => { return Err(FillError::Failed(error)); } };
+    match turned.factor_within(most) {
+        Ok(factors) => Ok(OrderedFactors { factors, order }),
+        Err(error) => Err(error),
+    }
+}
+
+impl Sparse {
+    /// Take a square matrix apart with its columns in this order. The order must
+    /// have every column once, or it gives `Error::Layout`. The factors keep at
+    /// most `most` numbers.
+    pub fn factor_in_order(&self, order: &[usize], most: usize) -> Result<OrderedFactors, FillError>
+        ensures { specs.TakenInOrder self.now order.now most result }
+    {
+        if !is_order(order, self.cols()) { return Err(FillError::Failed(Error::Layout)); }
+        let mut copy = Vec::with_capacity(order.len());
+        for col in order { copy.push(*col); }
+        arranged(self, copy, most)
+    }
+
+    /// Take a square matrix apart with the columns in the order that
+    /// `column_order` finds. If the factors would keep more than `most` numbers,
+    /// try the order of the matrix too.
+    pub fn factor_ordered(&self, most: usize) -> Result<OrderedFactors, FillError>
+        ensures { specs.TakenOrdered self.now most result }
+    {
+        match arranged(self, self.column_order(), most) {
+            Err(FillError::TooLarge) => arranged(self, natural_order(self.cols()), most),
+            Err(FillError::Failed(error)) => Err(FillError::Failed(error)),
+            Ok(factors) => Ok(factors),
+        }
+    }
+}
+
+impl OrderedFactors {
+    /// How many rows and columns the matrix had.
+    pub fn size(&self) -> usize
+        ensures { result ≡ self.now.factors.upper.width }
+    {
+        self.factors.size()
+    }
+
+    /// How many numbers the factors keep.
+    pub fn count(&self) -> usize
+        ensures { result ≡ specs.capped (length self.now.factors.upper.entries) (length self.now.factors.steps) }
+    {
+        self.factors.count()
+    }
+
+    /// Which column of the matrix came first, which one second and so on.
+    pub fn order(&self) -> &[usize]
+        ensures { result.now ≡ self.now.order }
+    {
+        &self.order
+    }
+
+    /// A nonfinite solution gives `Error::NonFinite`.
+    pub fn solve(&self, right: &[f64]) -> Result<Vec<f64>, Error>
+        ensures { specs.SolvedInOrder self.now right.now result }
+    {
+        let values = self.factors.solve(right)?;
+        Ok(scattered(&self.order, &values))
+    }
+}

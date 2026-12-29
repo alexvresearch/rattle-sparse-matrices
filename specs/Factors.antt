@@ -1,5 +1,5 @@
 -- Elimination with sparse rows, and triangles.
-from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌^◌
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌≤◌, ◌^◌
 from Rattle.core.specs.Numbers.F64 use abs
 from Rattle.core.specs.Numbers.F64.Plain use is_finite
 from Rattle.sparse.specs.Numbers use item, minus, nought, one, over, times
@@ -7,7 +7,7 @@ from Rattle.sparse.specs.Rows use Is, Row, below, combine, rises, row
 from Rattle.sparse.specs.Shapes use needs
 from Rattle.sparse.specs.Solving use finite, square_fits
 from Rattle.sparse.specs.Vectors use Answers, cell
-from Rattle.sparse.types use factor-Factors, matrix-Error, matrix-Sparse
+from Rattle.sparse.types use factor-Factors, factor-FillError, matrix-Error, matrix-Sparse
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
 from RattleIeee.Compare use eq, lt
 from RattleIeee.Float use Float
@@ -203,6 +203,45 @@ Factored matrix (Ok factors) = (factor_fault matrix ≡ None)
   × (factors.pivots ≡ pivots_of matrix matrix.width) × (factors.steps ≡ steps_of matrix matrix.width)
 Factored matrix (Err error) = factor_fault matrix ≡ Some error
 
+abbrev pub capped : ℕ → ℕ → ℕ
+capped a b = cond (ltb (a + b) (2 ^ 64)) (a + b) (2 ^ 64 - 1)
+
+-- ---- A limit for the factors
+
+-- How many entries the first pivot lines have.
+abbrev pub upper_count : matrix-Sparse → ℕ → ℕ
+upper_count matrix zero = 0
+upper_count matrix (suc k) = upper_count matrix k + length (pivot_line matrix k).1
+
+-- How many numbers the factors keep after `k` columns.
+abbrev pub fill_count : matrix-Sparse → ℕ → ℕ
+fill_count matrix k = capped (upper_count matrix k) (length (steps_of matrix k))
+
+abbrev pub failed : Option matrix-Error → Option factor-FillError
+failed None = None
+failed (Some error) = Some (factor-FillError.Failed error)
+
+abbrev pub first_fill : Option factor-FillError → Option factor-FillError → Option factor-FillError
+first_fill (Some error) other = Some error
+first_fill None other = other
+
+abbrev pub over_most : ℕ → ℕ → Option factor-FillError
+over_most count most = cond (ltb most count) (Some factor-FillError.TooLarge) None
+
+abbrev pub fill_faults : matrix-Sparse → ℕ → ℕ → Option factor-FillError
+fill_faults matrix most zero = None
+fill_faults matrix most (suc k) =
+  first_fill (fill_faults matrix most k) (first_fill (failed (pivot_fault (head (pivot_line matrix k).1))) (over_most (fill_count matrix (suc k)) most))
+
+abbrev pub fill_fault : matrix-Sparse → ℕ → Option factor-FillError
+fill_fault matrix most = cond (eqb (length matrix.ends) matrix.width) (fill_faults matrix most matrix.width) (Some (factor-FillError.Failed matrix-Error.Shape))
+
+-- The first thing that goes wrong, or the factors and that they fit.
+abbrev pub FactoredWithin : matrix-Sparse → ℕ → Result factor-Factors factor-FillError → Type 0
+FactoredWithin matrix most (Ok factors) = (fill_fault matrix most ≡ None) × Factored matrix (Ok factors)
+  × (capped (length factors.upper.entries) (length factors.steps) ≤ most)
+FactoredWithin matrix most (Err error) = fill_fault matrix most ≡ Some error
+
 -- ---- Solving with the factors
 
 abbrev pub after_steps : List (ℕ × ℕ × Float) → List Float → List Float
@@ -232,6 +271,3 @@ SolvedBy (Err error) right result = result ≡ Err error
 -- Some factors of the matrix give this result.
 abbrev pub Solves : matrix-Sparse → List Float → Result (List Float) matrix-Error → Type 0
 Solves matrix right result = (factors : Result factor-Factors matrix-Error) × Factored matrix factors × SolvedBy factors right result
-
-abbrev pub capped : ℕ → ℕ → ℕ
-capped a b = cond (ltb (a + b) (2 ^ 64)) (a + b) (2 ^ 64 - 1)

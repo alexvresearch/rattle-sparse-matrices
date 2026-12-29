@@ -1,0 +1,218 @@
+//! Factors in another column order: the order itself, the limit, the solutions
+//! and what can't be taken apart.
+
+use sparse::{Error, FillError, Sparse};
+
+#[derive(Drop)]
+struct Dice { seed: u64 }
+
+impl Dice {
+    fn next(&mut self, below: usize) -> usize {
+        self.seed = self.seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        ((self.seed >> 33) as usize) % below
+    }
+    fn number(&mut self) -> f64 { (self.next(2001) as f64 - 1000.0) / 250.0 }
+}
+
+fn grid(side: usize) -> Sparse {
+    let mut items = Vec::new();
+    for y in 0..side {
+        for x in 0..side {
+            let i = y * side + x;
+            items.push((i, i, 4.0));
+            if x > 0 { items.push((i, i - 1, -1.8)); }
+            if x + 1 < side { items.push((i, i + 1, -0.2)); }
+            if y > 0 { items.push((i, i - side, -1.0)); }
+            if y + 1 < side { items.push((i, i + side, -1.0)); }
+        }
+    }
+    Sparse::from_triplets(side * side, side * side, &items).unwrap()
+}
+
+fn arrow(size: usize) -> Sparse {
+    let mut items = Vec::new();
+    for i in 0..size {
+        items.push((i, i, 3.0));
+        if i > 0 { items.push((0, i, 0.01)); items.push((i, 0, 0.01)); }
+    }
+    Sparse::from_triplets(size, size, &items).unwrap()
+}
+
+/// Every column once.
+fn whole(order: &[usize], size: usize) {
+    assert_eq!(order.len(), size);
+    let mut seen = vec![false; size];
+    for col in order { assert!(!seen[*col]); seen[*col] = true; }
+}
+
+/// The same order, with sets and no shortcuts.
+fn plain_order(matrix: &Sparse) -> Vec<usize> {
+    let size = matrix.cols();
+    let mut rows: Vec<Vec<bool>> = Vec::new();
+    for i in 0..matrix.rows() {
+        let row = matrix.row(i);
+        let over = if row.len() > 16 { (row.len() - 16) / 10 } else { 0 };
+        if over * over > size { continue; }
+        let mut flags = vec![false; size];
+        for (col, _) in row { flags[*col] = true; }
+        rows.push(flags);
+    }
+    let mut placed = vec![false; size];
+    let mut order = Vec::new();
+    for _ in 0..size {
+        let mut best = size;
+        let mut least = 0usize;
+        for col in 0..size {
+            if placed[col] { continue; }
+            let mut count = 0usize;
+            for other in 0..size {
+                if placed[other] { continue; }
+                let mut meet = false;
+                for row in &rows { if row[col] && row[other] { meet = true; } }
+                if meet { count += 1; }
+            }
+            if best == size || count < least { best = col; least = count; }
+        }
+        placed[best] = true;
+        order.push(best);
+        let mut joined = vec![false; size];
+        let mut rest = Vec::new();
+        for row in &rows {
+            if row[best] { for col in 0..size { if row[col] && !placed[col] { joined[col] = true; } } }
+            else { rest.push(row.clone()); }
+        }
+        rest.push(joined);
+        rows = rest;
+    }
+    order
+}
+
+fn orders() {
+    let mut dice = Dice { seed: 11 };
+    for _ in 0..300 {
+        let rows = dice.next(14);
+        let size = 1 + dice.next(14);
+        let mut items = Vec::new();
+        if rows > 0 { for _ in 0..dice.next(40) { items.push((dice.next(rows), dice.next(size), 1.0)); } }
+        let matrix = Sparse::from_triplets(rows, size, &items).unwrap();
+        let order = matrix.column_order();
+        whole(&order, size);
+        assert_eq!(order, plain_order(&matrix));
+        assert_eq!(order, matrix.column_order());
+    }
+    assert!(Sparse::empty(3, 0).column_order().is_empty());
+    assert_eq!(Sparse::empty(0, 3).column_order(), vec![0, 1, 2]);
+    // A full row says nothing, so it doesn't count.
+    let mut items = Vec::new();
+    for i in 0..400usize { items.push((0, i, 1.0)); items.push((i, i, 5.0)); if i % 2 == 1 { items.push((i, i - 1, 1.0)); } }
+    let long = Sparse::from_triplets(400, 400, &items).unwrap();
+    assert_eq!(long.column_order()[0], 0);
+    whole(&long.column_order(), 400);
+}
+
+fn smaller() {
+    // SciPy 1.18.1 keeps 71770 with MMD_ATA and 73600 with COLAMD.
+    let matrix = grid(40);
+    let natural = matrix.factor().unwrap().count();
+    let ordered = matrix.factor_ordered(usize::MAX).unwrap();
+    println!("grid 40 x 40: {} in the order of the matrix, {} ordered", natural, ordered.count());
+    assert!(ordered.count() < 70000 && natural > 120000);
+    assert_eq!(ordered.order(), &matrix.column_order()[..]);
+    assert_eq!(ordered.size(), 1600);
+
+    let matrix = arrow(200);
+    assert_eq!(matrix.factor().unwrap().count(), 40000);
+    assert_eq!(matrix.factor_ordered(600).unwrap().count(), 598);
+}
+
+fn limits() {
+    let matrix = grid(12);
+    let count = matrix.factor().unwrap().count();
+    assert_eq!(matrix.factor_within(count).unwrap(), matrix.factor().unwrap());
+    assert_eq!(matrix.factor_within(count - 1), Err(FillError::TooLarge));
+    assert_eq!(matrix.factor_within(0), Err(FillError::TooLarge));
+    assert_eq!(Sparse::empty(0, 0).factor_within(0).unwrap().count(), 0);
+
+    // The first zero pivot comes before the limit, or after it.
+    let singular = Sparse::from_dense(3, 3, &[1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0]).unwrap();
+    assert_eq!(singular.factor_within(100), Err(FillError::Failed(Error::Singular)));
+    assert_eq!(singular.factor_within(3), Err(FillError::TooLarge));
+
+    // Here the ordered factors are the larger ones, and the other order fits.
+    let mut dice = Dice { seed: 3 };
+    let mut fell = 0;
+    for _ in 0..400 {
+        let size = 3 + dice.next(9);
+        let mut items = Vec::new();
+        for i in 0..size { items.push((i, i, 20.0)); for _ in 0..2 { items.push((i, dice.next(size), dice.number())); } }
+        let matrix = Sparse::from_triplets(size, size, &items).unwrap();
+        let mut own = Vec::new();
+        for i in 0..size { own.push(i); }
+        let natural = matrix.factor().unwrap().count();
+        let ordered = matrix.factor_in_order(&matrix.column_order(), usize::MAX).unwrap().count();
+        let least = if natural < ordered { natural } else { ordered };
+        assert_eq!(matrix.factor_ordered(least - 1), Err(FillError::TooLarge));
+        let found = matrix.factor_ordered(least).unwrap();
+        assert_eq!(found.count(), least);
+        if natural < ordered { fell += 1; assert_eq!(found.order(), &own[..]); }
+        else { assert_eq!(found.order(), &matrix.column_order()[..]); }
+    }
+    println!("the order of the matrix was the better one {} times of 400", fell);
+    assert!(fell > 0);
+}
+
+fn solutions() {
+    let mut dice = Dice { seed: 7 };
+    for _ in 0..500 {
+        let size = 1 + dice.next(20);
+        let mut items = Vec::new();
+        for i in 0..size { items.push((i, i, 12.0 + dice.number())); for _ in 0..2 { items.push((i, dice.next(size), dice.number())); } }
+        let matrix = Sparse::from_triplets(size, size, &items).unwrap();
+        let mut right = Vec::new();
+        for _ in 0..size { right.push(dice.number()); }
+        // Any order gives the same solution.
+        let mut order = Vec::new();
+        for i in 0..size { order.push(i); }
+        for i in 0..size { let j = dice.next(size); order.swap(i, j); }
+        let plain = matrix.solve(&right).unwrap();
+        for factors in [matrix.factor_ordered(usize::MAX).unwrap(), matrix.factor_in_order(&order, usize::MAX).unwrap()] {
+            let values = factors.solve(&right).unwrap();
+            let product = matrix.apply(&values).unwrap();
+            for i in 0..size {
+                assert!((values[i] - plain[i]).abs() < 1e-12);
+                assert!((product[i] - right[i]).abs() < 1e-12);
+            }
+            assert_eq!(factors.clone().solve(&right).unwrap(), values);
+        }
+        assert_eq!(matrix.factor_in_order(&order, usize::MAX).unwrap().order(), &order[..]);
+    }
+}
+
+fn refusals() {
+    let matrix = grid(2);
+    let bad = Err(FillError::Failed(Error::Layout));
+    assert_eq!(matrix.factor_in_order(&[0, 1, 2], 100), bad);
+    assert_eq!(matrix.factor_in_order(&[0, 1, 2, 4], 100), bad);
+    assert_eq!(matrix.factor_in_order(&[0, 1, 2, 1], 100), bad);
+    assert_eq!(matrix.factor_in_order(&[0, 1, 2, 3, 3], 100), bad);
+    assert_eq!(Sparse::empty(2, 3).factor_ordered(100), Err(FillError::Failed(Error::Shape)));
+    assert_eq!(Sparse::empty(2, 2).factor_ordered(100), Err(FillError::Failed(Error::Singular)));
+    assert_eq!(Sparse::from_diagonal(&[1.0, f64::NAN]).factor_ordered(100), Err(FillError::Failed(Error::NonFinite)));
+    let factors = matrix.factor_ordered(100).unwrap();
+    assert_eq!(factors.solve(&[1.0]), Err(Error::Shape));
+    assert_eq!(factors.solve(&[1.0, f64::INFINITY, 0.0, 0.0]), Err(Error::NonFinite));
+    assert!(factors.solve(&[1.0, 2.0, 3.0, 4.0]).is_ok());
+    assert!(Sparse::empty(0, 0).factor_ordered(0).unwrap().solve(&[]).unwrap().is_empty());
+}
+
+fn main() {
+    orders();
+    println!("orders ok");
+    smaller();
+    limits();
+    println!("limits ok");
+    solutions();
+    println!("solutions ok");
+    refusals();
+    println!("ordered factors ok");
+}

@@ -801,8 +801,8 @@ factor-impl-Sparse-solve_lower = record {
   };
 }
 
-abbrev pub factor-impl-Sparse-factor : goal.factor-impl-Sparse-factor-given {0}
-factor-impl-Sparse-factor = record {
+abbrev pub factor-impl-Sparse-factor_within : goal.factor-impl-Sparse-factor_within-given {0}
+factor-impl-Sparse-factor_within = record {
   loop-i-measure = λ now. now.size - now.i;
   loop-i = λ now. record {
     inside : now.i ≤ now.size;
@@ -815,6 +815,9 @@ factor-impl-Sparse-factor = record {
     size : length now.shelves ≡ now.size;
     shelves : (c : ℕ) → now.k ≤ c → c < now.size → specs.shelf_at now.shelves c ≡ specs.shelves_before now.self.now now.k c;
     fine : specs.steps_fault now.self.now now.k ≡ None;
+    fits : specs.fill_faults now.self.now now.most now.k ≡ None;
+    low : specs.fill_count now.self.now now.k ≤ now.most;
+    count : length now.entries ≡ specs.upper_count now.self.now now.k;
     pivots : now.pivots ≡ specs.pivots_of now.self.now now.k;
     steps : now.steps ≡ specs.steps_of now.self.now now.k;
     built : specs.Built now.ends now.entries (λ k. (specs.pivot_line now.self.now k).1) now.k;
@@ -1323,3 +1326,108 @@ report-refined = record {
   loop-turn = λ now. specs.refined now.system.now now.help.now now.method now.right.now now.target now.rounds now.turn now.place
     ≡ specs.refined now.system.now now.help.now now.method now.right.now now.target now.rounds now.rounds now.args.start;
 }
+
+-- ---- An order for the columns
+
+abbrev pub order-visit : goal.order-visit-given {0}
+order-visit = record {
+  loop-col = λ now. record {
+    marks : (specs.visit now.placed.now now.stamp now.col-iterator now.marks.old).0 ≡ (specs.visit now.placed.now now.stamp now.row.now now.args.marks.old).0;
+    output : now.output.old ++ (specs.visit now.placed.now now.stamp now.col-iterator now.marks.old).1
+      ≡ now.args.output.old ++ (specs.visit now.placed.now now.stamp now.row.now now.args.marks.old).1;
+  };
+}
+
+abbrev pub order-reached : goal.order-reached-given {0}
+order-reached = record {
+  loop-id = λ now. record {
+    marks : (specs.reached now.rows.now now.placed.now now.stamp now.id-iterator now.marks.old).0 ≡ (specs.reached now.rows.now now.placed.now now.stamp now.ids.now now.args.marks.old).0;
+    output : now.output ++ (specs.reached now.rows.now now.placed.now now.stamp now.id-iterator now.marks.old).1
+      ≡ (specs.reached now.rows.now now.placed.now now.stamp now.ids.now now.args.marks.old).1;
+  };
+}
+
+abbrev pub order-add_to : goal.order-add_to-given {0}
+order-add_to = record { loop-col = λ now. specs.add_to now.id now.col-iterator now.lists.old ≡ specs.add_to now.id now.cols.now now.args.lists.old; }
+
+abbrev pub order-clear : goal.order-clear-given {0}
+order-clear = record { loop-id = λ now. specs.cleared now.id-iterator now.rows.old ≡ specs.cleared now.ids.now now.args.rows.old; }
+
+abbrev pub order-living : goal.order-living-given {0}
+order-living = record { loop-id = λ now. now.output ++ specs.living now.rows.now now.id-iterator ≡ specs.living now.rows.now now.ids.now; }
+
+abbrev pub order-columns_of : goal.order-columns_of-given {0}
+order-columns_of = record { loop-col = λ now. now.output ++ specs.columns_of now.col-iterator ≡ specs.columns_of now.row.now; }
+
+abbrev pub order-all_renewed : goal.order-all_renewed-given {0}
+order-all_renewed = record { loop-col = λ now. specs.all_renewed now.id now.col-iterator now.search ≡ specs.all_renewed now.id now.cols.now now.args.search; }
+
+abbrev pub order-taken : goal.order-taken-given {0}
+order-taken = record {
+  loop-id = λ now. now.ids ++ now.id-iterator ≡ specs.ids_in now.search.lists now.best;
+  loop-col = λ now. now.row ++ now.col-iterator ≡ now.joined;
+}
+
+abbrev pub order-lowest : goal.order-lowest-given {0}
+order-lowest = record {
+  loop-col-measure = λ now. length now.placed - now.col;
+  loop-col = λ now. record { inside : now.col ≤ length now.placed.now; same : now.best ≡ specs.lowest now.scores.now now.placed.now now.col; };
+}
+
+abbrev pub order-empty_lists : goal.order-empty_lists-given {0}
+order-empty_lists = record { loop-left-measure = λ now. now.left; loop-left = λ now. now.output ++ specs.same_items [] now.left ≡ specs.same_items [] now.size; }
+
+abbrev pub order-same_numbers : goal.order-same_numbers-given {0}
+order-same_numbers = record { loop-left-measure = λ now. now.left; loop-left = λ now. now.output ++ specs.same_items now.value now.left ≡ specs.same_items now.value now.size; }
+
+abbrev pub order-none_placed : goal.order-none_placed-given {0}
+order-none_placed = record { loop-left-measure = λ now. now.left; loop-left = λ now. now.output ++ specs.same_items false now.left ≡ specs.same_items false now.size; }
+
+abbrev pub order-begun : goal.order-begun-given {0}
+order-begun = record {
+  loop-i-measure = λ now. length now.matrix.ends - now.i;
+  loop-i = λ now. record {
+    inside : now.i ≤ length now.matrix.now.ends;
+    rows : now.rows ≡ (specs.first_sets now.matrix.now now.i).0;
+    lists : now.lists ≡ (specs.first_sets now.matrix.now now.i).1;
+  };
+  loop-col-measure = λ now. now.size - now.col;
+  loop-col = λ now. record {
+    inside : now.col ≤ now.size;
+    same : now.search ≡ specs.first_scores (specs.unscored (specs.first_sets now.matrix.now (length now.matrix.now.ends)) now.size) now.col;
+  };
+}
+
+abbrev pub order-impl-Sparse-column_order : goal.order-impl-Sparse-column_order-given {0}
+order-impl-Sparse-column_order = record {
+  loop-left-measure = λ now. now.left;
+  loop-left = λ now. specs.searched now.left now.search ≡ specs.searched now.self.now.width (specs.search_begun now.self.now);
+}
+
+abbrev pub ordered-is_order : goal.ordered-is_order-given {0}
+ordered-is_order = record {
+  loop-i-measure = λ now. now.size - now.i;
+  loop-i = λ now. record {
+    inside : now.i ≤ now.size;
+    sound : specs.Sound now.placed (specs.first_columns now.order.now now.i) now.size (now.size - now.i);
+  };
+}
+
+abbrev pub ordered-natural_order : goal.ordered-natural_order-given {0}
+ordered-natural_order = record {
+  loop-i-measure = λ now. now.size - now.i;
+  loop-i = λ now. record { inside : now.i ≤ now.size; same : now.output ≡ specs.first_numbers now.i; };
+}
+
+abbrev pub ordered-scattered : goal.ordered-scattered-given {0}
+ordered-scattered = record {
+  loop-i-measure = λ now. length now.values - now.i;
+  loop-i = λ now. record {
+    inside : now.i ≤ length now.values.now;
+    size : length now.output ≡ length now.values.now;
+    built : (k : ℕ) → k < now.i → specs.item now.output (specs.at now.order.now k) ≡ specs.item now.values.now k;
+  };
+}
+
+abbrev pub ordered-impl-Sparse-factor_in_order : goal.ordered-impl-Sparse-factor_in_order-given {0}
+ordered-impl-Sparse-factor_in_order = record { loop-col = λ now. now.copy ++ now.col-iterator ≡ now.order.now; }

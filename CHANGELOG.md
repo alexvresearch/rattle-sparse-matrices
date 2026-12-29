@@ -2,6 +2,10 @@
 
 ## Unreleased (main)
 
+- Take a matrix apart with its columns in [another order](docs/README.md#smaller-factors),
+  so that the factors stay smaller, and set a limit for them. The order is proved to have
+  each column once, and the solution to be in the order of the matrix.
+
 - Solve with [a report](docs/README.md#reports-that-check-the-answer) that computes the
   error again from the answer. It is proved to say `Settled` exactly when that error is
   small enough. There is one for conjugate gradients, BiCGSTAB, least squares and

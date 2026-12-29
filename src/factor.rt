@@ -25,6 +25,15 @@ pub struct Factors {
     ghost steps_inside: { specs.steps_inside upper.width steps ≡ true },
 }
 
+/// Why there are no factors within a limit.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum FillError {
+    /// The factors would keep more numbers than the limit.
+    TooLarge,
+    /// The matrix itself can't be taken apart.
+    Failed(Error),
+}
+
 /// The value of the first entry, or zero.
 fn head(row: &[(usize, f64)]) -> f64
     ensures { result ≡ specs.head row.now }
@@ -154,6 +163,12 @@ pub(crate) fn reversed(items: &[f64]) -> Vec<f64>
     output
 }
 
+fn sum_capped(a: usize, b: usize) -> usize
+    ensures { result ≡ specs.capped a b }
+{
+    a.saturating_add(b)
+}
+
 impl Sparse {
     /// Solve with the entries on the diagonal and to its right. Others are
     /// left out. A zero on the diagonal gives `Error::Singular`. A nonfinite
@@ -212,7 +227,19 @@ impl Sparse {
     pub fn factor(&self) -> Result<Factors, Error>
         ensures { specs.Factored self.now result }
     {
-        if self.rows() != self.width { return Err(Error::Shape); }
+        match self.factor_within(usize::MAX) {
+            Ok(factors) => Ok(factors),
+            Err(FillError::Failed(error)) => Err(error),
+            Err(FillError::TooLarge) => Err(Error::Shape),
+        }
+    }
+
+    /// The same as `factor`, but give up once the factors keep more than `most`
+    /// numbers. `Factors::count` is that number for a result.
+    pub fn factor_within(&self, most: usize) -> Result<Factors, FillError>
+        ensures { specs.FactoredWithin self.now most result }
+    {
+        if self.rows() != self.width { return Err(FillError::Failed(Error::Shape)); }
         let size = self.width;
         let mut shelves = no_shelves(size);
         let mut i = 0usize;
@@ -230,14 +257,15 @@ impl Sparse {
         while k < size {
             let lines = take_shelf(&mut shelves, k);
             let best = strongest(&lines);
-            let Some(pivot) = lines.get(best) else { return Err(Error::Singular); };
+            let Some(pivot) = lines.get(best) else { return Err(FillError::Failed(Error::Singular)); };
             let value = head(&pivot.1);
-            if !value.is_finite() { return Err(Error::NonFinite); }
-            if value == 0.0 { return Err(Error::Singular); }
+            if !value.is_finite() { return Err(FillError::Failed(Error::NonFinite)); }
+            if value == 0.0 { return Err(FillError::Failed(Error::Singular)); }
             sweep(&lines, best, pivot, &mut shelves, &mut steps);
             copy(&pivot.1, &mut entries);
             ends.push(entries.len());
             pivots.push(pivot.0);
+            if sum_capped(entries.len(), steps.len()) > most { return Err(FillError::TooLarge); }
             k += 1;
         }
         Ok(Factors { upper: Sparse { width: size, ends, finite: all_finite(&entries), entries }, pivots, steps })

@@ -478,6 +478,7 @@ weights independently.
 `solve` gives an answer or an error. It fills in cells on the way, so a large
 grid can need far more memory than the matrix. `Factors::count` tells how much.
 A plate of 40 × 40 points has 7,840 entries, and its factors keep 126,478 numbers.
+[Another order of the columns](#smaller-factors) can bring that down.
 
 An almost singular matrix still gives an answer. It fits the equations, but a
 small change of the right side can change it a lot.
@@ -499,6 +500,37 @@ match factors.solve_block(&[2.0, 4.0, 4.0, 8.0], 2) {
 ```
 
 The error names the first column that fails. The factors stay usable after it.
+
+### Smaller factors
+
+How many numbers the factors keep depends on the order of the columns.
+`factor_ordered` finds one that mostly gives smaller factors, and never keeps more
+numbers than you allow:
+
+```rust
+match matrix.factor_ordered(10_000_000) {
+    Ok(factors) => println!("{:?} with {} numbers", factors.solve(&right), factors.count()),
+    Err(FillError::TooLarge) => println!("use a solver that works in rounds"),
+    Err(FillError::Failed(error)) => println!("{:?}", error),
+}
+```
+
+The solution is in the order of your matrix. If the factors are too large in the
+new order, it tries the order of the matrix as well.
+
+[This example](../examples/ordered.rt) takes a plate of heat apart in both ways:
+
+| Points | Numbers kept | With an order | Time | With an order |
+| ---: | ---: | ---: | ---: | ---: |
+| 400 | 15,638 | 10,502 | 1.0 ms | 3.5 ms |
+| 1,600 | 126,478 | 69,744 | 9.3 ms | 33 ms |
+| 6,400 | 1,017,758 | 445,088 | 134 ms | 369 ms |
+
+Finding the order takes longer than it saves here. It pays off when memory is short
+or when you solve for many right sides. `column_order` gives you the order alone, and
+`factor_in_order` takes any order you like, for example the one from an earlier
+matrix with the same cells. An order can also make the factors larger, so compare
+`count()`.
 
 ## Solvers that work in rounds
 

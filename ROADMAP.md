@@ -20,13 +20,12 @@ reference for what a sparse library covers.
 | Arithmetic | Sums, products, scaling, transposes, forward and transpose blocks | One thread |
 | Selecting | Rows and columns in any order, column ranges, joining, triangles | Use `gather_cols` for columns in any order |
 | Machine Learning | [Grouped ridge example](examples/learning/README.md) with sparse rows and a fitted vocabulary | One target is reloaded in memory. |
-| Direct solving | Elimination with row swaps, factors to use again, [several right sides](docs/README.md#several-right-sides) (unreleased) | Columns stay in order, so factors can fill up |
+| Direct solving | Elimination with row swaps, factors to use again, [several right sides](docs/README.md#several-right-sides), and [a column order with a limit](docs/README.md#smaller-factors) (both unreleased) | One right side at a time with a column order |
 | Solving in rounds | Conjugate gradients, BiCGSTAB, least squares. On `main` (unreleased): GMRES, [reports](docs/README.md#reports-that-check-the-answer) and [preconditioners](docs/README.md#fewer-rounds) | One right side at a time |
 
 ## Next
 
-1. A column order that keeps the factors small.
-2. The largest and smallest eigenvalues and singular values.
-3. More Matrix Market layouts.
-4. A comparison with SciPy's speed.
-5. Train more linear models on sparse rows and test prediction after a process restart.
+1. The largest and smallest eigenvalues and singular values.
+2. More Matrix Market layouts.
+3. A comparison with SciPy's speed.
+4. Train more linear models on sparse rows and test prediction after a process restart.

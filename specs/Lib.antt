@@ -40,3 +40,8 @@ pub from Rattle.sparse.specs.Incomplete use *
 
 pub mod Reports
 pub from Rattle.sparse.specs.Reports use *
+
+pub mod Order
+pub from Rattle.sparse.specs.Order use *
+pub mod Ordered
+pub from Rattle.sparse.specs.Ordered use *

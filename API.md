@@ -166,6 +166,28 @@ Solving with right side `[1, 1]` then gives `NonFinite`. `Sparse::solve`
 factors first, so a factorization error takes precedence over a wrong length
 on the right.
 
+### Factors in another column order
+
+| Call | Result |
+| --- | --- |
+| `column_order()` | The columns in the order of a minimum degree elimination. It is proved that each is there once. |
+| `factor_ordered(most)` | `OrderedFactors` in that order. If they are too large, in the order of the matrix. |
+| `factor_in_order(order, most)` | `OrderedFactors` in your order. |
+| `factor_within(most)` | `Factors`, the same as from `factor()`. |
+
+`most` is how many numbers the factors may keep. The order puts next the first of the
+columns whose rows have the fewest other columns between them. Rows with more than
+about `16 + 10 × √columns` entries don't count. The same matrix always gives the same
+order. The time to find it grows with the square of the number of columns.
+
+`OrderedFactors` has `solve(right)`, `size()`, `count()` and `order()`. The solution is
+in the order of the matrix. The error is a `FillError`:
+
+| Error | Reason |
+| --- | --- |
+| `TooLarge` | The factors would keep more than `most` numbers. |
+| `Failed(error)` | What `factor()` gives. `Layout` if `order` doesn't have every column once. |
+
 ### Solvers with a report
 
 | Call | For |

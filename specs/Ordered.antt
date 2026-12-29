@@ -1,0 +1,47 @@
+-- Factors with the columns in an order that keeps them small.
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.sparse.specs.Factors use FactoredWithin, factors_fault, solution
+from Rattle.sparse.specs.Numbers use item
+from Rattle.sparse.specs.Order use Permutation, column_order, first_numbers
+from Rattle.sparse.specs.Rows use Is, picked_cols, row
+from Rattle.sparse.specs.Shapes use at
+from Rattle.sparse.types use factor-FillError, matrix-Error, matrix-Sparse, ordered-OrderedFactors
+from RattleGenerated.Prelude use Err, None, Ok, Result, Some
+from RattleIeee.Float use Float
+from native.List use length
+from std.List use List
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+abbrev pub Scattered : List ℕ → List Float → List Float → Type 0
+Scattered order values result = (length result ≡ length values) × ((k : ℕ) → k < length values → item result (at order k) ≡ item values k)
+
+abbrev pub Ordered : Type 0
+Ordered = Result ordered-OrderedFactors factor-FillError
+
+abbrev pub OrderedWithin : matrix-Sparse → List ℕ → ℕ → Ordered → Type 0
+OrderedWithin turned order most (Ok found) = (found.order ≡ order) × FactoredWithin turned most (Ok found.factors)
+OrderedWithin turned order most (Err error) = FactoredWithin turned most (Err error)
+
+-- The matrix with its columns in this order was taken apart.
+abbrev pub InOrder : matrix-Sparse → List ℕ → ℕ → Ordered → Type 0
+InOrder matrix order most result = (turned : matrix-Sparse)
+  × Is (length matrix.ends) (length order) (λ i. picked_cols (row matrix i) 0 order) turned × OrderedWithin turned order most result
+
+abbrev pub TakenInOrder : matrix-Sparse → List ℕ → ℕ → Ordered → Type 0
+TakenInOrder matrix order most result = (Permutation order matrix.width × InOrder matrix order most result)
+  ⊎ ((Permutation order matrix.width → ⊥) × (result ≡ Err (factor-FillError.Failed matrix-Error.Layout)))
+
+-- After factors that are too large, the order of the matrix itself counts.
+abbrev pub OrElse : matrix-Sparse → ℕ → Ordered → Ordered → Type 0
+OrElse matrix most (Err factor-FillError.TooLarge) result = InOrder matrix (first_numbers matrix.width) most result
+OrElse matrix most (Err (factor-FillError.Failed error)) result = result ≡ Err (factor-FillError.Failed error)
+OrElse matrix most (Ok found) result = result ≡ Ok found
+
+abbrev pub TakenOrdered : matrix-Sparse → ℕ → Ordered → Type 0
+TakenOrdered matrix most result = (first : Ordered) × InOrder matrix (column_order matrix) most first × OrElse matrix most first result
+
+abbrev pub SolvedInOrder : ordered-OrderedFactors → List Float → Result (List Float) matrix-Error → Type 0
+SolvedInOrder found right (Ok list) = (factors_fault found.factors right ≡ None) × (length list ≡ found.factors.upper.width)
+  × ((k : ℕ) → k < found.factors.upper.width → item list (at found.order k) ≡ solution found.factors right k)
+SolvedInOrder found right (Err error) = factors_fault found.factors right ≡ Some error

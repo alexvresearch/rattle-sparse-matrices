@@ -1,0 +1,268 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Order {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.sparse.crate.needs {𝓁} as needs
+use Rattle.sparse.specs as specs
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.sparse.types use matrix-Sparse, order-Search
+from Rattle.sparse.specs use Found, Sound, waiting
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from RattleGenerated.Prelude use None, Option, Some
+from native.List use get_elem?-eq-get_or, get_or, get_or-append, get_or-eq_default, get_or-set-ne, get_or-set_same, length, length-append, length-set, set
+from native.Bool use ltb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌≡◌, ◌∙◌
+
+ruleset making = (auto, append-nil, append_assoc, get_elem?-eq-get_or)
+
+-- ---- Columns without a place
+
+waiting-kept : (placed : List Bool) (b : ℕ) (n : ℕ) → n ≤ b → waiting (set placed b true) n ≡ waiting placed n
+waiting-kept placed b zero low = refl
+waiting-kept placed b (suc n) low =
+  let rest = waiting-kept placed b n (omega only low) in
+  let same = get_or-set-ne placed b n true true (λ is. omega only (is, low)) in grind only (rest, same)
+
+waiting-less : (placed : List Bool) (b : ℕ) → b < length placed → get_or placed b true ≡ false
+  → (n : ℕ) → b < n → waiting placed n ≡ waiting (set placed b true) n + 1
+waiting-less placed b inside free zero low = absurd (omega only low)
+waiting-less placed b inside free (suc n) low = elim (split) [
+    | inl last ↦ (let rest = waiting-kept placed b n (omega only last) in let now = get_or-set_same placed b true true inside in grind only (rest, now, free, last))
+    | inr old ↦ (let rest = waiting-less placed b inside free n old in
+        let same = get_or-set-ne placed b n true true (λ is. omega only (is, old)) in grind only (rest, same))
+  ]
+  where
+    split : (n ≡ b) ⊎ (b < n)
+    split = omega only low
+
+none-waiting : (placed : List Bool) (n : ℕ) → waiting placed n ≡ 0 → (k : ℕ) → k < n → get_or placed k true ≡ true
+none-waiting placed zero none k less = absurd (omega only less)
+none-waiting placed (suc n) none k less = go (none-waiting placed n) (get_or placed n true) refl (omega only less)
+  where
+    go : (waiting placed n ≡ 0 → (k : ℕ) → k < n → get_or placed k true ≡ true) → (b : Bool) → get_or placed n true ≡ b
+      → (k ≡ n) ⊎ (k < n) → get_or placed k true ≡ true
+    go before true is (inl last) = ap (λ j. get_or placed j true) last ∙ is
+    go before true is (inr old) = before (grind only (is, none)) k old
+    go before false is _ = let never : waiting placed n + 1 ≡ 0 = grind only (is, none) in absurd (omega only never)
+
+-- ---- The next column
+
+abbrev Chosen : List Bool → ℕ → Option ℕ → Type 0
+Chosen placed n None = waiting placed n ≡ 0
+Chosen placed n (Some best) = (best < n) × (get_or placed best true ≡ false)
+
+closer-chosen : (scores : List ℕ) (placed : List Bool) (n : ℕ) → get_or placed n true ≡ false → (found : Option ℕ)
+  → Chosen placed n found → Chosen placed (suc n) (specs.closer scores found n)
+closer-chosen scores placed n free None _ = (omega, free)
+closer-chosen scores placed n free (Some other) known = go (ltb (specs.at scores n) (specs.at scores other))
+  where
+    go : (b : Bool) → Chosen placed (suc n) (cond b (Some n) (Some other))
+    go true = (omega, free)
+    go false = (omega only known.0, known.1)
+
+passed-chosen : (placed : List Bool) (n : ℕ) → get_or placed n true ≡ true → (found : Option ℕ) → Chosen placed n found → Chosen placed (suc n) found
+passed-chosen placed n is None none = grind only (is, none)
+passed-chosen placed n is (Some best) known = (omega only known.0, known.1)
+
+lowest-chosen : (scores : List ℕ) (placed : List Bool) (n : ℕ) → Chosen placed n (specs.lowest scores placed n)
+lowest-chosen scores placed zero = refl
+lowest-chosen scores placed (suc n) = go (lowest-chosen scores placed n) (get_or placed n true) refl
+  where
+    go : Chosen placed n (specs.lowest scores placed n) → (b : Bool) → get_or placed n true ≡ b
+      → Chosen placed (suc n) (cond b (specs.lowest scores placed n) (specs.closer scores (specs.lowest scores placed n) n))
+    go before true is = passed-chosen placed n is (specs.lowest scores placed n) before
+    go before false is = closer-chosen scores placed n is (specs.lowest scores placed n) before
+
+-- ---- Every column gets one place
+
+pub last-at : (order : List ℕ) (value : ℕ) → specs.at (order ++ [ value ]) (length order) ≡ value
+last-at [] value = refl
+last-at (_ ∷ order) value = last-at order value
+
+pub sound-next : (placed : List Bool) (order : List ℕ) (size left best : ℕ) → Sound placed order size (suc left)
+  → best < size → get_or placed best true ≡ false → Sound (set placed best true) (order ++ [ best ]) size left
+sound-next placed order size left best sound inside free =
+  (length-set placed best true ∙ sound.0, fewer, omega only (long, sound.2), within, marked, apart, found)
+  where
+    long : length (order ++ [ best ]) ≡ length order + 1
+    long = length-append order [ best ]
+    here : best < length placed
+    here = subst (λ n. best < n) (sym sound.0) inside
+    fewer : waiting (set placed best true) size ≡ left
+    fewer = let less = waiting-less placed best here free size inside in omega only (less, sound.1)
+    old : (k : ℕ) → k < length order → specs.at (order ++ [ best ]) k ≡ specs.at order k
+    old k less = get_or-append order [ best ] 0 k less
+    last : (k : ℕ) → k ≡ length order → specs.at (order ++ [ best ]) k ≡ best
+    last k is = ap (specs.at (order ++ [ best ])) is ∙ last-at order best
+    split : (k : ℕ) → k < length (order ++ [ best ]) → (k < length order) ⊎ (k ≡ length order)
+    split k less = omega only (less, long)
+    within : (k : ℕ) → k < length (order ++ [ best ]) → specs.at (order ++ [ best ]) k < size
+    within k less = elim (split k less) [
+        | inl low ↦ subst (λ c. c < size) (sym (old k low)) (sound.3 k low)
+        | inr is ↦ subst (λ c. c < size) (sym (last k is)) inside
+      ]
+    differs : (k : ℕ) → k < length order → best ≡ specs.at order k → ⊥
+    differs k low is = let one = sound.4 k low in grind only (one, free, is)
+    marked : (k : ℕ) → k < length (order ++ [ best ]) → get_or (set placed best true) (specs.at (order ++ [ best ]) k) true ≡ true
+    marked k less = elim (split k less) [
+        | inl low ↦ ap (λ c. get_or (set placed best true) c true) (old k low)
+            ∙ get_or-set-ne placed best (specs.at order k) true true (differs k low) ∙ sound.4 k low
+        | inr is ↦ ap (λ c. get_or (set placed best true) c true) (last k is) ∙ get_or-set_same placed best true true here
+      ]
+    apart : (j k : ℕ) → j < k → k < length (order ++ [ best ]) → specs.at (order ++ [ best ]) j ≡ specs.at (order ++ [ best ]) k → ⊥
+    apart j k less inside is = elim (split k inside) [
+        | inl low ↦ sound.5 j k less low (sym (old j (omega only (less, low))) ∙ is ∙ old k low)
+        | inr end ↦ differs j (omega only (less, end)) (sym (last k end) ∙ sym is ∙ old j (omega only (less, end)))
+      ]
+    found : (col : ℕ) → col < size → get_or (set placed best true) col true ≡ true → Found (order ++ [ best ]) col
+    found col less is = elim (same) [
+        | inl one ↦ (length order, omega only long, last (length order) refl ∙ one)
+        | inr other ↦ (let before = sound.6 col less (sym (get_or-set-ne placed best col true true other) ∙ is) in
+            (before.0, omega only (before.1, long), old before.0 before.1 ∙ before.2))
+      ]
+      where
+        same : (best ≡ col) ⊎ (best ≡ col → ⊥)
+        same = omega
+
+all_renewed-placed : (id : ℕ) (cols : List ℕ) (search : order-Search) → (specs.all_renewed id cols search).placed ≡ search.placed
+all_renewed-placed id [] search = refl
+all_renewed-placed id (col ∷ cols) search = all_renewed-placed id cols (specs.renewed id search col)
+
+all_renewed-order : (id : ℕ) (cols : List ℕ) (search : order-Search) → (specs.all_renewed id cols search).order ≡ search.order
+all_renewed-order id [] search = refl
+all_renewed-order id (col ∷ cols) search = all_renewed-order id cols (specs.renewed id search col)
+
+abbrev Next : order-Search → ℕ → order-Search
+Next search best = specs.joined_start search best (specs.put_at search.placed best true)
+  (specs.reached search.rows (specs.put_at search.placed best true) (specs.next_stamp search.stamp) (specs.ids_in search.lists best) search.marks)
+
+abbrev New : order-Search → ℕ → List ℕ
+New search best = (specs.reached search.rows (specs.put_at search.placed best true) (specs.next_stamp search.stamp) (specs.ids_in search.lists best) search.marks).1
+
+next-placed : (search : order-Search) (best : ℕ) → best < length search.placed → (specs.placed_next search best).placed ≡ set search.placed best true
+next-placed search best inside = all_renewed-placed (length search.rows) (New search best) (Next search best) ∙ put
+  where
+    put : specs.put_at search.placed best true ≡ set search.placed best true
+    put = grind only inside
+
+next-order : (search : order-Search) (best : ℕ) → (specs.placed_next search best).order ≡ search.order ++ [ best ]
+next-order search best = all_renewed-order (length search.rows) (New search best) (Next search best)
+
+abbrev Good : ℕ → order-Search → Type 0
+Good size search = Sound search.placed search.order size 0
+
+searched-sound : (left size : ℕ) (search : order-Search) → Sound search.placed search.order size left → Good size (specs.searched left search)
+searched-sound zero size search sound = sound
+searched-sound (suc left) size search sound = go (searched-sound left size) (specs.lowest search.scores search.placed (length search.placed))
+    (lowest-chosen search.scores search.placed (length search.placed))
+  where
+    go : ((next : order-Search) → Sound next.placed next.order size left → Good size (specs.searched left next)) → (found : Option ℕ)
+      → Chosen search.placed (length search.placed) found → Good size (specs.search_next (specs.searched left) search found)
+    go more None none = let never : waiting search.placed size ≡ 0 = subst (λ n. waiting search.placed n ≡ 0) sound.0 none in absurd (omega only (never, sound.1))
+    go more (Some best) known = more (specs.placed_next search best)
+      (subst (λ order. Sound (specs.placed_next search best).placed order size left) (sym (next-order search best))
+        (subst (λ placed. Sound placed (search.order ++ [ best ]) size left) (sym (next-placed search best known.0))
+          (sound-next search.placed search.order size left best sound (subst (λ n. best < n) sound.0 known.0) known.1)))
+
+items-length : (size : ℕ) → length (specs.same_items specs.not_yet size) ≡ size
+items-length zero = refl
+items-length (suc size) = ap suc (items-length size)
+
+items-at : (size k : ℕ) → k < size → get_or (specs.same_items specs.not_yet size) k true ≡ false
+items-at zero k less = absurd (omega only less)
+items-at (suc size) zero less = refl
+items-at (suc size) (suc k) less = items-at size k (omega only less)
+
+all-waiting : (placed : List Bool) (n : ℕ) → ((k : ℕ) → k < n → get_or placed k true ≡ false) → waiting placed n ≡ n
+all-waiting placed zero none = refl
+all-waiting placed (suc n) none =
+  let rest = all-waiting placed n (λ k less. none k (omega only less)) in let one = none n (omega) in grind only (rest, one)
+
+pub nothing-sound : (placed : List Bool) (size : ℕ) → length placed ≡ size → ((k : ℕ) → k < size → get_or placed k true ≡ false) → Sound placed [] size size
+nothing-sound placed size long none = (long, all-waiting placed size none, omega, (λ k less. absurd (omega only less)), (λ k less. absurd (omega only less)),
+  (λ j k _ less _. absurd (omega only less)), (λ col less is. absurd (let no-place = none col less in grind only (no-place, is))))
+
+first_scores-placed : (search : order-Search) (n : ℕ) → (specs.first_scores search n).placed ≡ search.placed
+first_scores-placed search zero = refl
+first_scores-placed search (suc n) = first_scores-placed search n
+
+first_scores-order : (search : order-Search) (n : ℕ) → (specs.first_scores search n).order ≡ search.order
+first_scores-order search zero = refl
+first_scores-order search (suc n) = first_scores-order search n
+
+begun-sound : (matrix : matrix-Sparse) → Sound (specs.search_begun matrix).placed (specs.search_begun matrix).order matrix.width matrix.width
+begun-sound matrix =
+  subst (λ order. Sound (specs.search_begun matrix).placed order size size) (sym (first_scores-order first size))
+    (subst (λ placed. Sound placed [] size size) (sym (first_scores-placed first size))
+      (nothing-sound (specs.same_items specs.not_yet size) size (items-length size) (items-at size)))
+  where
+    size : ℕ
+    size = matrix.width
+    first : order-Search
+    first = specs.unscored (specs.first_sets matrix (length matrix.ends)) matrix.width
+
+pub sound-whole : (placed : List Bool) (order : List ℕ) (size : ℕ) → Sound placed order size 0 → specs.Permutation order size
+sound-whole placed order size sound = (long, (λ k less. sound.3 k (inside k less)), (λ j k less low. sound.5 j k less (inside k low)),
+    (λ col less. let one = sound.6 col less (none-waiting placed size sound.1 col less) in (one.0, subst (λ n. one.0 < n) long one.1, one.2)))
+  where
+    long : length order ≡ size
+    long = omega only sound.2
+    inside : (k : ℕ) → k < size → k < length order
+    inside k less = subst (λ n. k < n) (sym long) less
+
+-- Each column is in the order once.
+pub order-whole : (matrix : matrix-Sparse) → specs.Permutation (specs.column_order matrix) matrix.width
+order-whole matrix = sound-whole last.placed last.order matrix.width (searched-sound matrix.width matrix.width (specs.search_begun matrix) (begun-sound matrix))
+  where
+    last : order-Search
+    last = specs.searched matrix.width (specs.search_begun matrix)
+
+-- ---- What the functions give
+
+pub order-list_in-returns : needs.order-list_in-returns-goal
+order-list_in-returns known = elim known.match-get.branch [
+    | inl way ↦ grind making
+    | inr way ↦ (let none : specs.ids_in known.args.lists.now known.args.i ≡ [] = get_or-eq_default known.args.lists.now [] (grind (auto, way.in-None.is)) in grind (auto, way.value-is, none))
+  ]
+
+pub order-score_at-returns : needs.order-score_at-returns-goal
+order-score_at-returns known = elim known.match-get.branch [
+    | inl way ↦ grind making
+    | inr way ↦ way.value-is ∙ sym (get_or-eq_default known.args.scores.now 0 (grind (auto, way.in-None.is)))
+  ]
+
+cleared-length : (ids : List ℕ) (rows : List (List ℕ)) → length (specs.cleared ids rows) ≡ length rows
+cleared-length [] rows = refl
+cleared-length (id ∷ ids) rows = cleared-length ids (cond (ltb id (length rows)) (set rows id []) rows) ∙ go (ltb id (length rows))
+  where
+    go : (b : Bool) → length (cond b (set rows id []) rows) ≡ length rows
+    go true = length-set rows id []
+    go false = refl
+
+pub order-taken-returns : needs.order-taken-returns-goal
+order-taken-returns known = all
+  where
+    ids : known.loop-id.ids ≡ specs.ids_in known.args.search.lists known.args.best
+    ids = grind making
+    row : known.loop-col.row ≡ known.reached-joined.result
+    row = grind making
+    placed : known.deref-4.result.now ≡ specs.put_at known.args.search.placed known.args.best true
+    placed = grind making
+    marks : known.borrow-reached.new ≡ (specs.reached known.args.search.rows (specs.put_at known.args.search.placed known.args.best true)
+      (specs.next_stamp known.args.search.stamp) (specs.ids_in known.args.search.lists known.args.best) known.args.search.marks).0
+    marks = grind (making, ids, placed)
+    joined : known.reached-joined.result ≡ (specs.reached known.args.search.rows (specs.put_at known.args.search.placed known.args.best true)
+      (specs.next_stamp known.args.search.stamp) (specs.ids_in known.args.search.lists known.args.best) known.args.search.marks).1
+    joined = grind (making, ids, placed)
+    all : known.all_renewed.result ≡ specs.placed_next known.args.search known.args.best
+    all =
+      let size = cleared-length (specs.ids_in known.args.search.lists known.args.best) known.args.search.rows in
+      grind (making, ids, row, placed, marks, joined, size)
+
+pub order-impl-Sparse-column_order-returns-clause-each : needs.order-impl-Sparse-column_order-returns-clause-each-goal
+order-impl-Sparse-column_order-returns-clause-each known =
+  subst (λ order. specs.Permutation order known.args.self.now.width) (sym same) (order-whole known.args.self.now)
+  where
+    same : known.loop-left.search.order ≡ specs.column_order known.args.self.now
+    same = grind auto

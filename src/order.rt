@@ -1,0 +1,248 @@
+//! An order for the columns that keeps the factors small.
+//!
+//! Elimination of a column joins all rows that have it. So the next column is
+//! one whose rows have the fewest other columns between them.
+
+use crate::matrix::Sparse;
+
+ghost { from Prim.Native.Nat use ◌-◌ };
+ghost { from native.List use length };
+ghost { from std.List use ◌++◌ };
+ghost { from std.Path use ◌≡◌ };
+
+/// The rows as sets of columns, and what is known about each column.
+#[derive(Drop)]
+struct Search {
+    /// A joined row goes to the end, and those it came from become empty.
+    rows: Vec<Vec<usize>>,
+    /// The rows of each column.
+    lists: Vec<Vec<usize>>,
+    /// How many other columns those rows have.
+    scores: Vec<usize>,
+    placed: Vec<bool>,
+    /// The number of the last count that met a column.
+    marks: Vec<usize>,
+    stamp: usize,
+    order: Vec<usize>,
+}
+
+fn list_in(lists: &[Vec<usize>], i: usize) -> &[usize]
+    ensures { result.now ≡ specs.ids_in lists.now i }
+{
+    match lists.get(i) { Some(list) => list, None => &[] }
+}
+
+/// Whether a row would join too much. Such a row fills the factors in any order.
+fn is_dense(count: usize, size: usize) -> bool
+    ensures { result ≡ specs.is_dense count size }
+{
+    let over = count.saturating_sub(16) / 10;
+    match over.checked_mul(over) { Some(square) => square > size, None => true }
+}
+
+fn is_fresh(placed: &[bool], marks: &[usize], col: usize, stamp: usize) -> bool
+    ensures { result ≡ specs.is_fresh placed.now marks.now col stamp }
+{
+    col < placed.len() && col < marks.len() && !placed[col] && marks[col] != stamp
+}
+
+/// Add the columns that this count hasn't met.
+fn visit(row: &[usize], placed: &[bool], stamp: usize, marks: &mut Vec<usize>, output: &mut Vec<usize>)
+    ensures marks { marks.new ≡ (specs.visit placed.now stamp row.now marks.old).0 }
+    ensures output { output.new ≡ output.old ++ (specs.visit placed.now stamp row.now marks.old).1 }
+{
+    for col in row {
+        if is_fresh(placed, marks, *col, stamp) {
+            marks[*col] = stamp;
+            output.push(*col);
+        }
+    }
+}
+
+/// The columns of these rows that have no place yet, each of them once.
+fn reached(rows: &[Vec<usize>], ids: &[usize], placed: &[bool], stamp: usize, marks: &mut Vec<usize>) -> Vec<usize>
+    ensures marks { marks.new ≡ (specs.reached rows.now placed.now stamp ids.now marks.old).0 }
+    ensures cols { result ≡ (specs.reached rows.now placed.now stamp ids.now marks.old).1 }
+{
+    let mut output = Vec::new();
+    for id in ids { visit(list_in(rows, *id), placed, stamp, marks, &mut output); }
+    output
+}
+
+/// Add a row to the lists of its columns.
+fn add_to(lists: &mut Vec<Vec<usize>>, cols: &[usize], id: usize)
+    ensures { lists.new ≡ specs.add_to id cols.now lists.old }
+{
+    for col in cols { if *col < lists.len() { lists[*col].push(id); } }
+}
+
+/// Leave these rows empty.
+fn clear(rows: &mut Vec<Vec<usize>>, ids: &[usize])
+    ensures { rows.new ≡ specs.cleared ids.now rows.old }
+{
+    for id in ids { if *id < rows.len() { rows[*id] = Vec::new(); } }
+}
+
+/// The rows that aren't empty.
+fn living(rows: &[Vec<usize>], ids: &[usize]) -> Vec<usize>
+    ensures { result ≡ specs.living rows.now ids.now }
+{
+    let mut output = Vec::with_capacity(ids.len());
+    for id in ids { if !list_in(rows, *id).is_empty() { output.push(*id); } }
+    output
+}
+
+fn columns_of(row: &[(usize, f64)]) -> Vec<usize>
+    ensures { result ≡ specs.columns_of row.now }
+{
+    let mut output = Vec::with_capacity(row.len());
+    for (col, _) in row { output.push(*col); }
+    output
+}
+
+/// Count for one column.
+fn scored(search: Search, col: usize) -> Search
+    ensures { result ≡ specs.scored «search» col }
+{
+    let mut search = search;
+    search.stamp = search.stamp.wrapping_add(1);
+    let count = reached(&search.rows, list_in(&search.lists, col), &search.placed, search.stamp, &mut search.marks).len();
+    if col < search.scores.len() { search.scores[col] = count; }
+    search
+}
+
+/// Give a column its new row, drop the empty ones and count again.
+fn renewed(search: Search, id: usize, col: usize) -> Search
+    ensures { result ≡ specs.renewed id «search» col }
+{
+    let mut search = search;
+    let mut ids = living(&search.rows, list_in(&search.lists, col));
+    ids.push(id);
+    if col < search.lists.len() { search.lists[col] = ids; }
+    scored(search, col)
+}
+
+fn all_renewed(search: Search, id: usize, cols: &[usize]) -> Search
+    ensures { result ≡ specs.all_renewed id cols.now «search» }
+{
+    let mut search = search;
+    for col in cols { search = renewed(search, id, *col); }
+    search
+}
+
+/// Put a column next in the order, and join its rows.
+fn taken(search: Search, best: usize) -> Search
+    ensures { result ≡ specs.placed_next «search» best }
+{
+    let mut search = search;
+    if best < search.placed.len() { search.placed[best] = true; }
+    search.order.push(best);
+    search.stamp = search.stamp.wrapping_add(1);
+    let mut ids = Vec::new();
+    for id in list_in(&search.lists, best) { ids.push(*id); }
+    let joined = reached(&search.rows, &ids, &search.placed, search.stamp, &mut search.marks);
+    clear(&mut search.rows, &ids);
+    let id = search.rows.len();
+    let mut row = Vec::with_capacity(joined.len());
+    for col in &joined { row.push(*col); }
+    search.rows.push(row);
+    all_renewed(search, id, &joined)
+}
+
+fn score_at(scores: &[usize], col: usize) -> usize
+    ensures { result ≡ specs.at scores.now col }
+{
+    match scores.get(col) { Some(score) => *score, None => 0 }
+}
+
+/// The first column with the lowest score, of those without a place.
+fn lowest(scores: &[usize], placed: &[bool]) -> Option<usize>
+    ensures { result ≡ specs.lowest scores.now placed.now (length placed.now) }
+{
+    let mut best = None;
+    let mut col = 0usize;
+    while col < placed.len() {
+        if !placed[col] {
+            best = match best {
+                Some(other) => if score_at(scores, col) < score_at(scores, other) { Some(col) } else { Some(other) },
+                None => Some(col),
+            };
+        }
+        col += 1;
+    }
+    best
+}
+
+fn empty_lists(size: usize) -> Vec<Vec<usize>>
+    ensures { result ≡ specs.same_items [] size }
+{
+    let mut output = Vec::with_capacity(size);
+    let mut left = size;
+    while left > 0 { output.push(Vec::new()); left -= 1; }
+    output
+}
+
+fn same_numbers(value: usize, size: usize) -> Vec<usize>
+    ensures { result ≡ specs.same_items value size }
+{
+    let mut output = Vec::with_capacity(size);
+    let mut left = size;
+    while left > 0 { output.push(value); left -= 1; }
+    output
+}
+
+fn none_placed(size: usize) -> Vec<bool>
+    ensures { result ≡ specs.same_items specs.not_yet size }
+{
+    let mut output = Vec::with_capacity(size);
+    let mut left = size;
+    while left > 0 { output.push(false); left -= 1; }
+    output
+}
+
+/// The rows that aren't dense, with a list for each column.
+fn begun(matrix: &Sparse) -> Search
+    ensures { result ≡ specs.search_begun matrix.now }
+{
+    let size = matrix.cols();
+    let mut rows = Vec::with_capacity(matrix.rows());
+    let mut lists = empty_lists(size);
+    let mut i = 0usize;
+    while i < matrix.rows() {
+        let row = matrix.row(i);
+        if !is_dense(row.len(), size) {
+            let cols = columns_of(row);
+            add_to(&mut lists, &cols, rows.len());
+            rows.push(cols);
+        }
+        i += 1;
+    }
+    let mut search = Search {
+        rows, lists, scores: same_numbers(0, size), placed: none_placed(size), marks: same_numbers(0, size), stamp: 0, order: Vec::with_capacity(size),
+    };
+    let mut col = 0usize;
+    while col < size {
+        search = scored(search, col);
+        col += 1;
+    }
+    search
+}
+
+impl Sparse {
+    /// An order for the columns with which the factors stay small. Each time
+    /// the next column is the first of those whose rows have the fewest other
+    /// columns between them. Rows with very many entries don't count.
+    pub fn column_order(&self) -> Vec<usize>
+        ensures same { result ≡ specs.column_order self.now }
+        ensures each { specs.Permutation result self.now.width }
+    {
+        let mut search = begun(self);
+        let mut left = self.width;
+        while left > 0 {
+            let Some(best) = lowest(&search.scores, &search.placed) else { break; };
+            search = taken(search, best);
+            left -= 1;
+        }
+        search.order
+    }
+}

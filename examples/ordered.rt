@@ -1,0 +1,38 @@
+//! What another order of the columns does to the factors, and how long it takes.
+
+use sparse::{Error, Sparse};
+
+/// Heat on a plate.
+fn plate(side: usize) -> Result<Sparse, Error> {
+    let mut items = Vec::new();
+    for y in 0..side {
+        for x in 0..side {
+            let i = y * side + x;
+            items.push((i, i, 4.0));
+            if x > 0 { items.push((i, i - 1, -1.0)); }
+            if x + 1 < side { items.push((i, i + 1, -1.0)); }
+            if y > 0 { items.push((i, i - side, -1.0)); }
+            if y + 1 < side { items.push((i, i + side, -1.0)); }
+        }
+    }
+    Sparse::from_triplets(side * side, side * side, &items)
+}
+
+fn main() {
+    for side in [20usize, 40, 80] {
+        let matrix = plate(side).unwrap();
+        let right = vec![1.0; matrix.rows()];
+        let start = std::time::Instant::now();
+        let natural = matrix.factor().unwrap();
+        let first = start.elapsed();
+        let start = std::time::Instant::now();
+        let ordered = matrix.factor_ordered(10_000_000).unwrap();
+        let second = start.elapsed();
+        println!("{} points: {} numbers in {:?}, ordered {} in {:?}", matrix.rows(), natural.count(), first, ordered.count(), second);
+        let a = natural.solve(&right).unwrap();
+        let b = ordered.solve(&right).unwrap();
+        let mut most = 0.0f64;
+        for i in 0..a.len() { let d = (a[i] - b[i]).abs(); if d > most { most = d; } }
+        println!("  the solutions differ by at most {:.1e}", most);
+    }
+}

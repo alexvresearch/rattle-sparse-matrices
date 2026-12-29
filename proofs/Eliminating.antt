@@ -1,10 +1,10 @@
 from Rattle.core.specs.Lemmas.Auto use auto
-from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌≤◌, ◌<◌, ◌^◌
 from Rattle.sparse.crate.proofs.Emitting use below-last
 from Rattle.sparse.crate.proofs.Rising use combine-rises, from-less
-from Rattle.sparse.specs use upper_finite, lower_finite, Line, Row, all_below, best_line, cell, first_lines, first_of, fitting, head, item, last_fine, leads, less_pivot, line_at, line_inside, lines_inside, lower_values, minus, nought, one, over, reduced, reduced_below, factor_of, pivot_fault, pivot_line, pivots_fine, pivots_of, rises, row, shelf_at, shelves_before, starts_below, steps_fault, steps_from, steps_inside, steps_of, strongest, sweep_adds, swept, tail, taken, upper_values
-from Rattle.sparse.types use matrix-Error, matrix-Sparse
-from RattleGenerated.Prelude use None, Option, Some
+from Rattle.sparse.specs use Factored, FactoredWithin, capped, factor_fault, fill_fault, failed, fill_count, fill_faults, first_fill, over_most, upper_count, upper_finite, lower_finite, Line, Row, all_below, best_line, cell, first_lines, first_of, fitting, head, item, last_fine, leads, less_pivot, line_at, line_inside, lines_inside, lower_values, minus, nought, one, over, reduced, reduced_below, factor_of, pivot_fault, pivot_line, pivots_fine, pivots_of, rises, row, shelf_at, shelves_before, starts_below, steps_fault, steps_from, steps_inside, steps_of, strongest, sweep_adds, swept, tail, taken, upper_values
+from Rattle.sparse.types use factor-FillError, factor-Factors, matrix-Error, matrix-Sparse
+from RattleGenerated.Prelude use Err, None, Ok, Option, Some
 from Rattle.core.specs.Numbers.F64.Plain use is_finite
 from RattleIeee.Compare use eq
 from RattleIeee.Float use Float
@@ -215,3 +215,85 @@ lower-fails matrix i (suc n) less bad = elim (earlier less) [
   where
     earlier : i < suc n → (i < n) ⊎ (i ≡ n)
     earlier less = omega only less
+
+-- ---- A limit for the factors
+
+pub next-count : (matrix : matrix-Sparse) (k : ℕ) → upper_count matrix (k + 1) ≡ upper_count matrix k + length (pivot_line matrix k).1
+next-count matrix k = ap (upper_count matrix) (sym (one-more k))
+
+pub next-fill : (matrix : matrix-Sparse) (most k : ℕ) → fill_faults matrix most (k + 1)
+  ≡ first_fill (fill_faults matrix most k) (first_fill (failed (pivot_fault (head (pivot_line matrix k).1))) (over_most (fill_count matrix (k + 1)) most))
+next-fill matrix most k = subst (λ n. fill_faults matrix most n
+    ≡ first_fill (fill_faults matrix most k) (first_fill (failed (pivot_fault (head (pivot_line matrix k).1))) (over_most (fill_count matrix n) most)))
+  (one-more k) refl
+
+pub fill-stays : (matrix : matrix-Sparse) (most k n : ℕ) (error : factor-FillError) → k < n → fill_faults matrix most k ≡ None
+  → first_fill (failed (pivot_fault (head (pivot_line matrix k).1))) (over_most (fill_count matrix (k + 1)) most) ≡ Some error
+  → fill_faults matrix most n ≡ Some error
+fill-stays matrix most k zero error less fine bad = absurd (omega only less)
+fill-stays matrix most k (suc n) error less fine bad = elim (earlier less) [
+    | inl before ↦ ap (λ fault. first_fill fault (first_fill (failed (pivot_fault (head (pivot_line matrix n).1))) (over_most (fill_count matrix (suc n)) most)))
+        (fill-stays matrix most k n error before fine bad)
+    | inr last ↦ subst (λ m. fill_faults matrix most (suc m) ≡ Some error) last
+        (subst (λ m. fill_faults matrix most m ≡ Some error) (sym (one-more k))
+          (next-fill matrix most k
+            ∙ ap (λ fault. first_fill fault (first_fill (failed (pivot_fault (head (pivot_line matrix k).1))) (over_most (fill_count matrix (k + 1)) most))) fine ∙ bad))
+  ]
+  where
+    earlier : k < suc n → (k < n) ⊎ (k ≡ n)
+    earlier less = omega only less
+
+pub fault-fills : (matrix : matrix-Sparse) (most k n : ℕ) (error : matrix-Error) → k < n → fill_faults matrix most k ≡ None
+  → pivot_fault (head (pivot_line matrix k).1) ≡ Some error → fill_faults matrix most n ≡ Some (factor-FillError.Failed error)
+fault-fills matrix most k n error less fine bad =
+  fill-stays matrix most k n (factor-FillError.Failed error) less fine (ap (λ fault. first_fill (failed fault) (over_most (fill_count matrix (k + 1)) most)) bad)
+
+pub large-fills : (matrix : matrix-Sparse) (most k n : ℕ) → k < n → fill_faults matrix most k ≡ None
+  → pivot_fault (head (pivot_line matrix k).1) ≡ None → most < fill_count matrix (k + 1) → fill_faults matrix most n ≡ Some factor-FillError.TooLarge
+large-fills matrix most k n less fine good large =
+  fill-stays matrix most k n factor-FillError.TooLarge less fine
+    (ap (λ fault. first_fill (failed fault) (over_most (fill_count matrix (k + 1)) most)) good ∙ (grind only large))
+
+pub none-fills : (matrix : matrix-Sparse) (most k : ℕ) → fill_faults matrix most k ≡ None
+  → pivot_fault (head (pivot_line matrix k).1) ≡ None → fill_count matrix (k + 1) ≤ most → fill_faults matrix most (k + 1) ≡ None
+none-fills matrix most k fine good low = next-fill matrix most k
+  ∙ ap (λ fault. first_fill fault (first_fill (failed (pivot_fault (head (pivot_line matrix k).1))) (over_most (fill_count matrix (k + 1)) most))) fine
+  ∙ ap (λ fault. first_fill (failed fault) (over_most (fill_count matrix (k + 1)) most)) good ∙ (grind only low)
+
+-- The largest limit changes nothing.
+pub no-limit : (matrix : matrix-Sparse) (k : ℕ) → fill_faults matrix (2 ^ 64 - 1) k ≡ failed (steps_fault matrix k)
+no-limit matrix zero = refl
+no-limit matrix (suc k) = ap (λ fault. first_fill fault (first_fill (failed (pivot_fault (head (pivot_line matrix k).1))) (over_most (fill_count matrix (suc k)) (2 ^ 64 - 1)))) (no-limit matrix k)
+    ∙ both (steps_fault matrix k) (pivot_fault (head (pivot_line matrix k).1))
+  where
+    fits : over_most (fill_count matrix (suc k)) (2 ^ 64 - 1) ≡ None
+    fits = grind auto
+    both : (a b : Option matrix-Error) → first_fill (failed a) (first_fill (failed b) (over_most (fill_count matrix (suc k)) (2 ^ 64 - 1))) ≡ failed (first_of a b)
+    both (Some _) _ = refl
+    both None (Some _) = refl
+    both None None = fits
+
+pub unlimited-ok : (matrix : matrix-Sparse) (factors : factor-Factors) → FactoredWithin matrix (2 ^ 64 - 1) (Ok factors) → Factored matrix (Ok factors)
+unlimited-ok matrix factors known = known.1
+
+same-fault : (matrix : matrix-Sparse) (error : factor-FillError) → fill_fault matrix (2 ^ 64 - 1) ≡ Some error → failed (factor_fault matrix) ≡ Some error
+same-fault matrix error = go (eqb (length matrix.ends) matrix.width)
+  where
+    go : (square : Bool) → cond square (fill_faults matrix (2 ^ 64 - 1) matrix.width) (Some (factor-FillError.Failed matrix-Error.Shape)) ≡ Some error
+      → failed (cond square (steps_fault matrix matrix.width) (Some matrix-Error.Shape)) ≡ Some error
+    go true is = sym (no-limit matrix matrix.width) ∙ is
+    go false is = is
+
+unfailed : (fault : Option matrix-Error) (error : matrix-Error) → failed fault ≡ Some (factor-FillError.Failed error) → fault ≡ Some error
+unfailed None error is = absurd (grind only is)
+unfailed (Some other) error is = grind only is
+
+never-large : (fault : Option matrix-Error) → failed fault ≡ Some factor-FillError.TooLarge → ⊥
+never-large None is = grind only is
+never-large (Some other) is = grind only is
+
+pub unlimited-failed : (matrix : matrix-Sparse) (error : matrix-Error) → FactoredWithin matrix (2 ^ 64 - 1) (Err (factor-FillError.Failed error)) → Factored matrix (Err error)
+unlimited-failed matrix error is = unfailed (factor_fault matrix) error (same-fault matrix (factor-FillError.Failed error) is)
+
+pub unlimited-large : (matrix : matrix-Sparse) → FactoredWithin matrix (2 ^ 64 - 1) (Err factor-FillError.TooLarge) → ⊥
+unlimited-large matrix is = never-large (factor_fault matrix) (same-fault matrix factor-FillError.TooLarge is)

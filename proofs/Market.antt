@@ -1,18 +1,38 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Market {𝓁} ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ℕ
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌^◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Lemmas.Text.Str use test_in, test_out
 from Rattle.core.specs.Numbers.FloatText use ParsesFloat, binary64, float_of
 from Rattle.core.specs.Text.Str use is_utf8
 from Rattle.core.specs.Text.Utf8 use IsUtf8
+from Rattle.core.specs.Lemmas.Numbers.Decimal use is_numeral, value_grows
+from Rattle.core.specs.Lemmas.Text.Characters use utf8_of_ascii
+from Rattle.core.specs.Numbers.Decimal use AreDigits, digit, of_natural, value_after
+from Rattle.core.specs.Numbers.F64.Plain use is_finite
+from Rattle.core.specs.Numbers.FloatDigits use last_digits, shortest, text, without_exponent
+from Rattle.core.specs.Text.Str use IsAscii
+from Rattle.sparse.crate.proofs.Floats.ReadsBack use reads_back
+from RattleIeee.Bits use hid, of_bits, ones, to_bits, top
+from RattleSep.Proofs.Ieee.Class use fits
+from RattleTriples.Tests use T
+from RattleSep.Proofs.Ieee.Bits use of_bits-to_bits, to_bits-lt
+from native.Bool use eqb, leb, ltb
+from native.Decide use dec_le
+from native.List use drop, drop_left, get_elem?, lengths, take, take_left
+from std.List use append-nil, append_assoc
+from Rattle.sparse.crate.proofs.Building use fits-append
+from Rattle.sparse.specs use Row, Triple, fits as inside, flat, rises, row, swapped, triplets, turned, AllRead, Reads, ReadsBack, any_market, banner_in, counted, ended, entries_in, entry_in, end_of, gap, is_blank, market_lines, market_sizes, matrix_in, number_text, real_banner, market_text, sizes_in, skip, start_of, value_in, word, word_len, all_finite, plain, triple
+from Rattle.sparse.types use matrix-Error, matrix-Sparse
 use Rattle.sparse.crate.needs as needs
+from std.Option use some
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
-from RattleIeee.Float use Float
-from std.Bool use Bool, cond, false, true
-from std.List use List
-from std.Logic use inl, inr
+from RattleIeee.Float use Float, low
+from std.Bool use Bool, cond, false, true, not, ◌&&◌, ◌||◌
+from native.List use length
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌
 from std.Path use ap, refl, subst, sym, ◌≡◌, ◌∙◌
 
 not-text : (bytes : List ℕ) → (IsUtf8 bytes → ⊥) → is_utf8 bytes ≡ false
@@ -47,3 +67,280 @@ market-value_in-returns known =
     | inr way ↦ way.value-is ∙ failed bytes way.in-Err-parse.field-0 (subst (ParsesFloat binary64 bytes) way.in-Err-parse.is gives)
     ] in
   same ∙ ap (λ b. cond b (float_of binary64 bytes) None) (sym (test_in good.0))
+
+-- ---- The entries of a matrix are inside it
+
+swapped-append : (a b : List Triple) → swapped (a ++ b) ≡ swapped a ++ swapped b
+swapped-append [] b = refl
+swapped-append (it ∷ a) b = ap (λ rest. (it.1, it.0, it.2) ∷ rest) (swapped-append a b)
+
+row-holds : (rows cols low i : ℕ) (entries : Row) → i < rows → rises low cols entries ≡ true → inside rows cols (swapped (turned i entries)) ≡ true
+row-holds rows cols low i [] less up = refl
+row-holds rows cols low i (it ∷ rest) less up =
+  let later = row-holds rows cols (it.0 + 1) i rest less (grind only up) in grind only (later, less, up)
+
+rows-fit : (rows cols count : ℕ) (rows-of : ℕ → Row) → count ≤ rows → ((i : ℕ) → i < count → rises 0 cols (rows-of i) ≡ true)
+  → inside rows cols (swapped (flat count (λ i. turned i (rows-of i)))) ≡ true
+rows-fit rows cols zero rows-of less up = refl
+rows-fit rows cols (suc count) rows-of less up =
+  subst (λ items. inside rows cols items ≡ true) (sym (swapped-append (flat count (λ i. turned i (rows-of i))) (turned count (rows-of count))))
+    (fits-append {𝓁} rows cols (swapped (flat count (λ i. turned i (rows-of i)))) (swapped (turned count (rows-of count)))
+      (rows-fit rows cols count rows-of (omega less) (λ i small. up i (omega small)))
+      (row-holds rows cols 0 count (rows-of count) (omega less) (up count omega)))
+
+pub market-impl-Sparse-to_market-put_lines-requires : needs.market-impl-Sparse-to_market-put_lines-requires-goal {𝓁}
+market-impl-Sparse-to_market-put_lines-requires known =
+  let self = known.args.self.now in
+  let inside = rows-fit (length self.ends) self.width (length self.ends) (row self) omega known.ranges.self-invariant.rises in
+  grind (auto, inside)
+
+-- ---- Written numbers are words
+
+plain-append : (a b : List ℕ) → plain a ≡ true → plain b ≡ true → plain (a ++ b) ≡ true
+plain-append [] b left right = right
+plain-append (x ∷ a) b left right = let rest = plain-append a b (grind only left) right in grind only (rest, left)
+
+digits-plain : (bytes : List ℕ) → AreDigits bytes → plain bytes ≡ true
+digits-plain [] _ = refl
+digits-plain (b ∷ bs) all = let rest = digits-plain bs all.1 in grind only (rest, all.0)
+
+natural-plain : (n : ℕ) → plain (of_natural n) ≡ true
+natural-plain n = digits-plain (of_natural n) (is_numeral n).1
+
+last-plain : (count n : ℕ) → plain (last_digits count n) ≡ true
+last-plain zero n = refl
+last-plain (suc count) n =
+  plain-append (last_digits count (n / 10)) [ digit (n % 10) ] (last-plain count (n / 10)) (digits-plain [ digit (n % 10) ] (omega, tt))
+
+point-plain : (bytes : List ℕ) → plain bytes ≡ true → plain (46 ∷ bytes) ≡ true
+point-plain bytes all = grind only all
+
+minus-plain : (bytes : List ℕ) → plain bytes ≡ true → plain (45 ∷ bytes) ≡ true
+minus-plain bytes all = grind only all
+
+places-plain : (none : Bool) (places digits : ℕ) → plain (cond none [] (46 ∷ last_digits places digits)) ≡ true
+places-plain true places digits = refl
+places-plain false places digits = point-plain (last_digits places digits) (last-plain places digits)
+
+shown-plain : (digits place : ℕ) → plain (without_exponent digits place) ≡ true
+shown-plain digits place =
+  plain-append (of_natural (digits * 10 ^ (309 - place) / 10 ^ (place - 309))) (cond (eqb (place - 309) 0) [] (46 ∷ last_digits (place - 309) digits))
+    (natural-plain (digits * 10 ^ (309 - place) / 10 ^ (place - 309))) (places-plain (eqb (place - 309) 0) (place - 309) digits)
+
+filled : (a b : List ℕ) → a ≢ [] → 0 < length (a ++ b)
+filled [] b full = absurd (full refl)
+filled (x ∷ a) b full = omega
+
+shown-filled : (digits place : ℕ) → 0 < length (without_exponent digits place)
+shown-filled digits place = filled (of_natural (digits * 10 ^ (309 - place) / 10 ^ (place - 309))) (cond (eqb (place - 309) 0) [] (46 ∷ last_digits (place - 309) digits))
+  (is_numeral (digits * 10 ^ (309 - place) / 10 ^ (place - 309))).0
+
+signed-plain : (positive : Bool) (digits place : ℕ)
+  → let shown = cond positive [] [ 45 ] ++ without_exponent digits place in (plain shown ≡ true) × (0 < length shown)
+signed-plain true digits place = (shown-plain digits place, shown-filled digits place)
+signed-plain false digits place = (minus-plain (without_exponent digits place) (shown-plain digits place), omega)
+
+all-ones : (b : ℕ) → b % top binary64 / hid binary64 ≡ 2047 → is_finite (of_bits binary64 b) ≡ false
+all-ones b is = rw is grind
+
+finite-field : (value : Float) → T (fits binary64 value) → is_finite value ≡ true
+  → to_bits binary64 value % top binary64 / hid binary64 < ones binary64
+finite-field value held finite =
+  let bits = to_bits binary64 value in
+  elim (dec_le 2047 (bits % top binary64 / hid binary64)) [
+      no less ↦ omega only less
+    | yes more ↦
+        let is : bits % top binary64 / hid binary64 ≡ 2047 = omega only more in
+        absurd (let never : false ≡ true = sym (all-ones bits is) ∙ ap is_finite (of_bits-to_bits binary64 value held) ∙ finite in grind only never)
+  ]
+
+text-plain : (bits : ℕ) → bits % top binary64 / hid binary64 < ones binary64 → (plain (text binary64 bits) ≡ true) × (0 < length (text binary64 bits))
+unfolding text
+text-plain bits finite =
+  let is : eqb (bits % top binary64 / hid binary64) (ones binary64) ≡ false = grind_qf only finite in
+  let field = bits % top binary64 / hid binary64 in let fraction = bits % hid binary64 in
+  let it = shortest (cond (eqb field 0) fraction (hid binary64 + fraction)) (eqb fraction 0 && ltb 1 field) (field - 1 + (1074 - low binary64)) in
+  rw is (signed-plain (ltb bits (top binary64)) it.0 it.1)
+
+plain-at : (bytes : List ℕ) → plain bytes ≡ true → IsAscii bytes
+plain-at [] all i byte less found = absurd (omega less)
+plain-at (b ∷ bs) all zero byte less found = grind only (all, found)
+plain-at (b ∷ bs) all (suc i) byte less found = plain-at bs (grind only all) i byte (omega less) found
+
+pub market-put_number-returns-clause-read : needs.market-put_number-returns-clause-read-goal {𝓁}
+market-put_number-returns-clause-read known finite =
+  let value = known.args.value in let held = known.ranges.value.0 in
+  let bits = to_bits binary64 value in
+  let field = finite-field value held finite in
+  let word = text-plain bits field in
+  let back = reads_back binary64 bits (to_bits-lt binary64 value held) field ∙ ap (λ it. some it) (of_bits-to_bits binary64 value held) in
+  (word.0, word.1, ap (λ b. cond b (float_of binary64 (text binary64 bits)) None) (test_in (utf8_of_ascii (text binary64 bits) (plain-at (text binary64 bits) word.0))) ∙ back)
+
+-- ---- Written lines are entries
+
+skip-plain : (b : ℕ) (rest : List ℕ) → leb 45 b ≡ true → skip (b ∷ rest) ≡ b ∷ rest
+skip-plain b rest big = let no : is_blank b ≡ false = grind only big in rw no refl
+
+word_len-plain : (w : List ℕ) (stop : ℕ) (rest : List ℕ) → plain w ≡ true → (is_blank stop || eqb stop 10) ≡ true → word_len (w ++ (stop ∷ rest)) ≡ length w
+word_len-plain [] stop rest all ends = rw ends refl
+word_len-plain (b ∷ w) stop rest all ends =
+  let no : (is_blank b || eqb b 10) ≡ false = grind only all in let later = word_len-plain w stop rest (grind only all) ends in grind only (no, later)
+
+word-of : (w : List ℕ) (stop : ℕ) (rest : List ℕ) → plain w ≡ true → 0 < length w → (is_blank stop || eqb stop 10) ≡ true
+  → word (w ++ (stop ∷ rest)) ≡ (w, stop ∷ rest)
+word-of [] stop rest all full ends = absurd (omega full)
+word-of (b ∷ w) stop rest all full ends =
+  rw (skip-plain b (w ++ (stop ∷ rest)) (grind only all), word_len-plain (b ∷ w) stop rest all ends, take_left (b ∷ w) (stop ∷ rest), drop_left (b ∷ w) (stop ∷ rest)) refl
+
+gap-of : (w rest : List ℕ) → plain w ≡ true → 0 < length w → gap false (w ++ rest) ≡ w ++ rest
+gap-of [] rest all full = absurd (omega full)
+gap-of (b ∷ w) rest all full = let no : (eqb b 37 || (is_blank b || eqb b 10)) ≡ false = grind only all in rw no refl
+
+counted-more : (n : ℕ) (bytes : List ℕ) → AreDigits bytes → value_after n bytes < 2 ^ 64 → counted true n bytes ≡ Some (value_after n bytes)
+counted-more n [] all less = refl
+counted-more n (b ∷ bs) all less =
+  let grows = value_grows (n * 10 + (b - 48)) bs in
+  let good : (leb 48 b && leb b 57 && ltb (n * 10 + (b - 48)) (2 ^ 64)) ≡ true = grind only (all.0, grows, less) in
+  rw good (counted-more (n * 10 + (b - 48)) bs all.1 less)
+
+counted-all : (bytes : List ℕ) → bytes ≢ [] → AreDigits bytes → value_after 0 bytes < 2 ^ 64 → counted false 0 bytes ≡ Some (value_after 0 bytes)
+counted-all [] full all less = absurd (full refl)
+counted-all (b ∷ bs) full all less =
+  let grows = value_grows (0 * 10 + (b - 48)) bs in
+  let good : (leb 48 b && leb b 57 && ltb (0 * 10 + (b - 48)) (2 ^ 64)) ≡ true = grind only (all.0, grows, less) in
+  rw good (counted-more (0 * 10 + (b - 48)) bs all.1 less)
+
+counted-natural : (n : ℕ) → n < 2 ^ 64 → counted false 0 (of_natural n) ≡ Some n
+counted-natural n less =
+  let it = is_numeral n in
+  counted-all (of_natural n) it.0 it.1 (subst (λ v. v < 2 ^ 64) (sym it.2) less) ∙ ap (λ v. Some v) it.2
+
+natural-filled : (n : ℕ) → 0 < length (of_natural n)
+natural-filled n = subst (λ it. 0 < length it) (append-nil (of_natural n)) (filled (of_natural n) [] (is_numeral n).0)
+
+regroup : (a b t rest : List ℕ) → (a ++ (32 ∷ (b ++ (32 ∷ (t ++ [ 10 ]))))) ++ rest ≡ a ++ (32 ∷ (b ++ (32 ∷ (t ++ (10 ∷ rest)))))
+regroup a b t rest = append_assoc a _ rest ∙ ap (λ it. a ++ (32 ∷ it)) (append_assoc b _ rest ∙ ap (λ it. b ++ (32 ∷ it)) (append_assoc t [ 10 ] rest))
+
+-- A line of three words, step by step.
+mod _ {A : Type 0} (read : List ℕ → Option A) where
+  abbrev third-word : (a b : List ℕ) → List ℕ × List ℕ → Option (ℕ × ℕ × A) × List ℕ
+  third-word a b c = (cond (ended c.1).0 (triple (counted false 0 a) (counted false 0 b) (read c.0)) None, (ended c.1).1)
+
+  abbrev second-word : (a : List ℕ) → List ℕ × List ℕ → Option (ℕ × ℕ × A) × List ℕ
+  second-word a b = third-word a b.0 (word b.1)
+
+  abbrev first-word : List ℕ × List ℕ → Option (ℕ × ℕ × A) × List ℕ
+  first-word a = second-word a.0 (word a.1)
+
+  line-of : (i j : ℕ) (value : A) (t rest : List ℕ) → i < 2 ^ 64 → j < 2 ^ 64 → plain t ≡ true → 0 < length t → read t ≡ Some value
+    → first-word (word (gap false (of_natural i ++ (32 ∷ (of_natural j ++ (32 ∷ (t ++ (10 ∷ rest)))))))) ≡ (Some (i, j, value), rest)
+  line-of i j value t rest small-i small-j all full reads =
+    let a = of_natural i in let b = of_natural j in
+    let after = b ++ (32 ∷ (t ++ (10 ∷ rest))) in
+    ap (λ it. first-word (word it)) (gap-of a (32 ∷ after) (natural-plain i) (natural-filled i))
+      ∙ ap first-word (word-of a 32 after (natural-plain i) (natural-filled i) refl)
+      ∙ ap (second-word a) (word-of b 32 (t ++ (10 ∷ rest)) (natural-plain j) (natural-filled j) refl)
+      ∙ ap (third-word a b) (word-of t 10 rest all full refl)
+      ∙ ap (λ it. (triple it (counted false 0 b) (read t), rest)) (counted-natural i small-i)
+      ∙ ap (λ it. (triple (Some i) it (read t), rest)) (counted-natural j small-j)
+      ∙ ap (λ it. (triple (Some i) (Some j) it, rest)) reads
+
+entry-of : (i j : ℕ) (value : Float) (t rest : List ℕ) → i < 2 ^ 64 → j < 2 ^ 64 → plain t ≡ true → 0 < length t → value_in t ≡ Some value
+  → entry_in true (of_natural i ++ (32 ∷ (of_natural j ++ (32 ∷ (t ++ (10 ∷ rest)))))) ≡ (Some (i, j, value), rest)
+entry-of i j value t rest small-i small-j all full reads = line-of value_in i j value t rest small-i small-j all full reads
+
+sizes-of : (rows cols count : ℕ) (rest : List ℕ) → rows < 2 ^ 64 → cols < 2 ^ 64 → count < 2 ^ 64
+  → sizes_in (market_sizes rows cols count ++ rest) ≡ (Some (rows, cols, count), rest)
+sizes-of rows cols count rest small-rows small-cols small-count =
+  ap sizes_in (regroup (of_natural rows) (of_natural cols) (of_natural count) rest)
+    ∙ line-of (counted false 0) rows cols count (of_natural count) rest small-rows small-cols (natural-plain count) (natural-filled count) (counted-natural count small-count)
+
+banner-of : (rest : List ℕ) → banner_in (real_banner ++ rest) ≡ (Some (true, false), rest)
+banner-of rest = refl
+
+finite_in : List Triple → Bool
+finite_in [] = true
+finite_in (it ∷ rest) = is_finite it.2 && finite_in rest
+
+-- What `entries_in` does with a line that it has read.
+abbrev after-entry : (left rows cols limit : ℕ) → List Triple → Option Triple × List ℕ → Result (List Triple) matrix-Error
+after-entry left rows cols limit acc line = elim line.0 as (λ _. Result (List Triple) matrix-Error) [
+    None ↦ Err matrix-Error.Layout
+  | Some it ↦ cond (eqb it.0 0 || eqb it.1 0 || ltb rows it.0 || ltb cols it.1) (Err matrix-Error.Index)
+      (cond (leb limit (length acc) || false) (Err matrix-Error.Shape)
+        (entries_in left true rows cols false limit line.1 (acc ++ [ (it.0 - 1, it.1 - 1, it.2) ])))
+  ]
+
+entries-of : (rows cols limit : ℕ) (items acc : List Triple) → rows < 2 ^ 64 → cols < 2 ^ 64 → inside rows cols items ≡ true → finite_in items ≡ true → AllRead items
+  → length acc + length items ≤ limit → entries_in (length items) true rows cols false limit (market_lines items) acc ≡ Ok (acc ++ items)
+unfolding finite_in
+entries-of rows cols limit [] acc small-rows small-cols fit finite read room = ap (λ it. Ok it) (sym (append-nil acc))
+entries-of rows cols limit (it ∷ rest) acc small-rows small-cols fit finite read room =
+  let one = read.0 (grind only finite) in
+  let i-less : it.0 < rows = grind only fit in let j-less : it.1 < cols = grind only fit in
+  let line = regroup (of_natural (it.0 + 1)) (of_natural (it.1 + 1)) (number_text it.2) (market_lines rest)
+        in
+  let entry = ap (entry_in true) line ∙ entry-of (it.0 + 1) (it.1 + 1) it.2 (number_text it.2) (market_lines rest) (omega (i-less, small-rows)) (omega (j-less, small-cols)) one.0 one.1 one.2 in
+  let no-zero : (eqb (it.0 + 1) 0 || eqb (it.1 + 1) 0 || ltb rows (it.0 + 1) || ltb cols (it.1 + 1)) ≡ false = grind only (i-less, j-less) in
+  let has-room : leb limit (length acc) ≡ false = grind only room in
+  let back-i : it.0 + 1 - 1 ≡ it.0 = omega in let back-j : it.1 + 1 - 1 ≡ it.1 = omega in
+  ap (after-entry (length rest) rows cols limit acc) entry
+    ∙ rw (no-zero, has-room)
+        (ap (λ x. entries_in (length rest) true rows cols false limit (market_lines rest) (acc ++ [ x ])) (λ k. (back-i k, back-j k, it.2))
+          ∙ entries-of rows cols limit rest (acc ++ [ it ]) small-rows small-cols (grind only fit) (grind only finite) read.1 (grind only (lengths, room))
+          ∙ ap (λ all. Ok all) (append_assoc acc [ it ] rest))
+
+-- What `matrix_in` does with the sizes that it has read.
+abbrev after-sizes : (extent limit : ℕ) → Option (ℕ × ℕ × ℕ) × List ℕ → ℕ × ℕ × Result (List Triple) matrix-Error
+after-sizes extent limit sizes = elim sizes.0 as (λ _. ℕ × ℕ × Result (List Triple) matrix-Error) [
+    None ↦ (0, 0, Err matrix-Error.Layout)
+  | Some it ↦ (it.0, it.1, cond (ltb extent it.0 || ltb extent it.1 || ltb limit it.2 || false)
+      (Err matrix-Error.Shape) (entries_in it.2 true it.0 it.1 false limit sizes.1 []))
+  ]
+
+market-of : (rows cols : ℕ) (items : List Triple) → rows < 2 ^ 64 → cols < 2 ^ 64 → length items < 2 ^ 64 → inside rows cols items ≡ true → finite_in items ≡ true → AllRead items
+  → ReadsBack rows cols items (market_text rows cols items)
+market-of rows cols items small-rows small-cols small-count fit finite read extent limit wide high room =
+  let shape : (ltb extent rows || ltb extent cols || ltb limit (length items) || false) ≡ false = grind only (wide, high, room) in
+  ap (after-sizes extent limit) (sizes-of rows cols (length items) (market_lines items) small-rows small-cols small-count)
+    ∙ (rw shape (ap (λ it. (rows, cols, it)) (entries-of rows cols limit items [] small-rows small-cols fit finite read (omega room))))
+
+-- ---- A finite matrix has finite triplets
+
+take-finite : (n : ℕ) (entries : Row) → all_finite entries ≡ true → all_finite (take n entries) ≡ true
+take-finite zero entries all = refl
+take-finite (suc n) [] all = refl
+take-finite (suc n) (it ∷ rest) all = let later = take-finite n rest (grind only all) in grind only (later, all)
+
+drop-finite : (n : ℕ) (entries : Row) → all_finite entries ≡ true → all_finite (drop n entries) ≡ true
+drop-finite zero entries all = all
+drop-finite (suc n) [] all = refl
+drop-finite (suc n) (it ∷ rest) all = drop-finite n rest (grind only all)
+
+finite-append : (a b : List Triple) → finite_in a ≡ true → finite_in b ≡ true → finite_in (a ++ b) ≡ true
+unfolding finite_in
+finite-append [] b left right = right
+finite-append (it ∷ a) b left right = let rest = finite-append a b (grind only left) right in grind only (rest, left)
+
+finite-row : (i : ℕ) (entries : Row) → all_finite entries ≡ true → finite_in (swapped (turned i entries)) ≡ true
+unfolding finite_in
+finite-row i [] all = refl
+finite-row i (it ∷ rest) all = let later = finite-row i rest (grind only all) in grind only (later, all)
+
+finite-rows : (count : ℕ) (rows-of : ℕ → Row) → ((i : ℕ) → all_finite (rows-of i) ≡ true) → finite_in (swapped (flat count (λ i. turned i (rows-of i)))) ≡ true
+unfolding finite_in
+finite-rows zero rows-of all = refl
+finite-rows (suc count) rows-of all =
+  subst (λ items. finite_in items ≡ true) (sym (swapped-append (flat count (λ i. turned i (rows-of i))) (turned count (rows-of count))))
+    (finite-append (swapped (flat count (λ i. turned i (rows-of i)))) (swapped (turned count (rows-of count))) (finite-rows count rows-of all) (finite-row count (rows-of count) (all count)))
+
+pub market-impl-Sparse-to_market-returns-clause-read : needs.market-impl-Sparse-to_market-returns-clause-read-goal {𝓁}
+market-impl-Sparse-to_market-returns-clause-read known finite =
+  let self = known.args.self.now in
+  let fit = rows-fit (length self.ends) self.width (length self.ends) (row self) omega known.ranges.self-invariant.rises in
+  let all = sym known.ranges.self-invariant.checked ∙ finite in
+  let sound = finite-rows (length self.ends) (row self) (λ i. take-finite (end_of self.ends i - start_of self.ends i) (drop (start_of self.ends i) self.entries) (drop-finite (start_of self.ends i) self.entries all)) in
+  let read : AllRead (triplets self) = grind auto in
+  let text : known.borrow-put_lines.new ≡ market_text (length self.ends) self.width (triplets self) = grind auto in
+  subst (ReadsBack (length self.ends) self.width (triplets self)) (sym text)
+    (market-of (length self.ends) self.width (triplets self) (grind auto) (grind auto) (grind auto) fit sound read)

@@ -133,6 +133,26 @@ line doesn't need a line feed. `inf` and `nan` are read as such. Check
 `extent`, `limit` and the errors work as for patterns, described next.
 Text that isn't a number gives `Error::Layout`.
 
+## Write a Matrix Market file
+
+On `main` (unreleased), `matrix.to_market()` gives the bytes of a `real general`
+file with one line for each stored entry, row by row.
+
+```rust
+let file = matrix.to_market();
+std::fs::write("matrix.mtx", &file).unwrap();
+let back = Sparse::from_market(&file, matrix.rows().max(matrix.cols()), matrix.count()).unwrap();
+```
+
+Each value has the fewest digits that read back as the same `f64`, without an
+exponent, so 1e300 takes 301 digits. Stored zeros and the sign of a zero are kept.
+A symmetric matrix is written in full. `to_market` holds the file and a list of
+all entries in memory at once. [Run an example](../examples/exchange.rt)
+
+The proof covers the round trip. Reading the file of a finite matrix gives its
+shape and exactly its entries, for every `extent` and `limit` with room for them.
+Infinities are written as `inf` and any NaN as `NaN`, and the reader accepts both.
+
 ## Read Matrix Market patterns
 
 `Sparse::from_market_pattern` reads the positions

@@ -306,7 +306,78 @@ fn matrix(bytes: &[u8], valued: bool, sym: bool, extent: usize, limit: usize) ->
     }
 }
 
+fn real_banner() -> Vec<u8>
+    ensures { result ≡ specs.real_banner }
+{
+    let mut out = Vec::new();
+    out.extend_from_slice(b"%%MatrixMarket matrix coordinate real general\n");
+    out
+}
+
+fn put_count(out: &mut Vec<u8>, count: usize)
+    ensures { out.new ≡ out.old ++ specs.count_text count }
+{
+    out.extend_from_slice(count.to_string().as_bytes());
+}
+
+fn put_number(out: &mut Vec<u8>, value: f64)
+    ensures text { out.new ≡ out.old ++ specs.number_text value }
+    ensures read { specs.Reads value }
+{
+    out.extend_from_slice(value.to_string().as_bytes());
+}
+
+fn put_sizes(out: &mut Vec<u8>, rows: usize, cols: usize, count: usize)
+    ensures { out.new ≡ out.old ++ specs.market_sizes rows cols count }
+{
+    put_count(out, rows);
+    out.push(32);
+    put_count(out, cols);
+    out.push(32);
+    put_count(out, count);
+    out.push(10);
+}
+
+fn put_line(out: &mut Vec<u8>, i: usize, j: usize, value: f64)
+    requires { (i + 1 < 2 ^ 64) × (j + 1 < 2 ^ 64) }
+    ensures text { out.new ≡ out.old ++ specs.market_line (i, j, value) }
+    ensures read { specs.Reads value }
+{
+    put_count(out, i + 1);
+    out.push(32);
+    put_count(out, j + 1);
+    out.push(32);
+    put_number(out, value);
+    out.push(10);
+}
+
+fn put_lines(out: &mut Vec<u8>, items: &[(usize, usize, f64)], rows: usize, cols: usize)
+    requires { specs.fits rows cols items.now ≡ true }
+    ensures text { out.new ≡ out.old ++ specs.market_lines items.now }
+    ensures read { specs.AllRead items.now }
+{
+    let mut left = items;
+    while let Some((item, rest)) = left.split_first() {
+        put_line(out, item.0, item.1, item.2);
+        left = rest;
+    }
+}
+
 impl Sparse {
+    /// Write a `real general` coordinate file with one line for each stored
+    /// entry, row by row. Each value has the fewest digits that read back
+    /// as the same float.
+    pub fn to_market(&self) -> Vec<u8>
+        ensures text { result ≡ specs.market_text (length self.now.ends) self.now.width (specs.triplets self.now) }
+        ensures read { self.now.finite ≡ true → specs.ReadsBack (length self.now.ends) self.now.width (specs.triplets self.now) result }
+    {
+        let items = self.to_triplets();
+        let mut out = real_banner();
+        put_sizes(&mut out, self.rows(), self.cols(), items.len());
+        put_lines(&mut out, &items, self.rows(), self.cols());
+        out
+    }
+
     /// Read a coordinate file with real, integer or pattern entries. Bound
     /// each dimension by `extent` and the expanded triplet count by `limit`.
     pub fn from_market(bytes: &[u8], extent: usize, limit: usize) -> Result<Sparse, Error>

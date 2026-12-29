@@ -46,6 +46,7 @@ Import `sparse::TripletBuilder` for [unsorted chunks](docs/README.md#collect-uns
 | `offsets()`, `columns()`, `values()` | The arrays that `from_arrays` takes. |
 | `to_arrays_u32()` | Return `(offsets, columns, values)` as two `Vec<u32>` and a `Vec<f64>`. Returns `Error::Shape` if any offset or stored column exceeds `u32::MAX`. |
 | `Sparse::csr_u32_bytes(rows, count)` | On `main`, payload bytes for those arrays. Returns `Error::Shape` if the stored count exceeds `u32::MAX` or the byte count exceeds `usize::MAX`. |
+| [`to_market()`](docs/README.md#write-a-matrix-market-file) | On `main` (unreleased), the bytes of a `real general` Matrix Market file. `from_market` reads a finite matrix back exactly. |
 | `to_triplets()`, `to_dense()` | Every entry, or every cell. |
 | `diagonal()` | The cells on the diagonal, zeros included. |
 | `is_finite()` | Whether every stored entry is finite. Construction checks the final entries once, so this takes constant time. |

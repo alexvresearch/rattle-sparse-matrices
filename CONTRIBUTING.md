@@ -35,6 +35,7 @@ bad indices, integer overflow, endless loops and panics.
 | --- | --- |
 | [The matrix](src/matrix.rt) | Column indices increase within each row and stay in bounds. The cached flag equals the finiteness check over the stored entries. |
 | [Rows](specs/Rows.antt), [shapes](specs/Shapes.antt) | The entries of each row of a result, with every error |
+| [Matrix Market files](proofs/Market.antt) | The reader gives what the [grammar](specs/Market.antt) says for every input. The file of a finite matrix reads back as the same shape and entries, bit for bit. |
 | [Compressed columns](proofs/Compressed.antt) | Conversion in both directions preserves the dimensions and the presence and value of every entry. |
 | [Moving](specs/Moving.antt) | Transposing and sorting triplets keep every value in its order |
 | [Vectors](specs/Vectors.antt), [products](specs/Products.antt) | Each cell as a chain of 64-bit products and sums in a fixed order |
@@ -48,3 +49,10 @@ bad indices, integer overflow, endless loops and panics.
 - That a matrix is symmetric. `conjugate_gradients` doesn't check it.
 - Which NaN a result is. The contracts treat them all as one.
 - Speed and memory. The proofs rely on the toolchain and its standard library.
+
+## Copied proofs
+
+[proofs/Floats](proofs/Floats) proves that a printed float reads back exactly.
+The files come from the core library of [Rattle](https://github.com/anthropics/rattle),
+which other crates can't import. They are under the Apache License 2.0 and keep
+their copyright lines. Only the names of the imported modules were changed.

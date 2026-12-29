@@ -2,6 +2,10 @@
 
 ## Unreleased (main)
 
+- Write [Matrix Market files](docs/README.md#write-a-matrix-market-file) with
+  `to_market`. A finite matrix is proved to read back with the same shape,
+  entries and bits.
+
 - Read [Matrix Market files with values](docs/README.md#read-matrix-market-files)
   with `Sparse::from_market`. It takes real, integer and pattern entries, general
   or symmetric, and allows tabs, repeated spaces, blank lines and CRLF.

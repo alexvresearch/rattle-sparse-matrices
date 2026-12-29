@@ -904,6 +904,16 @@ market-entries = record {
     ≡ specs.entries_in now.count now.valued now.rows now.cols now.sym now.limit now.bytes.now [];
 }
 
+abbrev pub market-put_lines : goal.market-put_lines-given {0}
+market-put_lines = record {
+  loop-left-measure = λ now. length now.left;
+  loop-left = λ now. record {
+    inside : specs.fits now.rows now.cols now.left.now ≡ true;
+    read : specs.AllRead now.left.now → specs.AllRead now.items.now;
+    same : now.out.old ++ specs.market_lines now.left.now ≡ now.args.out.old ++ specs.market_lines now.items.now;
+  };
+}
+
 abbrev pub rows-block : goal.rows-block-given {0}
 rows-block = record {
   loop-at = λ now. record {

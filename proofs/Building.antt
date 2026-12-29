@@ -377,7 +377,7 @@ build-impl-Sparse-assemble-invariant_of-result known = record {
 }
 
 -- Checking only the incoming chunk suffices for the whole buffer.
-fits-append : (rows cols : ℕ) (old chunk : List specs.Triple)
+pub fits-append : (rows cols : ℕ) (old chunk : List specs.Triple)
   → specs.fits rows cols old ≡ true → specs.fits rows cols chunk ≡ true
   → specs.fits rows cols (old ++ chunk) ≡ true
 fits-append rows cols [] chunk left right = right

@@ -1,0 +1,11 @@
+-- Printed floats read back exactly. These files are copied from the proofs of
+-- Rattle's core library, which other crates can't import. Only the names of the
+-- imported modules differ. Each file keeps its copyright line and license.
+pub mod Tens
+pub mod Digits
+pub mod Proportions
+pub mod Closest
+pub mod Fewest
+pub mod Patterns
+pub mod Rounding
+pub mod ReadsBack

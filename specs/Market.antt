@@ -1,5 +1,9 @@
 -- The supported Matrix Market banners, including the line feed.
-from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌*◌, ◌^◌
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌*◌, ◌^◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Numbers.Decimal use of_natural
+from Rattle.core.specs.Numbers.F64 use to_bits
+from Rattle.core.specs.Numbers.F64.Plain use is_finite
+from Rattle.core.specs.Numbers.FloatDigits use text
 from Rattle.core.specs.Numbers.FloatText use binary64, float_of
 from Rattle.core.specs.Text.Char use to_ascii_lowercase
 from Rattle.core.specs.Text.Str use is_utf8
@@ -7,7 +11,7 @@ from Rattle.sparse.specs.Moving use Triple, TripletsRead
 from Rattle.sparse.specs.Numbers use one
 from Rattle.sparse.types use matrix-Error, matrix-Sparse
 from RattleIeee.Float use Float
-from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some, ⊤
 from native.Bool use eqb, leb, ltb
 from native.List use drop, length, take
 from std.Bool use Bool, cond, false, true, not, ◌&&◌, ◌||◌
@@ -217,3 +221,49 @@ any_market bytes extent limit =
       None ↦ (0, 0, Err matrix-Error.Layout)
     | Some it ↦ matrix_in it.0 it.1 extent limit head.1
   ]
+
+-- ---- Writing
+
+abbrev pub real_banner : List ℕ
+real_banner = [ 37, 37, 77, 97, 116, 114, 105, 120, 77, 97, 114, 107, 101, 116, 32, 109, 97, 116, 114, 105, 120, 32, 99, 111, 111, 114, 100, 105, 110, 97, 116, 101, 32, 114, 101, 97, 108, 32, 103, 101, 110, 101, 114, 97, 108, 10 ]
+
+-- The shortest decimal text that reads back as this float, as the standard library defines it.
+abbrev pub number_text : Float → List ℕ
+number_text value = text binary64 (to_bits value)
+
+abbrev pub count_text : ℕ → List ℕ
+count_text n = of_natural n
+
+abbrev pub market_line : Triple → List ℕ
+market_line it = of_natural (it.0 + 1) ++ (32 ∷ (of_natural (it.1 + 1) ++ (32 ∷ (number_text it.2 ++ [ 10 ]))))
+
+abbrev pub market_lines : List Triple → List ℕ
+market_lines [] = []
+market_lines (it ∷ rest) = market_line it ++ market_lines rest
+
+abbrev pub market_sizes : ℕ → ℕ → ℕ → List ℕ
+market_sizes rows cols count = of_natural rows ++ (32 ∷ (of_natural cols ++ (32 ∷ (of_natural count ++ [ 10 ]))))
+
+abbrev pub market_text : ℕ → ℕ → List Triple → List ℕ
+market_text rows cols items = real_banner ++ (market_sizes rows cols (length items) ++ market_lines items)
+
+-- ---- Reading what was written
+
+-- Only digits, a minus and a point.
+abbrev pub plain : List ℕ → Bool
+plain [] = true
+plain (b ∷ bs) = leb 45 b && leb b 57 && plain bs
+
+-- The text of a finite number is one word, which is read as the same float, bit for bit.
+abbrev pub Reads : Float → Type 0
+Reads value = is_finite value ≡ true
+  → (plain (number_text value) ≡ true) × (0 < length (number_text value)) × (value_in (number_text value) ≡ Some value)
+
+abbrev pub AllRead : List Triple → Type 0
+AllRead [] = ⊤
+AllRead (it ∷ rest) = Reads it.2 × AllRead rest
+
+-- The file of a finite matrix gives its shape and all its triplets, for every limit that has room for them.
+abbrev pub ReadsBack : ℕ → ℕ → List Triple → List ℕ → Type 0
+ReadsBack rows cols items bytes = (extent limit : ℕ) → rows ≤ extent → cols ≤ extent → length items ≤ limit
+  → any_market bytes extent limit ≡ (rows, cols, Ok items)

@@ -71,7 +71,36 @@ fn refused() {
     assert_eq!(read(&text), Err(Error::Layout));
 }
 
+fn written() {
+    let values = [0.1, -0.0, 5e-324, -2.2250738585072014e-308, f64::MAX, -1.0 / 3.0, 9007199254740993.0, 1e22, 1e23, 123456.789];
+    let items: Vec<(usize, usize, f64)> = (0..values.len()).map(|i| (i, 9 - i, values[i])).collect();
+    let matrix = Sparse::from_triplets(10, 10, &items).unwrap();
+    let back = Sparse::from_market(&matrix.to_market(), 10, 10).unwrap();
+    assert_eq!(back.columns(), matrix.columns());
+    let (old, new) = (matrix.values(), back.values());
+    for i in 0..10 { assert_eq!(old[i].to_bits(), new[i].to_bits()); }
+    let empty = Sparse::empty(3, 0);
+    assert_eq!(empty.to_market(), b"%%MatrixMarket matrix coordinate real general\n3 0 0\n");
+    assert_eq!(read(&empty.to_market()), Ok(empty));
+    let odd = Sparse::from_triplets(1, 2, &[(0, 0, f64::NEG_INFINITY), (0, 1, f64::NAN)]).unwrap();
+    let odd = read(&odd.to_market()).unwrap().values();
+    assert!(odd[0] == f64::NEG_INFINITY && odd[1].is_nan());
+    // Pseudorandom bit patterns.
+    let mut seed = 88172645463325252u64;
+    for _ in 0..2000 {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        let value = f64::from_bits(seed);
+        if value.is_finite() {
+            let one = Sparse::from_triplets(1, 1, &[(0, 0, value)]).unwrap();
+            assert_eq!(read(&one.to_market()).unwrap().values()[0].to_bits(), seed);
+        }
+    }
+}
+
 fn main() {
+    written();
     values();
     symmetric();
     patterns();

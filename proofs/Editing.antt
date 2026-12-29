@@ -1,0 +1,331 @@
+-- Rows that change one cell at a time: a search by halves finds the place, and only that cell changes.
+from RattleGenerated.Prelude use None, Option, Some, ThisTarget
+mod Editing {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.sparse.crate.needs {𝓁} as needs
+use Rattle.sparse.specs as specs
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.sparse.crate.proofs.Finding use find-early
+from Rattle.sparse.crate.proofs.Rising use from-less
+from Rattle.sparse.crate.proofs.Tables use close, rising
+from Rattle.sparse.specs use Entry, Row, find, first_rows, held_at, list_at, put, rises, spot, without
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from RattleIeee.Float use Float
+from native.Bool use eqb, ltb
+from native.List use drop, get_elem?, get_elem?-eq-get_or, get_or, get_or-append, get_or-set-ne, get_or-set_same, length, length-append, length-set, set, take
+from std.Bool use Bool, false, true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌≡◌, ◌∙◌
+
+-- ---- The place of a column
+
+spot-top : (row : Row) (col : ℕ) → spot row col ≤ length row
+spot-top [] col = omega
+spot-top (e ∷ row) col = let rest = spot-top row col in go (ltb e.0 col) refl rest
+  where
+    go : (less : Bool) → ltb e.0 col ≡ less → spot row col ≤ length row → spot (e ∷ row) col ≤ length (e ∷ row)
+    go true is rest = grind only (is, rest)
+    go false is rest = grind only is
+
+-- An entry for a smaller column lies before the place.
+spot-past : (low width col m : ℕ) (row : Row) (x : Entry) → get_elem? row m ≡ Some x → rises low width row ≡ true → x.0 < col → m < spot row col
+spot-past low width col m [] x is up less = grind only is
+spot-past low width col zero (e ∷ row) x is up less = grind only (is, less)
+spot-past low width col (suc m) (e ∷ row) x is up less =
+  let rest = spot-past (e.0 + 1) width col m row x (grind only is) (grind only up) less in
+  let first = least (e.0 + 1) width m row x (grind only is) (grind only up) in
+  let before : e.0 < col = omega only (first, less) in
+  grind only (rest, before)
+  where
+    least : (low width m : ℕ) (row : Row) (x : Entry) → get_elem? row m ≡ Some x → rises low width row ≡ true → low ≤ x.0
+    least low width m [] x is up = grind only is
+    least low width zero (e ∷ row) x is up = grind only (is, up)
+    least low width (suc m) (e ∷ row) x is up =
+      let rest = least (e.0 + 1) width m row x (grind only is) (grind only up) in
+      let here : low ≤ e.0 = grind only up in omega only (rest, here)
+
+spot-until : (col m : ℕ) (row : Row) (x : Entry) → get_elem? row m ≡ Some x → col ≤ x.0 → spot row col ≤ m
+spot-until col m [] x is late = grind only is
+spot-until col zero (e ∷ row) x is late =
+  let same : ltb e.0 col ≡ false = grind only (is, late) in grind only same
+spot-until col (suc m) (e ∷ row) x is late =
+  let rest = spot-until col m row x (grind only is) late in go (ltb e.0 col) refl rest
+  where
+    go : (less : Bool) → ltb e.0 col ≡ less → spot row col ≤ m → spot (e ∷ row) col ≤ suc m
+    go true is rest = grind only (is, rest)
+    go false is rest = grind only is
+
+pub edit-spot-loop-low-init : needs.edit-spot-loop-low-init-goal
+edit-spot-loop-low-init known =
+  let top = spot-top known.args.row.now known.args.col in
+  record { top = grind auto; below = grind auto; above = grind (auto, top); }
+
+pub edit-spot-loop-low-preserved : needs.edit-spot-loop-low-preserved-goal
+edit-spot-loop-low-preserved known =
+  let entry = known.element-row.value in
+  let row = known.args.row.now in
+  let past : (entry.0 < known.args.col → known.middle.result < spot row known.args.col) =
+        λ less. spot-past 0 known.requires.rises.0 known.args.col known.middle.result row entry known.element-row.is known.requires.rises.1 less in
+  let until : (known.args.col ≤ entry.0 → spot row known.args.col ≤ known.middle.result) =
+        λ late. spot-until known.args.col known.middle.result row entry known.element-row.is late in
+  grind (auto, past, until)
+
+-- ---- One cell
+
+put-hit : (col : ℕ) (value : Float) (row : Row) → held_at row (spot row col) col ≡ true → put row col value ≡ set row (spot row col) (col, value)
+put-hit col value [] here = grind only here
+put-hit col value (e ∷ row) here = go (ltb e.0 col) refl (put-hit col value row)
+  where
+    go : (less : Bool) → ltb e.0 col ≡ less → (held_at row (spot row col) col ≡ true → put row col value ≡ set row (spot row col) (col, value))
+      → put (e ∷ row) col value ≡ set (e ∷ row) (spot (e ∷ row) col) (col, value)
+    go true is rest = let more = rest (grind only (is, here)) in grind only (is, more)
+    go false is rest = grind only (is, here)
+
+put-miss : (col : ℕ) (value : Float) (row : Row) → held_at row (spot row col) col ≡ false
+  → put row col value ≡ take (spot row col) row ++ (col, value) ∷ drop (spot row col) row
+put-miss col value [] here = refl
+put-miss col value (e ∷ row) here = go (ltb e.0 col) refl (put-miss col value row)
+  where
+    go : (less : Bool) → ltb e.0 col ≡ less
+      → (held_at row (spot row col) col ≡ false → put row col value ≡ take (spot row col) row ++ (col, value) ∷ drop (spot row col) row)
+      → put (e ∷ row) col value ≡ take (spot (e ∷ row) col) (e ∷ row) ++ (col, value) ∷ drop (spot (e ∷ row) col) (e ∷ row)
+    go true is rest = let more = rest (grind only (is, here)) in grind only (is, more)
+    go false is rest = grind only (is, here)
+
+held-inside : (at col : ℕ) (row : Row) → held_at row at col ≡ true → at < length row
+held-inside at col [] here = absurd (grind only here)
+held-inside zero col (e ∷ row) here = omega
+held-inside (suc at) col (e ∷ row) here = let rest = held-inside at col row (grind only here) in omega only rest
+
+held-outside : (at col : ℕ) (row : Row) → length row ≤ at → held_at row at col ≡ false
+held-outside at col [] low = refl
+held-outside zero col (e ∷ row) low = absurd (omega only low)
+held-outside (suc at) col (e ∷ row) low = held-outside at col row (omega only low)
+
+pub edit-held-returns : needs.edit-held-returns-goal
+edit-held-returns known =
+  let none = held-outside known.args.at known.args.col known.args.row.now in grind (auto, none)
+
+pub edit-put-insert-allowed : needs.edit-put-insert-allowed-goal
+edit-put-insert-allowed known =
+  let top = spot-top known.args.row.old known.args.col in grind (auto, top)
+
+pub edit-put-in_bounds-value : needs.edit-put-in_bounds-value-goal
+edit-put-in_bounds-value known =
+  let low = held-inside known.spot-at.result known.args.col known.args.row.old (grind auto) in grind (auto, low)
+
+pub edit-put-returns : needs.edit-put-returns-goal
+edit-put-returns known =
+  let row = known.args.row.old in
+  let hit : (held_at row (spot row known.args.col) known.args.col ≡ true → _) = put-hit known.args.col known.args.value row in
+  let miss : (held_at row (spot row known.args.col) known.args.col ≡ false → _) = put-miss known.args.col known.args.value row in
+  grind (auto, hit, miss)
+
+find-held : (col : ℕ) (row : Row) (x : Entry) → get_elem? row (spot row col) ≡ Some x → x.0 ≡ col → find row col ≡ Some x.1
+find-held col [] x is same = absurd (grind only is)
+find-held col (e ∷ row) x is same = go (ltb e.0 col) refl (find-held col row x)
+  where
+    go : (less : Bool) → ltb e.0 col ≡ less → (get_elem? row (spot row col) ≡ Some x → x.0 ≡ col → find row col ≡ Some x.1) → find (e ∷ row) col ≡ Some x.1
+    go true less rest = let more = rest (grind only (less, is)) same in grind only (less, more)
+    go false less rest = grind only (less, is, same)
+
+find-miss : (low width col : ℕ) (row : Row) → rises low width row ≡ true → held_at row (spot row col) col ≡ false → find row col ≡ None
+find-miss low width col [] up here = refl
+find-miss low width col (e ∷ row) up here =
+  go (ltb e.0 col) refl (find-miss (e.0 + 1) width col row (grind only up)) (λ less. find-early (e.0 + 1) width col row (grind only up) less)
+  where
+    go : (less : Bool) → ltb e.0 col ≡ less → (held_at row (spot row col) col ≡ false → find row col ≡ None) → (col < e.0 + 1 → find row col ≡ None) → find (e ∷ row) col ≡ None
+    go true less rest none = let more = rest (grind only (less, here)) in grind only (less, more)
+    go false less rest none = let gone = none (grind only less) in grind only (less, here, gone)
+
+without-early : (low width col : ℕ) (row : Row) → rises low width row ≡ true → col < low → without row col ≡ row
+without-early low width col [] up early = refl
+without-early low width col (e ∷ row) up early =
+  let rest = without-early (e.0 + 1) width col row (grind only up) (grind only (up, early)) in grind only (rest, up, early)
+
+without-held : (col : ℕ) (row : Row) → held_at row (spot row col) col ≡ true → without row col ≡ take (spot row col) row ++ drop (suc (spot row col)) row
+without-held col [] here = refl
+without-held col (e ∷ row) here = go (ltb e.0 col) refl (without-held col row)
+  where
+    go : (less : Bool) → ltb e.0 col ≡ less
+      → (held_at row (spot row col) col ≡ true → without row col ≡ take (spot row col) row ++ drop (suc (spot row col)) row)
+      → without (e ∷ row) col ≡ take (spot (e ∷ row) col) (e ∷ row) ++ drop (suc (spot (e ∷ row) col)) (e ∷ row)
+    go true less rest = let more = rest (grind only (less, here)) in grind only (less, more)
+    go false less rest = grind only (less, here)
+
+without-miss : (low width col : ℕ) (row : Row) → rises low width row ≡ true → held_at row (spot row col) col ≡ false → without row col ≡ row
+without-miss low width col [] up here = refl
+without-miss low width col (e ∷ row) up here =
+  go (ltb e.0 col) refl (without-miss (e.0 + 1) width col row (grind only up)) (λ less. without-early (e.0 + 1) width col row (grind only up) less)
+  where
+    go : (less : Bool) → ltb e.0 col ≡ less → (held_at row (spot row col) col ≡ false → without row col ≡ row) → (col < e.0 + 1 → without row col ≡ row)
+      → without (e ∷ row) col ≡ e ∷ row
+    go true less rest none = let more = rest (grind only (less, here)) in grind only (less, more)
+    go false less rest none = let same = none (grind only less) in grind only (less, here, same)
+
+pub edit-take_out-remove-allowed : needs.edit-take_out-remove-allowed-goal
+edit-take_out-remove-allowed known =
+  let low = held-inside known.spot-at.result known.args.col known.args.row.old (grind auto) in grind (auto, low)
+
+pub edit-take_out-returns-clause-found : needs.edit-take_out-returns-clause-found-goal
+edit-take_out-returns-clause-found known =
+  let row = known.args.row.old in
+  let hit = find-held known.args.col row in
+  let miss = find-miss 0 known.requires.rises.0 known.args.col row known.requires.rises.1 in
+  grind (auto, hit, miss)
+
+pub edit-take_out-returns-clause-left : needs.edit-take_out-returns-clause-left-goal
+edit-take_out-returns-clause-left known =
+  let row = known.args.row.old in
+  let hit = without-held known.args.col row in
+  let next : spot row known.args.col + 1 ≡ suc (spot row known.args.col) = omega in
+  let miss = without-miss 0 known.requires.rises.0 known.args.col row known.requires.rises.1 in
+  grind (auto, hit, miss, next)
+
+put-rises : (low width col : ℕ) (value : Float) (row : Row) → low ≤ col → col < width → rises low width row ≡ true → rises low width (put row col value) ≡ true
+put-rises low width col value [] first inside up = grind only (first, inside)
+put-rises low width col value (e ∷ row) first inside up = go (ltb e.0 col) refl (eqb e.0 col) refl (put-rises (e.0 + 1) width col value row)
+  where
+    go : (less : Bool) → ltb e.0 col ≡ less → (same : Bool) → eqb e.0 col ≡ same
+      → (e.0 + 1 ≤ col → col < width → rises (e.0 + 1) width row ≡ true → rises (e.0 + 1) width (put row col value) ≡ true)
+      → rises low width (put (e ∷ row) col value) ≡ true
+    go true is same _ rest = let more = rest (grind only is) inside (grind only up) in grind only (is, up, more)
+    go false is true equal rest = grind only (is, equal, up, inside)
+    go false is false differs rest = grind only (is, differs, up, first, inside)
+
+without-rises : (low width col : ℕ) (row : Row) → rises low width row ≡ true → rises low width (without row col) ≡ true
+without-rises low width col [] up = refl
+without-rises low width col (e ∷ row) up = go (eqb e.0 col) refl (without-rises (e.0 + 1) width col row (grind only up))
+  where
+    go : (same : Bool) → eqb e.0 col ≡ same → rises (e.0 + 1) width (without row col) ≡ true → rises low width (without (e ∷ row) col) ≡ true
+    go true is rest =
+      let sooner = from-less low (e.0 + 1) width row (grind only up) (grind only up) in grind only (is, sooner)
+    go false is rest = grind only (is, rest, up)
+
+-- ---- What a reader may rely on: the other cells stay
+
+pub put-find : (low width col other : ℕ) (value : Float) (row : Row) → rises low width row ≡ true
+  → find (put row col value) other ≡ elim (eqb col other) [ true ↦ Some value | false ↦ find row other ]
+put-find low width col other value [] up = go (eqb col other) refl
+  where
+    go : (asked : Bool) → eqb col other ≡ asked → find (put [] col value) other ≡ elim (eqb col other) [ true ↦ Some value | false ↦ None ]
+    go true is = grind only is
+    go false is = grind only is
+put-find low width col other value (e ∷ row) up =
+  go (ltb e.0 col) refl (eqb e.0 col) refl (eqb col other) refl (put-find (e.0 + 1) width col other value row (grind only up))
+  where
+    go : (less : Bool) → ltb e.0 col ≡ less → (same : Bool) → eqb e.0 col ≡ same → (asked : Bool) → eqb col other ≡ asked
+      → find (put row col value) other ≡ elim (eqb col other) [ true ↦ Some value | false ↦ find row other ]
+      → find (put (e ∷ row) col value) other ≡ elim (eqb col other) [ true ↦ Some value | false ↦ find (e ∷ row) other ]
+    go true is same _ asked hit rest = grind only (is, hit, rest)
+    go false is true equal asked hit rest = grind only (is, equal, hit)
+    go false is false differs asked hit rest = grind only (is, differs, hit)
+
+pub without-find : (low width col other : ℕ) (row : Row) → rises low width row ≡ true
+  → find (without row col) other ≡ elim (eqb col other) [ true ↦ None | false ↦ find row other ]
+without-find low width col other [] up = grind only
+without-find low width col other (e ∷ row) up =
+  let none : (e.0 ≡ other → find row other ≡ None) = λ same. find-early (e.0 + 1) width other row (grind only up) (omega only same) in
+  go (eqb e.0 col) refl (eqb col other) refl none (without-find (e.0 + 1) width col other row (grind only up))
+  where
+    go : (same : Bool) → eqb e.0 col ≡ same → (asked : Bool) → eqb col other ≡ asked → (e.0 ≡ other → find row other ≡ None)
+      → find (without row col) other ≡ elim (eqb col other) [ true ↦ None | false ↦ find row other ]
+      → find (without (e ∷ row) col) other ≡ elim (eqb col other) [ true ↦ None | false ↦ find (e ∷ row) other ]
+    go true is true hit none rest = let gone = none (grind only (is, hit)) in grind only (is, hit, gone)
+    go true is false hit none rest = grind only (is, hit)
+    go false is asked hit none rest = grind only (is, hit, rest)
+
+-- ---- All rows
+
+first-size : (rows : ℕ → Row) (n : ℕ) → length (first_rows rows n) ≡ n
+first-size rows zero = refl
+first-size rows (suc n) = let rest = first-size rows n in length-append (first_rows rows n) [ rows n ] ∙ (omega only rest)
+
+pub first-at : (rows : ℕ → Row) (n i : ℕ) → i < n → list_at (first_rows rows n) i ≡ rows i
+first-at rows zero i less = absurd (omega only less)
+first-at rows (suc n) i less = go (ltb i n) refl (first-at rows n i)
+  where
+    size : length (first_rows rows n) ≡ n
+    size = first-size rows n
+    last : (all : List Row) (x : Row) → get_or (all ++ [ x ]) (length all) [] ≡ x
+    last [] x = refl
+    last (_ ∷ all) x = last all x
+    go : (old : Bool) → ltb i n ≡ old → (i < n → list_at (first_rows rows n) i ≡ rows i) → list_at (first_rows rows (suc n)) i ≡ rows i
+    go true is deeper = get_or-append (first_rows rows n) [ rows n ] [] i (grind only (is, size)) ∙ deeper (grind only is)
+    go false is deeper =
+      let same : i ≡ n = grind only (is, less) in
+      let here = last (first_rows rows n) (rows n) in grind only (same, here, size)
+
+-- ---- The rows after a change
+
+list-kept : (P : Row → Type 0) (lists : List Row) (i : ℕ) (new : Row) → i < length lists → P new
+  → ((k : ℕ) → k < length lists → P (list_at lists k)) → (k : ℕ) → k < length (set lists i new) → P (list_at (set lists i new) k)
+list-kept P lists i new inside good all k less = go (eqb k i) refl
+  where
+    size : length (set lists i new) ≡ length lists
+    size = length-set lists i new
+    go : (same : Bool) → eqb k i ≡ same → P (list_at (set lists i new) k)
+    go true is =
+      let same : k ≡ i = grind only is in
+      subst P {x = new} (sym (ap (λ k. list_at (set lists i new) k) same ∙ get_or-set_same lists i new [] inside)) good
+    go false is =
+      let apart : (i ≡ k → ⊥) = λ same. grind only (is, same) in
+      subst P (sym (get_or-set-ne lists i k new [] apart)) (all k (subst (λ n. k < n) size less))
+
+pub edit-impl-RowLists-new-invariant_of-result : needs.edit-impl-RowLists-new-invariant_of-result-goal
+edit-impl-RowLists-new-invariant_of-result known = record {
+  rises = λ i less.
+    let n = known.loop-i.i in
+    let size = first-size (λ i. []) n in
+    let same = first-at (λ i. []) n i (grind (auto, size, less)) in grind (auto, same);
+}
+
+past-end : (lists : List Row) (i : ℕ) → length lists ≤ i → list_at lists i ≡ []
+past-end [] i _ = refl
+past-end (_ ∷ rest) zero low = absurd (omega only low)
+past-end (_ ∷ rest) (suc i) low = past-end rest i (omega only low)
+
+pub edit-impl-RowLists-get-returns : needs.edit-impl-RowLists-get-returns-goal
+edit-impl-RowLists-get-returns known =
+  let none = past-end known.args.self.now.lists known.args.i in grind (auto, none, get_elem?-eq-get_or)
+
+pub edit-impl-RowLists-set-invariant_of-self : needs.edit-impl-RowLists-set-invariant_of-self-goal
+edit-impl-RowLists-set-invariant_of-self known =
+  let old = known.args.self.old in
+  let j = known.args.j in
+  let i = known.args.i in
+  let new = put (list_at old.lists i) j known.args.value in
+  let good = put-rises 0 old.width j known.args.value (list_at old.lists i) (omega) (grind auto) (known.ranges.self-invariant.rises i (grind auto)) in
+  let all = list-kept (λ row. rises 0 old.width row ≡ true) old.lists i new (grind auto) good known.ranges.self-invariant.rises in
+  record { rises = λ k less. let one = all k (grind (auto, less, get_elem?-eq-get_or, length-set)) in grind (auto, one, get_elem?-eq-get_or); }
+
+pub edit-impl-RowLists-remove-invariant_of-self : needs.edit-impl-RowLists-remove-invariant_of-self-goal
+edit-impl-RowLists-remove-invariant_of-self known =
+  let old = known.args.self.old in
+  let j = known.args.j in
+  let i = known.args.i in
+  let new = without (list_at old.lists i) j in
+  let good = without-rises 0 old.width j (list_at old.lists i) (known.ranges.self-invariant.rises i (grind auto)) in
+  let all = list-kept (λ row. rises 0 old.width row ≡ true) old.lists i new (grind auto) good known.ranges.self-invariant.rises in
+  record { rises = λ k less. let one = all k (grind (auto, less, get_elem?-eq-get_or, length-set)) in grind (auto, one, get_elem?-eq-get_or); }
+
+pub edit-impl-RowLists-remove-returns-then-i-len-clause-found : needs.edit-impl-RowLists-remove-returns-then-i-len-clause-found-goal
+edit-impl-RowLists-remove-returns-then-i-len-clause-found known =
+  let none = past-end known.args.self.old.lists known.args.i in grind (auto, none)
+
+pub edit-impl-RowLists-finish-loop-i-preserved : needs.edit-impl-RowLists-finish-loop-i-preserved-goal
+edit-impl-RowLists-finish-loop-i-preserved known =
+  let lists = known.args.self.now.lists in
+  record {
+    inside = grind auto;
+    built = close (λ i. list_at lists i) known.loop-i.i known.loop-i.invariant.built known.i.is (grind (auto, append-nil, append_assoc, get_elem?-eq-get_or)) (grind (auto, append-nil, append_assoc, get_elem?-eq-get_or));
+  }
+
+pub edit-impl-Sparse-edit-invariant_of-result : needs.edit-impl-Sparse-edit-invariant_of-result-goal
+edit-impl-Sparse-edit-invariant_of-result known = record {
+  rises = λ i less.
+    let rows = λ (i : ℕ). specs.row known.args.self.now i in
+    let n = known.loop-i.i in
+    let size = first-size rows n in
+    let same = first-at rows n i (grind (auto, size, less)) in
+    let up = known.ranges.self-invariant.rises i (grind (auto, size, less)) in grind (auto, same, up);
+}

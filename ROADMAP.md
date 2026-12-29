@@ -9,8 +9,9 @@ reference for what a sparse library covers.
 | --- | --- | --- |
 | Storage | Compressed rows and columns of `f64` | Reuse columns for transpose block products. |
 | Reading | Borrow a row by index, including stored zeros | Use `get_row` for a checked index |
-| Building | Triplets, CSR arrays, all cells, one-hot, diagonals | CSR import from signed 32-bit and 64-bit or unsigned 32-bit indices. Export to unsigned 32-bit only. |
+| Building | Triplets, CSR arrays, all cells, one-hot, diagonals | [COO and CSR](docs/README.md#row-column-and-value-arrays) with signed 32-bit and 64-bit or unsigned 32-bit indices. |
 | Incremental construction | Append sorted rows or collect unsorted triplet batches | Batches stay in memory until assembly. No disk spill. |
+| Editing | [Set and remove single cells](docs/README.md#change-single-cells) | One row's later entries move with each change |
 | Matrix Market | Read general and symmetric coordinate files. [Values](docs/README.md#read-matrix-market-files) and [writing](docs/README.md#write-a-matrix-market-file) are on `main` (unreleased) | No complex, skew-symmetric or dense array files. Writes `real general` only |
 | Diagonals | Square main diagonal, rectangular offset diagonals and [DIA import and export](docs/README.md#import-padded-diagonals) | Padded rows must be as long as the matrix is wide |
 | Blocks | [BSR import and export](docs/README.md#read-and-write-small-blocks) | One block size for the whole matrix. Stored as single entries |

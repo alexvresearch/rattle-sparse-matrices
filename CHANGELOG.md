@@ -2,6 +2,13 @@
 
 ## Unreleased (main)
 
+- Read and write [row, column and value arrays](docs/README.md#row-column-and-value-arrays)
+  with 32-bit and 64-bit indices, and write CSR with signed ones. Estimate the
+  [size in bytes](docs/README.md#sizes-in-bytes) of either before making it.
+
+- [Change single cells](docs/README.md#change-single-cells) with `RowLists`, and give a
+  `TripletBuilder` a budget in bytes.
+
 - Read and write [small dense blocks](docs/README.md#read-and-write-small-blocks)
   (BSR) with `from_bsr` and `to_bsr`, and write
   [diagonals](docs/README.md#import-padded-diagonals) with `to_dia`.

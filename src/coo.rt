@@ -1,0 +1,191 @@
+//! Three arrays with the row, the column and the value of each entry, which other
+//! tools call COO, and compressed rows with signed indices.
+
+use crate::matrix::{Error, Sparse};
+use crate::raw::{nonnegative_i32, nonnegative_i64, widen, widen_i32, widen_i64};
+use crate::shape::all_below;
+
+ghost { from Prim.Native.Nat use ◌^◌ };
+ghost { from native.List use length };
+ghost { from std.Bool use true };
+ghost { from std.List use [], ◌++◌, ◌∷◌ };
+ghost { from std.Path use ◌≡◌ };
+
+fn joined(rows: &[usize], cols: &[usize], values: &[f64]) -> Result<Vec<(usize, usize, f64)>, Error>
+    ensures { result ≡ specs.coo_input rows.now cols.now values.now }
+{
+    if rows.len() != cols.len() || cols.len() != values.len() { return Err(Error::Layout); }
+    let mut output = Vec::with_capacity(rows.len());
+    let mut rows = rows;
+    let mut cols = cols;
+    let mut values = values;
+    while let (Some((row, r)), Some((col, c)), Some((value, v))) = (rows.split_first(), cols.split_first(), values.split_first()) {
+        output.push((*row, *col, *value));
+        rows = r;
+        cols = c;
+        values = v;
+    }
+    Ok(output)
+}
+
+fn narrow_u32(items: &[usize]) -> Result<Vec<u32>, Error>
+    ensures { result ≡ specs.narrowed (2 ^ 32) items.now }
+{
+    if !all_below(1usize << 32, items) { return Err(Error::Shape); }
+    let mut output = Vec::with_capacity(items.len());
+    for item in items { output.push(*item as u32); }
+    Ok(output)
+}
+
+fn narrow_i32(items: &[usize]) -> Result<Vec<i32>, Error>
+    ensures { result ≡ specs.signed (2 ^ 31) items.now }
+{
+    if !all_below(1usize << 31, items) { return Err(Error::Shape); }
+    let mut output = Vec::with_capacity(items.len());
+    for item in items { output.push(*item as i32); }
+    Ok(output)
+}
+
+fn narrow_i64(items: &[usize]) -> Result<Vec<i64>, Error>
+    ensures { result ≡ specs.signed (2 ^ 63) items.now }
+{
+    if !all_below(1usize << 63, items) { return Err(Error::Shape); }
+    let mut output = Vec::with_capacity(items.len());
+    for item in items { output.push(*item as i64); }
+    Ok(output)
+}
+
+fn mark(i: usize, row: &[(usize, f64)], output: &mut Vec<usize>)
+    ensures { output.new ≡ output.old ++ specs.marked i row.now }
+{
+    for _entry in row { output.push(i); }
+}
+
+fn sized(index_bytes: usize) -> bool
+    ensures { result ≡ specs.sized index_bytes }
+{
+    index_bytes == 4 || index_bytes == 8
+}
+
+fn sum_bytes(a: Option<usize>, b: Option<usize>) -> Result<usize, Error>
+    ensures { result ≡ specs.sum_bytes a b }
+{
+    let Some(a) = a else { return Err(Error::Shape); };
+    let Some(b) = b else { return Err(Error::Shape); };
+    match a.checked_add(b) { Some(sum) => Ok(sum), None => Err(Error::Shape) }
+}
+
+impl Sparse {
+    /// From the row, the column and the value of each entry, in any order. Values for the
+    /// same cell are added in the order they come.
+    pub fn from_coo(rows: usize, cols: usize, row_indices: &[usize], columns: &[usize], values: &[f64]) -> Result<Sparse, Error>
+        ensures { specs.TripletsRead rows cols (specs.coo_input row_indices.now columns.now values.now) result }
+    {
+        match joined(row_indices, columns, values) {
+            Ok(items) => Sparse::from_triplets(rows, cols, &items),
+            Err(error) => Err(error),
+        }
+    }
+
+    pub fn from_coo_u32(rows: usize, cols: usize, row_indices: &[u32], columns: &[u32], values: &[f64]) -> Result<Sparse, Error>
+        ensures { specs.TripletsRead rows cols (specs.coo_input row_indices.now columns.now values.now) result }
+    {
+        Sparse::from_coo(rows, cols, &widen(row_indices), &widen(columns), values)
+    }
+
+    /// A negative index is outside the matrix, so it gives `Error::Index`.
+    pub fn from_coo_i32(rows: usize, cols: usize, row_indices: &[i32], columns: &[i32], values: &[f64]) -> Result<Sparse, Error>
+        ensures { specs.TripletsRead rows cols (specs.coo_signed row_indices.now columns.now values.now) result }
+    {
+        if !nonnegative_i32(row_indices) || !nonnegative_i32(columns) { return Err(Error::Index); }
+        Sparse::from_coo(rows, cols, &widen_i32(row_indices), &widen_i32(columns), values)
+    }
+
+    /// A negative index is outside the matrix, so it gives `Error::Index`.
+    pub fn from_coo_i64(rows: usize, cols: usize, row_indices: &[i64], columns: &[i64], values: &[f64]) -> Result<Sparse, Error>
+        ensures { specs.TripletsRead rows cols (specs.coo_signed row_indices.now columns.now values.now) result }
+    {
+        if !nonnegative_i64(row_indices) || !nonnegative_i64(columns) { return Err(Error::Index); }
+        Sparse::from_coo(rows, cols, &widen_i64(row_indices), &widen_i64(columns), values)
+    }
+
+    /// The row of each entry.
+    pub fn row_indices(&self) -> Vec<usize>
+        ensures { result ≡ specs.row_indices self.now }
+    {
+        let mut output = Vec::with_capacity(self.count());
+        let mut i = 0usize;
+        while i < self.rows() {
+            mark(i, self.row(i), &mut output);
+            i += 1;
+        }
+        output
+    }
+
+    /// Row, column and value of each entry. An index that doesn't fit gives `Error::Shape`.
+    pub fn to_coo_u32(&self) -> Result<(Vec<u32>, Vec<u32>, Vec<f64>), Error>
+        ensures { result ≡ specs.export (specs.narrowed (2 ^ 32) (specs.row_indices self.now)) (specs.narrowed (2 ^ 32) (specs.columns self.now.entries)) self.now }
+    {
+        Ok((narrow_u32(&self.row_indices())?, narrow_u32(&self.columns())?, self.values()))
+    }
+
+    pub fn to_coo_i32(&self) -> Result<(Vec<i32>, Vec<i32>, Vec<f64>), Error>
+        ensures { result ≡ specs.export (specs.signed (2 ^ 31) (specs.row_indices self.now)) (specs.signed (2 ^ 31) (specs.columns self.now.entries)) self.now }
+    {
+        Ok((narrow_i32(&self.row_indices())?, narrow_i32(&self.columns())?, self.values()))
+    }
+
+    pub fn to_coo_i64(&self) -> Result<(Vec<i64>, Vec<i64>, Vec<f64>), Error>
+        ensures { result ≡ specs.export (specs.signed (2 ^ 63) (specs.row_indices self.now)) (specs.signed (2 ^ 63) (specs.columns self.now.entries)) self.now }
+    {
+        Ok((narrow_i64(&self.row_indices())?, narrow_i64(&self.columns())?, self.values()))
+    }
+
+    /// Offsets, columns and values. An index that doesn't fit gives `Error::Shape`.
+    pub fn to_arrays_i32(&self) -> Result<(Vec<i32>, Vec<i32>, Vec<f64>), Error>
+        ensures { result ≡ specs.export (specs.signed (2 ^ 31) (0 ∷ self.now.ends)) (specs.signed (2 ^ 31) (specs.columns self.now.entries)) self.now }
+    {
+        Ok((narrow_i32(&self.offsets())?, narrow_i32(&self.columns())?, self.values()))
+    }
+
+    pub fn to_arrays_i64(&self) -> Result<(Vec<i64>, Vec<i64>, Vec<f64>), Error>
+        ensures { result ≡ specs.export (specs.signed (2 ^ 63) (0 ∷ self.now.ends)) (specs.signed (2 ^ 63) (specs.columns self.now.entries)) self.now }
+    {
+        Ok((narrow_i64(&self.offsets())?, narrow_i64(&self.columns())?, self.values()))
+    }
+
+    /// Bytes of the three CSR arrays with indices of 4 or 8 bytes and `f64` values.
+    pub fn csr_bytes(rows: usize, count: usize, index_bytes: usize) -> Result<usize, Error>
+        ensures { result ≡ specs.csr_bytes rows count index_bytes }
+    {
+        if !sized(index_bytes) { return Err(Error::Option); }
+        let Some(offsets) = rows.checked_add(1) else { return Err(Error::Shape); };
+        sum_bytes(offsets.checked_mul(index_bytes), count.checked_mul(index_bytes + 8))
+    }
+
+    /// Bytes of the three COO arrays with indices of 4 or 8 bytes and `f64` values.
+    pub fn coo_bytes(count: usize, index_bytes: usize) -> Result<usize, Error>
+        ensures { result ≡ specs.coo_bytes count index_bytes }
+    {
+        if !sized(index_bytes) { return Err(Error::Option); }
+        match count.checked_mul(2 * index_bytes + 8) { Some(bytes) => Ok(bytes), None => Err(Error::Shape) }
+    }
+
+    /// The most bytes that `from_triplets` and its input hold at once for this many triplets.
+    pub fn triplet_bytes(rows: usize, cols: usize, count: usize) -> Result<usize, Error>
+        ensures { result ≡ specs.triplet_bytes rows cols count }
+    {
+        sum_bytes(fixed_bytes(rows, cols), count.checked_mul(104))
+    }
+}
+
+/// The buffers that don't depend on the number of triplets: two per row, one per column,
+/// and the first four entries of the last buffer.
+pub(crate) fn fixed_bytes(rows: usize, cols: usize) -> Option<usize>
+    ensures { result ≡ specs.fixed_bytes rows cols }
+{
+    let Some(high) = rows.checked_mul(16) else { return None; };
+    let Some(wide) = cols.checked_mul(8) else { return None; };
+    let Some(sides) = high.checked_add(wide) else { return None; };
+    sides.checked_add(64)
+}

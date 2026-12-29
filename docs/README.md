@@ -88,6 +88,50 @@ On `main`, `m.to_dia(limit)` writes the arrays that `from_dia` reads. It keeps e
 diagonal with a stored entry, with the offsets rising. The limit counts the cells,
 `offsets.len() * cols`, so a matrix with entries all over needs a large one.
 
+## Row, column and value arrays
+
+On `main`, `Sparse::from_coo(rows, cols, row_indices, columns, values)` reads three arrays
+in any order, which other tools call COO. `from_coo_u32`, `from_coo_i32` and `from_coo_i64`
+take narrower or signed indices. Values for the same cell are added in the order they come.
+Arrays of different lengths give `Error::Layout`, and an index outside the matrix, such as a
+negative one, gives `Error::Index`.
+
+`to_coo_u32`, `to_coo_i32` and `to_coo_i64` write the arrays row after row, and
+`to_arrays_i32` and `to_arrays_i64` write CSR. An index that doesn't fit gives `Error::Shape`.
+
+```rust
+let m = Sparse::from_coo_i32(3, 4, &[2, 0, 2], &[1, 3, 1], &[2.0, -3.0, 0.5]).unwrap();
+assert_eq!(m.to_arrays_i64(), Ok((vec![0, 1, 1, 2], vec![3, 1], vec![-3.0, 2.5])));
+```
+
+### Sizes in bytes
+
+| Call | Counts |
+| --- | --- |
+| `Sparse::csr_bytes(rows, count, index_bytes)` | The three CSR arrays with indices of 4 or 8 bytes |
+| `Sparse::coo_bytes(count, index_bytes)` | The three COO arrays |
+| `Sparse::triplet_bytes(rows, cols, count)` | The most that `from_triplets` and its input hold at once |
+
+`TripletBuilder::within(rows, cols, bytes)` accepts as many triplets as such a budget allows,
+and `limit()` says how many. The formulas are in [Arrays.antt](../specs/Arrays.antt). That
+the buffers stay below them is worked out by hand and not proved.
+
+## Change single cells
+
+On `main`, `RowLists` holds one list per row, so a cell can change without moving the rest
+of the matrix. `m.edit()` copies a matrix into lists and `finish()` makes a matrix again.
+
+```rust
+let mut lists = Sparse::identity(3).edit();
+lists.set(0, 2, 5.0).unwrap();
+assert_eq!(lists.remove(1, 1), Some(1.0));
+assert_eq!(lists.finish().to_triplets(), vec![(0, 0, 1.0), (0, 2, 5.0), (2, 2, 1.0)]);
+```
+
+`set` stores zeros too and gives `Error::Index` outside the matrix. A change looks for its
+column by halves and moves the entries behind it in that row.
+[Editing.antt](../proofs/Editing.antt) proves that every other cell keeps its value.
+
 ## Read and write small blocks
 
 On `main`, `Sparse::from_bsr(cols, high, wide, offsets, columns, values)` reads a matrix

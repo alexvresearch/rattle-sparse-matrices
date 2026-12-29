@@ -1,5 +1,6 @@
 //! Turning rows into columns, and matrices from triplets.
 
+use crate::coo::fixed_bytes;
 use crate::matrix::{Error, Sparse, all_finite, end_of, start_of};
 use crate::number::plus;
 
@@ -184,6 +185,24 @@ impl TripletBuilder {
         ensures empty { result.items ≡ [] }
     {
         TripletBuilder { rows, cols, limit, items: Vec::new() }
+    }
+
+    /// A builder whose buffers, with those of `finish`, stay within this many bytes. The
+    /// room for triplets is what the rows and columns leave, at 128 bytes each.
+    pub fn within(rows: usize, cols: usize, bytes: usize) -> Result<TripletBuilder, Error>
+        ensures { specs.Within rows cols bytes result }
+    {
+        match fixed_bytes(rows, cols) {
+            Some(fixed) => if fixed <= bytes { Ok(TripletBuilder::new(rows, cols, (bytes - fixed) / 128)) } else { Err(Error::Shape) },
+            None => Err(Error::Shape),
+        }
+    }
+
+    /// The most triplets that this builder accepts.
+    pub fn limit(&self) -> usize
+        ensures { result ≡ self.now.limit }
+    {
+        self.limit
     }
 
     /// Number of triplets accepted so far, before merging duplicates.

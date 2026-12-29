@@ -12,6 +12,7 @@ into it. To use your own build of the compiler instead, set
 | `./run test` | [Every operation](tests/operations.rt) against the same work on all cells, and [the solvers](tests/solvers.rt) on awkward systems |
 | `./run tests/market.rt`, `./run tests/market_values.rt` | Matrix Market patterns and values, malformed records and limits. Compare the same fixtures with `python3 tests/scipy_market.py` using SciPy. |
 | `./run tests/blocks.rt` | Blocks and diagonals, written and read back. Pipe the output to `python3 tests/scipy_blocks.py` to compare it with SciPy. |
+| `./run tests/arrays.rt` | COO and CSR with each index type, size estimates, and random edits against a full table. |
 | `./run prove` | The proofs of the whole library |
 | `./run check` | Tests, examples and proofs |
 | `./run benches/speed.rt` | [Times of common tasks](benches/README.md) |

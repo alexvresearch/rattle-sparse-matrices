@@ -16,6 +16,7 @@ helps to choose a solver.
 | `Sparse::from_arrays(cols, offsets, columns, values)` | From the three arrays that other tools call CSR. |
 | `Sparse::from_arrays_u32(cols, offsets, columns, values)` | Import [CSR](docs/README.md#import-compressed-rows) with `u32` offsets and column indices, `usize` width and `f64` values. Invalid layout returns `Error::Layout`. |
 | `Sparse::from_arrays_i32(cols, offsets, columns, values)`, `Sparse::from_arrays_i64(…)` | Import [signed CSR indices](docs/README.md#import-compressed-rows) from two `i32` or two `i64` arrays. Negative indices and malformed layouts give `Error::Layout`. |
+| [`Sparse::from_coo(rows, cols, row_indices, columns, values)`](docs/README.md#row-column-and-value-arrays) | From three arrays in any order. `from_coo_u32`, `from_coo_i32` and `from_coo_i64` take other indices (`main`). |
 | `Sparse::new(cols, ends, entries)` | From where each row ends, and all `(column, value)` pairs. It takes both lists over. |
 | `Sparse::one_hot(cols, indices)` | A one in each row that has a column. `None` gives an empty row. |
 | [`a.kronecker(&b, limit)`](docs/README.md#build-a-grid-operator) | Multiply every stored pair into compressed rows within a byte limit. |
@@ -35,6 +36,22 @@ Import `sparse::TripletBuilder` for [unsorted chunks](docs/README.md#collect-uns
 | `len()` | Number of accepted triplets, including duplicates and zeros. |
 | `finish()` | Consume the builder and return the `Sparse` matrix for the concatenated chunks, adding duplicate values in arrival order. |
 
+`TripletBuilder::within(rows, cols, bytes)` takes a [budget in bytes](docs/README.md#sizes-in-bytes)
+instead, and `limit()` gives the number of triplets that it allows (`main`).
+
+## Change it
+
+`m.edit()` gives [`RowLists`](docs/README.md#change-single-cells), and `RowLists::new(rows, cols)` starts
+with empty rows (`main`).
+
+| Call | Result |
+| --- | --- |
+| `set(i, j, value)` | Store a value in place of an earlier one. A cell outside the matrix gives `Error::Index`. |
+| `remove(i, j)` | Take an entry out and return its value, or `None`. |
+| `get(i, j)`, `get_row(i)` | A stored value, or the pairs of a row. |
+| `rows()`, `cols()` | The shape. |
+| `finish()` | The `Sparse` matrix of the rows as they are now. The lists can change further. |
+
 ## Read it
 
 | Call | Result |
@@ -46,6 +63,9 @@ Import `sparse::TripletBuilder` for [unsorted chunks](docs/README.md#collect-uns
 | `entries()`, `ends()` | All pairs, and where each row ends in them. |
 | `offsets()`, `columns()`, `values()` | The arrays that `from_arrays` takes. |
 | `to_arrays_u32()` | Return `(offsets, columns, values)` as two `Vec<u32>` and a `Vec<f64>`. Returns `Error::Shape` if any offset or stored column exceeds `u32::MAX`. |
+| [`to_coo_u32()`, `to_coo_i32()`, `to_coo_i64()`](docs/README.md#row-column-and-value-arrays) | Row, column and value of each entry (`main`). |
+| [`to_arrays_i32()`, `to_arrays_i64()`](docs/README.md#row-column-and-value-arrays) | Offsets, columns and values with signed indices (`main`). |
+| [`Sparse::csr_bytes(…)`, `coo_bytes(…)`, `triplet_bytes(…)`](docs/README.md#sizes-in-bytes) | The size of the arrays before you make them (`main`). |
 | [`m.to_bsr(high, wide, limit)`](docs/README.md#read-and-write-small-blocks) | Offsets, block columns and the cells of every block with an entry (`main`). |
 | [`m.to_dia(limit)`](docs/README.md#import-padded-diagonals) | Rising offsets and one padded row for every diagonal with an entry (`main`). |
 | `Sparse::csr_u32_bytes(rows, count)` | On `main`, payload bytes for those arrays. Returns `Error::Shape` if the stored count exceeds `u32::MAX` or the byte count exceeds `usize::MAX`. |

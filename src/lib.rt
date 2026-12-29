@@ -11,8 +11,10 @@
 mod arithmetic;
 mod blocks;
 mod build;
+mod coo;
 mod csc;
 mod dia;
+mod edit;
 mod factor;
 mod market;
 mod matrix;
@@ -26,6 +28,7 @@ mod vectors;
 
 pub use build::TripletBuilder;
 pub use csc::Csc;
+pub use edit::RowLists;
 pub use factor::Factors;
 pub use matrix::{Error, Sparse};
 pub use solve::Answer;

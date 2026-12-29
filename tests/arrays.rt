@@ -1,0 +1,78 @@
+//! Three arrays of any index width, their sizes, and rows that change cell by cell.
+use sparse::{Error, RowLists, Sparse, TripletBuilder};
+
+fn main() {
+    let values = [2.0, -3.0, 4.0, 0.5];
+    let m = Sparse::from_coo(3, 4, &[2, 0, 0, 2], &[1, 3, 0, 1], &values).unwrap();
+    assert_eq!(m.to_triplets(), vec![(0, 0, 4.0), (0, 3, -3.0), (2, 1, 2.5)]);
+    assert_eq!(Sparse::from_coo_u32(3, 4, &[2, 0, 0, 2], &[1, 3, 0, 1], &values), Ok(m.clone()));
+    assert_eq!(Sparse::from_coo_i32(3, 4, &[2, 0, 0, 2], &[1, 3, 0, 1], &values), Ok(m.clone()));
+    assert_eq!(Sparse::from_coo_i64(3, 4, &[2, 0, 0, 2], &[1, 3, 0, 1], &values), Ok(m.clone()));
+    assert_eq!(Sparse::from_coo_i32(3, 4, &[2, 0, 0, -1], &[1, 3, 0, 1], &values), Err(Error::Index));
+    assert_eq!(Sparse::from_coo_i64(3, 4, &[2, 0, 0, 3], &[1, 3, 0, 1], &values), Err(Error::Index));
+    assert_eq!(Sparse::from_coo(3, 4, &[2, 0, 0], &[1, 3, 0, 1], &values), Err(Error::Layout));
+
+    assert_eq!(m.to_coo_u32(), Ok((vec![0u32, 0, 2], vec![0u32, 3, 1], vec![4.0, -3.0, 2.5])));
+    assert_eq!(m.to_coo_i32(), Ok((vec![0i32, 0, 2], vec![0i32, 3, 1], vec![4.0, -3.0, 2.5])));
+    assert_eq!(m.to_coo_i64(), Ok((vec![0i64, 0, 2], vec![0i64, 3, 1], vec![4.0, -3.0, 2.5])));
+    assert_eq!(m.to_arrays_i32(), Ok((vec![0i32, 2, 2, 3], vec![0i32, 3, 1], vec![4.0, -3.0, 2.5])));
+    assert_eq!(m.to_arrays_i64(), Ok((vec![0i64, 2, 2, 3], vec![0i64, 3, 1], vec![4.0, -3.0, 2.5])));
+    // The last column that a signed 32-bit index can name, and the first that it can't.
+    let edge = 1usize << 31;
+    assert_eq!(Sparse::new(edge, vec![1], vec![(edge - 1, 1.0)]).unwrap().to_coo_i32().unwrap().1, vec![i32::MAX]);
+    let wide = Sparse::new(edge + 1, vec![1], vec![(edge, 1.0)]).unwrap();
+    assert_eq!(wide.to_coo_i32(), Err(Error::Shape));
+    assert_eq!(wide.to_arrays_i32(), Err(Error::Shape));
+    assert_eq!(wide.to_coo_u32().unwrap().1, vec![2147483648u32]);
+
+    assert_eq!(Sparse::csr_bytes(3, 3, 4), Ok(4 * 4 + 3 * 12));
+    assert_eq!(Sparse::csr_bytes(3, 3, 4), Sparse::csr_u32_bytes(3, 3));
+    assert_eq!(Sparse::csr_bytes(3, 3, 8), Ok(4 * 8 + 3 * 16));
+    assert_eq!(Sparse::coo_bytes(3, 4), Ok(3 * 16));
+    assert_eq!(Sparse::coo_bytes(3, 2), Err(Error::Option));
+    assert_eq!(Sparse::csr_bytes(usize::MAX, 0, 4), Err(Error::Shape));
+    assert_eq!(Sparse::coo_bytes(1 << 60, 8), Err(Error::Shape));
+    assert_eq!(Sparse::triplet_bytes(10, 100, 1000), Ok(160 + 800 + 64 + 104000));
+    assert_eq!(Sparse::triplet_bytes(1 << 62, 0, 0), Err(Error::Shape));
+
+    // Two rows and two columns take 32 + 16 + 64 bytes, which leaves room for three triplets.
+    let mut builder = TripletBuilder::within(2, 2, 112 + 3 * 128 + 127).unwrap();
+    assert_eq!(builder.limit(), 3);
+    assert_eq!(builder.push_chunk(&[(0, 0, 1.0), (1, 1, 2.0)]), Ok(2));
+    assert_eq!(builder.push_chunk(&[(0, 0, 1.0), (1, 1, 2.0)]), Err(Error::Shape));
+    assert_eq!(builder.push_chunk(&[(0, 0, 1.0)]), Ok(3));
+    assert_eq!(builder.finish().to_triplets(), vec![(0, 0, 2.0), (1, 1, 2.0)]);
+    assert!(TripletBuilder::within(2, 2, 111).is_err());
+
+    // Random edits against a full table.
+    let (rows, cols) = (7usize, 9usize);
+    let mut table: Vec<Option<f64>> = vec![None; rows * cols];
+    let mut lists = RowLists::new(rows, cols);
+    let mut state = 5u64;
+    for step in 0..4000usize {
+        state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        let (i, j) = ((state >> 33) as usize % rows, (state >> 47) as usize % cols);
+        assert_eq!(lists.get(i, j), table[i * cols + j]);
+        if state >> 62 == 0 {
+            assert_eq!(lists.remove(i, j), table[i * cols + j]);
+            table[i * cols + j] = None;
+        } else {
+            lists.set(i, j, step as f64).unwrap();
+            table[i * cols + j] = Some(step as f64);
+        }
+        if step % 400 == 399 {
+            let m = lists.finish();
+            let mut want = Vec::new();
+            for i in 0..rows { for j in 0..cols { if let Some(value) = table[i * cols + j] { want.push((i, j, value)); } } }
+            assert_eq!(m.to_triplets(), want);
+            lists = m.edit();
+        }
+    }
+    assert_eq!(lists.set(rows, 0, 1.0), Err(Error::Index));
+    assert_eq!(lists.set(0, cols, 1.0), Err(Error::Index));
+    assert_eq!(lists.remove(rows, 0), None);
+    assert_eq!(lists.get(rows, 0), None);
+    assert!(lists.get_row(rows).is_none());
+    assert_eq!((lists.rows(), lists.cols()), (rows, cols));
+    println!("arrays and edits hold");
+}

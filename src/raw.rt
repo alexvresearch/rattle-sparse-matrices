@@ -87,7 +87,7 @@ fn pair_u32(columns: &[u32], values: &[f64]) -> Vec<(usize, f64)>
     output
 }
 
-fn widen(items: &[u32]) -> Vec<usize>
+pub(crate) fn widen(items: &[u32]) -> Vec<usize>
     ensures { result ≡ items.now }
 {
     let mut output = Vec::with_capacity(items.len());
@@ -108,14 +108,14 @@ fn ends_i32(ends: &[i32], count: usize) -> bool
     at == count
 }
 
-fn nonnegative_i32(items: &[i32]) -> bool
+pub(crate) fn nonnegative_i32(items: &[i32]) -> bool
     ensures { result ≡ specs.nonnegative_indices items.now }
 {
     for item in items { if *item < 0 { return false; } }
     true
 }
 
-fn widen_i32(items: &[i32]) -> Vec<usize>
+pub(crate) fn widen_i32(items: &[i32]) -> Vec<usize>
     requires valid { specs.nonnegative_indices items.now ≡ true }
     ensures { result ≡ specs.natural_indices items.now }
 {
@@ -137,14 +137,14 @@ fn ends_i64(ends: &[i64], count: usize) -> bool
     at == count
 }
 
-fn nonnegative_i64(items: &[i64]) -> bool
+pub(crate) fn nonnegative_i64(items: &[i64]) -> bool
     ensures { result ≡ specs.nonnegative_indices items.now }
 {
     for item in items { if *item < 0 { return false; } }
     true
 }
 
-fn widen_i64(items: &[i64]) -> Vec<usize>
+pub(crate) fn widen_i64(items: &[i64]) -> Vec<usize>
     requires valid { specs.nonnegative_indices items.now ≡ true }
     ensures { result ≡ specs.natural_indices items.now }
 {

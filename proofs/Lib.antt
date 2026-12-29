@@ -19,6 +19,7 @@ pub mod Eliminating
 pub mod Rising
 pub mod Making
 pub mod Blocking
+pub mod Editing
 pub mod Finding
 pub mod Vectors
 pub mod Building

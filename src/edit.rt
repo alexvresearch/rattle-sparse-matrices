@@ -1,0 +1,153 @@
+//! Rows that can change one cell at a time. Other tools call this a list of lists.
+
+use crate::matrix::{Error, Sparse, all_finite};
+use crate::rows::{copy, find};
+
+ghost { from Prim.Native.Nat use ℕ, ◌<◌ };
+ghost { from native.List use length };
+ghost { from std.Bool use true };
+ghost { from std.List use [], ◌++◌ };
+ghost { from std.Path use ◌≡◌ };
+
+/// One list of `(column, value)` pairs per row, with the columns rising.
+#[derive(Debug, Drop)]
+pub struct RowLists {
+    width: usize,
+    lists: Vec<Vec<(usize, f64)>>,
+    ghost rises: { (i : ℕ) → i < length lists → specs.rises 0 width (specs.list_at lists i) ≡ true },
+}
+
+/// How many entries lie before a column.
+fn spot(row: &[(usize, f64)], col: usize) -> usize
+    requires rises { (width : ℕ) × (specs.rises 0 width row.now ≡ true) }
+    ensures { result ≡ specs.spot row.now col }
+{
+    let mut low = 0usize;
+    let mut high = row.len();
+    while low < high {
+        let middle = low + (high - low) / 2;
+        if row[middle].0 < col { low = middle + 1; } else { high = middle; }
+    }
+    low
+}
+
+/// Whether the entry at this place is for this column.
+fn held(row: &[(usize, f64)], at: usize, col: usize) -> bool
+    ensures { result ≡ specs.held_at row.now at col }
+{
+    if at < row.len() { row[at].0 == col } else { false }
+}
+
+/// The row with this value in a column, in place of an earlier one.
+fn put(row: &mut Vec<(usize, f64)>, col: usize, value: f64)
+    requires rises { (width : ℕ) × (specs.rises 0 width row.old ≡ true) }
+    ensures { row.new ≡ specs.put row.old col value }
+{
+    let at = spot(row, col);
+    if held(row, at, col) { row[at] = (col, value); } else { row.insert(at, (col, value)); }
+}
+
+fn take_out(row: &mut Vec<(usize, f64)>, col: usize) -> Option<f64>
+    requires rises { (width : ℕ) × (specs.rises 0 width row.old ≡ true) }
+    ensures found { result ≡ specs.find row.old col }
+    ensures left { row.new ≡ specs.without row.old col }
+{
+    let at = spot(row, col);
+    if held(row, at, col) { Some(row.remove(at).1) } else { None }
+}
+
+impl RowLists {
+    /// Every row empty.
+    pub fn new(rows: usize, cols: usize) -> RowLists
+        ensures width { result.width ≡ cols }
+        ensures lists { result.lists ≡ specs.first_rows (λ i. []) rows }
+    {
+        let mut lists = Vec::new();
+        let mut i = 0usize;
+        while i < rows {
+            lists.push(Vec::new());
+            i += 1;
+        }
+        RowLists { width: cols, lists }
+    }
+
+    pub fn rows(&self) -> usize
+        ensures { result ≡ length self.now.lists }
+    {
+        self.lists.len()
+    }
+
+    pub fn cols(&self) -> usize
+        ensures { result ≡ self.now.width }
+    {
+        self.width
+    }
+
+    /// The entries of a row, or None if it lies outside.
+    pub fn get_row(&self, i: usize) -> Option<&[(usize, f64)]>
+        ensures { specs.contents result (λ slice. slice.now) ≡ specs.list_in self.now.lists i }
+    {
+        if i < self.lists.len() { Some(&self.lists[i]) } else { None }
+    }
+
+    /// The stored value of a cell, if it has one.
+    pub fn get(&self, i: usize, j: usize) -> Option<f64>
+        ensures { result ≡ specs.find (specs.list_at self.now.lists i) j }
+    {
+        if i < self.lists.len() { find(&self.lists[i], j) } else { None }
+    }
+
+    /// Store a value, also a zero, in place of an earlier one.
+    pub fn set(&mut self, i: usize, j: usize, value: f64) -> Result<(), Error>
+        ensures status { result ≡ specs.cell_status self.old i j }
+        ensures change { specs.CellSet self.old i j value result self.new }
+    {
+        if i >= self.lists.len() || j >= self.width { return Err(Error::Index); }
+        put(&mut self.lists[i], j, value);
+        Ok(())
+    }
+
+    /// Take an entry out and return its value, if there was one.
+    pub fn remove(&mut self, i: usize, j: usize) -> Option<f64>
+        ensures found { result ≡ specs.find (specs.list_at self.old.lists i) j }
+        ensures width { self.new.width ≡ self.old.width }
+        ensures lists { self.new.lists ≡ specs.removed self.old.lists i j }
+    {
+        if i >= self.lists.len() { return None; }
+        take_out(&mut self.lists[i], j)
+    }
+
+    /// The matrix of these rows.
+    pub fn finish(&self) -> Sparse
+        ensures { specs.Is (length self.now.lists) self.now.width (λ i. specs.list_at self.now.lists i) result }
+    {
+        let mut ends = Vec::with_capacity(self.lists.len());
+        let mut entries = Vec::new();
+        let mut i = 0usize;
+        while i < self.lists.len() {
+            copy(&self.lists[i], &mut entries);
+            ends.push(entries.len());
+            i += 1;
+        }
+        Sparse { width: self.width, ends, finite: all_finite(&entries), entries }
+    }
+}
+
+impl Sparse {
+    /// Copy the rows into lists that can change one cell at a time.
+    pub fn edit(&self) -> RowLists
+        ensures width { result.width ≡ self.now.width }
+        ensures lists { result.lists ≡ specs.first_rows (λ i. specs.row self.now i) (length self.now.ends) }
+    {
+        let mut lists = Vec::with_capacity(self.rows());
+        let mut i = 0usize;
+        while i < self.rows() {
+            let row = self.row(i);
+            let mut list = Vec::with_capacity(row.len());
+            copy(row, &mut list);
+            lists.push(list);
+            i += 1;
+        }
+        RowLists { width: self.width, lists }
+    }
+}

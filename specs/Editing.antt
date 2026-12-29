@@ -1,0 +1,52 @@
+-- Rows that change one cell at a time.
+from Prim.Native.Nat use ℕ, suc, zero
+from Rattle.sparse.specs.Rows use Entry, Row, find
+from Rattle.sparse.types use edit-RowLists, matrix-Error
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
+from RattleIeee.Float use Float
+from native.Bool use eqb, ltb
+from native.List use get_elem?, get_or, length, set
+from std.Bool use Bool, cond, false, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+-- How many entries lie before a column.
+abbrev pub spot : Row → ℕ → ℕ
+spot [] col = 0
+spot (entry ∷ rest) col = cond (ltb entry.0 col) (suc (spot rest col)) 0
+
+abbrev pub held_at : Row → ℕ → ℕ → Bool
+held_at row at col = elim (get_elem? row at) [ Some entry ↦ eqb entry.0 col | None ↦ false ]
+
+-- The value takes the place of an earlier one, or goes where its column belongs.
+abbrev pub put : Row → ℕ → Float → Row
+put [] col value = [ (col, value) ]
+put (entry ∷ rest) col value = cond (ltb entry.0 col) (entry ∷ put rest col value)
+  (cond (eqb entry.0 col) ((col, value) ∷ rest) ((col, value) ∷ entry ∷ rest))
+
+abbrev pub without : Row → ℕ → Row
+without [] col = []
+without (entry ∷ rest) col = cond (eqb entry.0 col) rest (entry ∷ without rest col)
+
+abbrev pub list_at : List Row → ℕ → Row
+list_at lists i = get_or lists i []
+
+abbrev pub list_in : List Row → ℕ → Option Row
+list_in lists i = cond (ltb i (length lists)) (Some (list_at lists i)) None
+
+abbrev pub first_rows : (ℕ → Row) → ℕ → List Row
+first_rows rows zero = []
+first_rows rows (suc n) = first_rows rows n ++ [ rows n ]
+
+abbrev pub inside : edit-RowLists → ℕ → ℕ → Bool
+inside old i j = ltb i (length old.lists) && ltb j old.width
+
+abbrev pub cell_status : edit-RowLists → ℕ → ℕ → Result Unit matrix-Error
+cell_status old i j = cond (inside old i j) (Ok tt) (Err matrix-Error.Index)
+
+abbrev pub CellSet : edit-RowLists → ℕ → ℕ → Float → Result Unit matrix-Error → edit-RowLists → Type 0
+CellSet old i j value (Err error) new = new ≡ old
+CellSet old i j value (Ok _) new = (new.width ≡ old.width) × (new.lists ≡ set old.lists i (put (list_at old.lists i) j value))
+
+abbrev pub removed : List Row → ℕ → ℕ → List Row
+removed lists i j = cond (ltb i (length lists)) (set lists i (without (list_at lists i) j)) lists

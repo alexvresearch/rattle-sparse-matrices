@@ -1071,3 +1071,88 @@ blocks-impl-Sparse-to_bsr = record {
     same : now.values ≡ specs.flat now.i (λ i. specs.row_values now.self.now (i * now.high) now.high now.wide (specs.row now.pattern i));
   };
 }
+
+-- ---- Arrays
+
+abbrev pub coo-joined : goal.coo-joined-given {0}
+coo-joined = record {
+  loop-row-measure = λ now. length now.rows;
+  loop-row = λ now. now.output ++ specs.zipped now.rows.now now.cols.now now.values.now ≡ specs.zipped now.args.rows.now now.args.cols.now now.args.values.now;
+}
+
+abbrev pub coo-narrow_u32 : goal.coo-narrow_u32-given {0}
+coo-narrow_u32 = record {
+  loop-item = λ now. record {
+    fits : specs.all_below (2 ^ 32) now.item-iterator ≡ true;
+    same : now.output ++ now.item-iterator ≡ now.items.now;
+  };
+}
+
+abbrev pub coo-narrow_i32 : goal.coo-narrow_i32-given {0}
+coo-narrow_i32 = record {
+  loop-item = λ now. record {
+    fits : specs.all_below (2 ^ 31) now.item-iterator ≡ true;
+    same : now.output ++ specs.positives now.item-iterator ≡ specs.positives now.items.now;
+  };
+}
+
+abbrev pub coo-narrow_i64 : goal.coo-narrow_i64-given {0}
+coo-narrow_i64 = record {
+  loop-item = λ now. record {
+    fits : specs.all_below (2 ^ 63) now.item-iterator ≡ true;
+    same : now.output ++ specs.positives now.item-iterator ≡ specs.positives now.items.now;
+  };
+}
+
+abbrev pub coo-mark : goal.coo-mark-given {0}
+coo-mark = record {
+  loop-_entry = λ now. now.output.old ++ specs.marked now.i now._entry-iterator ≡ now.args.output.old ++ specs.marked now.i now.row.now;
+}
+
+abbrev pub coo-impl-Sparse-row_indices : goal.coo-impl-Sparse-row_indices-given {0}
+coo-impl-Sparse-row_indices = record {
+  loop-i-measure = λ now. length now.self.ends - now.i;
+  loop-i = λ now. record {
+    inside : now.i ≤ length now.self.now.ends;
+    same : now.output ≡ specs.flat now.i (λ i. specs.marked i (specs.row now.self.now i));
+  };
+}
+
+-- ---- Rows that change
+
+abbrev pub edit-spot : goal.edit-spot-given {0}
+edit-spot = record {
+  loop-low-measure = λ now. now.high - now.low;
+  loop-low = λ now. record {
+    top : now.high ≤ length now.row.now;
+    below : now.low ≤ specs.spot now.row.now now.col;
+    above : specs.spot now.row.now now.col ≤ now.high;
+  };
+}
+
+abbrev pub edit-impl-RowLists-new : goal.edit-impl-RowLists-new-given {0}
+edit-impl-RowLists-new = record {
+  loop-i-measure = λ now. now.rows - now.i;
+  loop-i = λ now. record {
+    inside : now.i ≤ now.rows;
+    same : now.lists ≡ specs.first_rows (λ i. []) now.i;
+  };
+}
+
+abbrev pub edit-impl-RowLists-finish : goal.edit-impl-RowLists-finish-given {0}
+edit-impl-RowLists-finish = record {
+  loop-i-measure = λ now. length now.self.lists - now.i;
+  loop-i = λ now. record {
+    inside : now.i ≤ length now.self.now.lists;
+    built : specs.Built now.ends now.entries (λ i. specs.list_at now.self.now.lists i) now.i;
+  };
+}
+
+abbrev pub edit-impl-Sparse-edit : goal.edit-impl-Sparse-edit-given {0}
+edit-impl-Sparse-edit = record {
+  loop-i-measure = λ now. length now.self.ends - now.i;
+  loop-i = λ now. record {
+    inside : now.i ≤ length now.self.now.ends;
+    same : now.lists ≡ specs.first_rows (λ i. specs.row now.self.now i) now.i;
+  };
+}

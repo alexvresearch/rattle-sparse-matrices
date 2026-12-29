@@ -1,0 +1,89 @@
+-- Row, column and value arrays (COO), indices of other widths, and the sizes of the arrays.
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+from Rattle.sparse.specs.Moving use Triple
+from Rattle.sparse.specs.Raw use natural_indices, nonnegative_indices, values
+from Rattle.sparse.specs.Rows use Row, row
+from Rattle.sparse.specs.Shapes use all_below
+from Rattle.sparse.specs.Vectors use flat
+from Rattle.sparse.types use build-TripletBuilder, matrix-Error, matrix-Sparse
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
+from RattleIeee.Float use Float
+from RattleIntegers.Integer use pos, ℤ
+from native.Bool use eqb, leb, ltb
+from native.List use length
+from std.Bool use Bool, cond, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+
+abbrev pub zipped : List ℕ → List ℕ → List Float → List Triple
+zipped [] cols vals = []
+zipped (i ∷ rows) [] vals = []
+zipped (i ∷ rows) (j ∷ cols) [] = []
+zipped (i ∷ rows) (j ∷ cols) (x ∷ vals) = (i, j, x) ∷ zipped rows cols vals
+
+abbrev pub coo_input : List ℕ → List ℕ → List Float → Result (List Triple) matrix-Error
+coo_input rows cols vals = cond (eqb (length rows) (length cols) && eqb (length cols) (length vals))
+  (Ok (zipped rows cols vals)) (Err matrix-Error.Layout)
+
+abbrev pub coo_signed : List ℤ → List ℤ → List Float → Result (List Triple) matrix-Error
+coo_signed rows cols vals = cond (nonnegative_indices rows && nonnegative_indices cols)
+  (coo_input (natural_indices rows) (natural_indices cols) vals) (Err matrix-Error.Index)
+
+-- The indices, if each is below the limit of the narrower type.
+abbrev pub narrowed : ℕ → List ℕ → Result (List ℕ) matrix-Error
+narrowed limit items = cond (all_below limit items) (Ok items) (Err matrix-Error.Shape)
+
+abbrev pub positives : List ℕ → List ℤ
+positives [] = []
+positives (it ∷ rest) = pos it ∷ positives rest
+
+abbrev pub signed : ℕ → List ℕ → Result (List ℤ) matrix-Error
+signed limit items = cond (all_below limit items) (Ok (positives items)) (Err matrix-Error.Shape)
+
+abbrev pub marked : ℕ → Row → List ℕ
+marked i [] = []
+marked i (entry ∷ rest) = i ∷ marked i rest
+
+-- The row of each entry.
+abbrev pub row_indices : matrix-Sparse → List ℕ
+row_indices matrix = flat (length matrix.ends) (λ i. marked i (row matrix i))
+
+mod _ {A : Type 0} where
+  abbrev pub export : Result (List A) matrix-Error → Result (List A) matrix-Error → matrix-Sparse → Result (List A × List A × List Float) matrix-Error
+  export (Err error) second matrix = Err error
+  export (Ok first) (Err error) matrix = Err error
+  export (Ok first) (Ok second) matrix = Ok (first, second, values matrix.entries)
+
+-- ---- Sizes
+
+abbrev pub sized : ℕ → Bool
+sized index_bytes = eqb index_bytes 4 || eqb index_bytes 8
+
+abbrev pub sum_bytes : Option ℕ → Option ℕ → Result ℕ matrix-Error
+sum_bytes None b = Err matrix-Error.Shape
+sum_bytes (Some a) None = Err matrix-Error.Shape
+sum_bytes (Some a) (Some b) = cond (ltb (a + b) (2 ^ 64)) (Ok (a + b)) (Err matrix-Error.Shape)
+
+abbrev pub bytes_or : ℕ → Result ℕ matrix-Error
+bytes_or bytes = cond (ltb bytes (2 ^ 64)) (Ok bytes) (Err matrix-Error.Shape)
+
+abbrev pub csr_bytes : ℕ → ℕ → ℕ → Result ℕ matrix-Error
+csr_bytes rows count index_bytes = cond (sized index_bytes)
+  (bytes_or ((rows + 1) * index_bytes + count * (index_bytes + 8))) (Err matrix-Error.Option)
+
+abbrev pub coo_bytes : ℕ → ℕ → Result ℕ matrix-Error
+coo_bytes count index_bytes = cond (sized index_bytes) (bytes_or (count * (2 * index_bytes + 8))) (Err matrix-Error.Option)
+
+abbrev pub fixed_bytes : ℕ → ℕ → Option ℕ
+fixed_bytes rows cols = let bytes = rows * 16 + cols * 8 + 64 in cond (ltb bytes (2 ^ 64)) (Some bytes) None
+
+abbrev pub triplet_bytes : ℕ → ℕ → ℕ → Result ℕ matrix-Error
+triplet_bytes rows cols count = bytes_or (rows * 16 + cols * 8 + 64 + count * 104)
+
+abbrev pub Within : ℕ → ℕ → ℕ → Result build-TripletBuilder matrix-Error → Type 0
+Within rows cols bytes result =
+  let fixed = rows * 16 + cols * 8 + 64 in
+  elim result [
+      Ok builder ↦ (leb fixed bytes ≡ Bool.true) × (builder.rows ≡ rows) × (builder.cols ≡ cols) × (builder.items ≡ [])
+        × (builder.limit ≡ (bytes - fixed) / 128)
+    | Err error ↦ (leb fixed bytes ≡ Bool.false) × (error ≡ matrix-Error.Shape) ]

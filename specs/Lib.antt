@@ -25,3 +25,9 @@ pub from Rattle.sparse.specs.Dia use *
 
 pub mod BlockRows
 pub from Rattle.sparse.specs.BlockRows use *
+
+pub mod Arrays
+pub from Rattle.sparse.specs.Arrays use *
+
+pub mod Editing
+pub from Rattle.sparse.specs.Editing use *

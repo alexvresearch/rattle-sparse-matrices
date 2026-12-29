@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased (main)
+
+- Read [Matrix Market files with values](docs/README.md#read-matrix-market-files)
+  with `Sparse::from_market`. It takes real, integer and pattern entries, general
+  or symmetric, and allows tabs, repeated spaces, blank lines and CRLF.
+
 ## 0.2.0
 
 - **Fixed.** Return `Error::NonFinite` when a direct, factored or triangular solve would

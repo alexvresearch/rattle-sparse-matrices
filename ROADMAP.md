@@ -11,7 +11,7 @@ reference for what a sparse library covers.
 | Reading | Borrow a row by index, including stored zeros | Use `get_row` for a checked index |
 | Building | Triplets, CSR arrays, all cells, one-hot, diagonals | CSR import from signed 32-bit and 64-bit or unsigned 32-bit indices. Export to unsigned 32-bit only. |
 | Incremental construction | Append sorted rows or collect unsorted triplet batches | Batches stay in memory until assembly. No disk spill. |
-| Matrix Market | Read general and symmetric coordinate patterns | [Strict text layout](docs/README.md#read-matrix-market-patterns), read only |
+| Matrix Market | Read general and symmetric coordinate files. [Values](docs/README.md#read-matrix-market-files) are on `main` (unreleased) | No complex, skew-symmetric or dense array files, no writing |
 | Diagonals | Square main diagonal, rectangular offset diagonals and [DIA import](docs/README.md#import-padded-diagonals) | No DIA export |
 | Kronecker products | Build compressed rows directly under a payload limit | Both inputs and the result must fit in memory. |
 | Row batches | [Score selected rows directly](docs/README.md#score-a-batch-of-rows) in the requested order | Single weight vector |

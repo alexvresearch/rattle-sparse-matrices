@@ -864,6 +864,46 @@ market-records = record {
     ≡ specs.market_records now.count now.rows now.cols now.sym now.limit now.bytes.now [];
 }
 
+abbrev pub market-skip : goal.market-skip-given {0}
+market-skip = record {
+  loop-data-measure = λ now. length now.data;
+  loop-data = λ now. specs.skip now.data.now ≡ specs.skip now.bytes.now;
+}
+
+abbrev pub market-word_len : goal.market-word_len-given {0}
+market-word_len = record {
+  loop-data-measure = λ now. length now.data;
+  loop-data = λ now. record {
+    same : now.size + specs.word_len now.data.now ≡ specs.word_len now.bytes.now;
+    inside : now.size + length now.data.now ≡ length now.bytes.now;
+  };
+}
+
+abbrev pub market-gap : goal.market-gap-given {0}
+market-gap = record {
+  loop-data-measure = λ now. length now.data;
+  loop-data = λ now. specs.gap now.active now.data.now ≡ specs.gap false now.bytes.now;
+}
+
+abbrev pub market-counted : goal.market-counted-given {0}
+market-counted = record {
+  loop-data-measure = λ now. length now.data;
+  loop-data = λ now. specs.counted now.seen now.value now.data.now ≡ specs.counted false 0 now.text.now;
+}
+
+abbrev pub market-same_word : goal.market-same_word-given {0}
+market-same_word = record {
+  loop-wanted-measure = λ now. length now.wanted;
+  loop-wanted = λ now. specs.same_word now.data.now now.wanted.now ≡ specs.same_word now.text.now now.name.now;
+}
+
+abbrev pub market-entries : goal.market-entries-given {0}
+market-entries = record {
+  loop-left-measure = λ now. now.left;
+  loop-left = λ now. specs.entries_in now.left now.valued now.rows now.cols now.sym now.limit now.data.now now.items
+    ≡ specs.entries_in now.count now.valued now.rows now.cols now.sym now.limit now.bytes.now [];
+}
+
 abbrev pub rows-block : goal.rows-block-given {0}
 rows-block = record {
   loop-at = λ now. record {

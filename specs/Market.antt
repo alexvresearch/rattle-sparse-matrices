@@ -1,11 +1,15 @@
 -- The supported Matrix Market banners, including the line feed.
 from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌*◌, ◌^◌
+from Rattle.core.specs.Numbers.FloatText use binary64, float_of
+from Rattle.core.specs.Text.Char use to_ascii_lowercase
+from Rattle.core.specs.Text.Str use is_utf8
 from Rattle.sparse.specs.Moving use Triple, TripletsRead
 from Rattle.sparse.specs.Numbers use one
 from Rattle.sparse.types use matrix-Error, matrix-Sparse
+from RattleIeee.Float use Float
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
 from native.Bool use eqb, leb, ltb
-from native.List use drop, length
+from native.List use drop, length, take
 from std.Bool use Bool, cond, false, true, not, ◌&&◌, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Path use ◌≡◌
@@ -78,3 +82,138 @@ market_file bytes extent limit =
 
 abbrev pub PatternRead : (ℕ × ℕ × Result (List Triple) matrix-Error) → Result matrix-Sparse matrix-Error → Type 0
 PatternRead info = TripletsRead info.0 info.1 info.2
+
+-- ---- Real, integer and pattern files with free spacing
+
+-- A space, a tab or a carriage return.
+abbrev pub is_blank : ℕ → Bool
+is_blank b = eqb b 32 || (eqb b 9 || eqb b 13)
+
+abbrev pub skip : List ℕ → List ℕ
+skip [] = []
+skip (b ∷ bs) = cond (is_blank b) (skip bs) (b ∷ bs)
+
+abbrev pub word_len : List ℕ → ℕ
+word_len [] = 0
+word_len (b ∷ bs) = cond (is_blank b || eqb b 10) 0 (1 + word_len bs)
+
+-- The next word of the line and all that follows it.
+abbrev pub word : List ℕ → List ℕ × List ℕ
+word bytes = let text = skip bytes in (take (word_len text) text, drop (word_len text) text)
+
+-- Whether nothing is left on the line, and what follows the line feed. The last line needs none.
+abbrev pub ended_by : List ℕ → Bool × List ℕ
+ended_by [] = (true, [])
+ended_by (b ∷ bs) = (eqb b 10, bs)
+
+abbrev pub ended : List ℕ → Bool × List ℕ
+ended bytes = ended_by (skip bytes)
+
+-- Pass over blank lines and lines that start with a percent sign.
+abbrev pub gap : Bool → List ℕ → List ℕ
+gap active [] = []
+gap active (b ∷ bs) = cond (active || (eqb b 37 || (is_blank b || eqb b 10))) (gap ((active || eqb b 37) && not (eqb b 10)) bs) (b ∷ bs)
+
+abbrev pub counted : Bool → ℕ → List ℕ → Option ℕ
+counted seen n [] = cond seen (Some n) None
+counted seen n (b ∷ bs) =
+  cond (leb 48 b && leb b 57 && ltb (n * 10 + (b - 48)) (2 ^ 64)) (counted true (n * 10 + (b - 48)) bs) None
+
+-- The nearest float to the decimal text, as the standard library defines it.
+abbrev pub value_in : List ℕ → Option Float
+value_in text = cond (is_utf8 text) (float_of binary64 text) None
+
+-- `name` is in lowercase and the word may use any case.
+abbrev pub same_word : List ℕ → List ℕ → Bool
+same_word [] [] = true
+same_word [] (_ ∷ _) = false
+same_word (_ ∷ _) [] = false
+same_word (b ∷ bs) (x ∷ xs) = eqb (to_ascii_lowercase b) x && same_word bs xs
+
+-- Whether each record has a value.
+abbrev pub kind_in : List ℕ → Option Bool
+kind_in text = cond (same_word text [ 114, 101, 97, 108 ] || same_word text [ 105, 110, 116, 101, 103, 101, 114 ]) (Some true)
+  (cond (same_word text [ 112, 97, 116, 116, 101, 114, 110 ]) (Some false) None)
+
+-- Whether each record stands for its mirror image too.
+abbrev pub symmetry_in : List ℕ → Option Bool
+symmetry_in text = cond (same_word text [ 103, 101, 110, 101, 114, 97, 108 ]) (Some false)
+  (cond (same_word text [ 115, 121, 109, 109, 101, 116, 114, 105, 99 ]) (Some true) None)
+
+abbrev pub both : Option Bool → Option Bool → Option (Bool × Bool)
+both (Some a) (Some b) = Some (a, b)
+both (Some _) None = None
+both None _ = None
+
+abbrev pub banner_in : List ℕ → Option (Bool × Bool) × List ℕ
+banner_in bytes =
+  let first = word bytes in
+  let object = word first.1 in
+  let format = word object.1 in
+  let kind = word format.1 in
+  let symmetry = word kind.1 in
+  let line = ended symmetry.1 in
+  (cond (line.0 && (same_word first.0 [ 37, 37, 109, 97, 116, 114, 105, 120, 109, 97, 114, 107, 101, 116 ]
+      && (same_word object.0 [ 109, 97, 116, 114, 105, 120 ] && same_word format.0 [ 99, 111, 111, 114, 100, 105, 110, 97, 116, 101 ])))
+    (both (kind_in kind.0) (symmetry_in symmetry.0)) None, line.1)
+
+abbrev pub triple : {A : Type 0} → Option ℕ → Option ℕ → Option A → Option (ℕ × ℕ × A)
+triple (Some a) (Some b) (Some c) = Some (a, b, c)
+triple (Some _) (Some _) None = None
+triple (Some _) None _ = None
+triple None _ _ = None
+
+abbrev pub sizes_in : List ℕ → Option (ℕ × ℕ × ℕ) × List ℕ
+sizes_in bytes =
+  let rows = word (gap false bytes) in
+  let cols = word rows.1 in
+  let count = word cols.1 in
+  let line = ended count.1 in
+  (cond line.0 (triple (counted false 0 rows.0) (counted false 0 cols.0) (counted false 0 count.0)) None, line.1)
+
+-- A pattern has no value, which stands for one.
+abbrev pub weight_in : Bool → List ℕ → Option Float × List ℕ
+weight_in valued bytes = cond valued (value_in (word bytes).0, (word bytes).1) (Some one, bytes)
+
+abbrev pub entry_in : Bool → List ℕ → Option Triple × List ℕ
+entry_in valued bytes =
+  let i = word (gap false bytes) in
+  let j = word i.1 in
+  let value = weight_in valued j.1 in
+  let line = ended value.1 in
+  (cond line.0 (triple (counted false 0 i.0) (counted false 0 j.0) value.0) None, line.1)
+
+-- The triplets in file order. An entry off the diagonal of a symmetric matrix is followed by its mirror image.
+abbrev pub entries_in : ℕ → Bool → ℕ → ℕ → Bool → ℕ → List ℕ → List Triple → Result (List Triple) matrix-Error
+entries_in zero valued rows cols sym limit bytes acc =
+  cond (eqb (length (gap false bytes)) 0) (Ok acc) (Err matrix-Error.Layout)
+entries_in (suc left) valued rows cols sym limit bytes acc =
+  let line = entry_in valued bytes in
+  elim line.0 as (λ _. Result (List Triple) matrix-Error) [
+      None ↦ Err matrix-Error.Layout
+    | Some it ↦
+        let mirror = sym && not (eqb it.0 it.1) in
+        let first = acc ++ [ (it.0 - 1, it.1 - 1, it.2) ] in
+        let all = cond mirror (first ++ [ (it.1 - 1, it.0 - 1, it.2) ]) first in
+        cond (eqb it.0 0 || eqb it.1 0 || ltb rows it.0 || ltb cols it.1) (Err matrix-Error.Index)
+          (cond (sym && ltb it.0 it.1) (Err matrix-Error.Layout)
+            (cond (leb limit (length acc) || (mirror && leb limit (length acc + 1))) (Err matrix-Error.Shape)
+              (entries_in left valued rows cols sym limit line.1 all)))
+  ]
+
+abbrev pub matrix_in : Bool → Bool → ℕ → ℕ → List ℕ → ℕ × ℕ × Result (List Triple) matrix-Error
+matrix_in valued sym extent limit bytes =
+  let sizes = sizes_in bytes in
+  elim sizes.0 as (λ _. ℕ × ℕ × Result (List Triple) matrix-Error) [
+      None ↦ (0, 0, Err matrix-Error.Layout)
+    | Some it ↦ (it.0, it.1, cond (ltb extent it.0 || ltb extent it.1 || ltb limit it.2 || (sym && not (eqb it.0 it.1)))
+        (Err matrix-Error.Shape) (entries_in it.2 valued it.0 it.1 sym limit sizes.1 []))
+  ]
+
+abbrev pub any_market : List ℕ → ℕ → ℕ → ℕ × ℕ × Result (List Triple) matrix-Error
+any_market bytes extent limit =
+  let head = banner_in bytes in
+  elim head.0 as (λ _. ℕ × ℕ × Result (List Triple) matrix-Error) [
+      None ↦ (0, 0, Err matrix-Error.Layout)
+    | Some it ↦ matrix_in it.0 it.1 extent limit head.1
+  ]

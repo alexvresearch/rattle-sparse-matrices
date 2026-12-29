@@ -1,4 +1,4 @@
-//! Read Matrix Market coordinate patterns with explicit size limits.
+//! Read Matrix Market coordinate files with explicit size limits.
 
 use crate::matrix::{Error, Sparse};
 
@@ -96,7 +96,227 @@ fn body(bytes: &[u8], sym: bool, extent: usize, limit: usize) -> Result<Sparse, 
     }
 }
 
+fn is_blank(byte: u8) -> bool
+    ensures { result ≡ specs.is_blank byte }
+{
+    byte == 32 || byte == 9 || byte == 13
+}
+
+/// Pass over spaces, tabs and carriage returns.
+fn skip(bytes: &[u8]) -> &[u8]
+    ensures { result.now ≡ specs.skip bytes.now }
+{
+    let mut data = bytes;
+    while let Some((byte, rest)) = data.split_first() {
+        if !is_blank(*byte) { return data; }
+        data = rest;
+    }
+    data
+}
+
+fn word_len(bytes: &[u8]) -> usize
+    ensures same { result ≡ specs.word_len bytes.now }
+    ensures inside { result ≤ length bytes.now }
+{
+    let mut data = bytes;
+    let mut size = 0usize;
+    while let Some((byte, rest)) = data.split_first() {
+        if is_blank(*byte) || *byte == 10 { return size; }
+        size += 1;
+        data = rest;
+    }
+    size
+}
+
+/// The next word of the line and all that follows it.
+fn word(bytes: &[u8]) -> (&[u8], &[u8])
+    ensures { (result.0.now, result.1.now) ≡ specs.word bytes.now }
+{
+    let text = skip(bytes);
+    text.split_at(word_len(text))
+}
+
+/// Whether nothing is left on the line, and what follows it.
+fn ended(bytes: &[u8]) -> (bool, &[u8])
+    ensures { (result.0, result.1.now) ≡ specs.ended bytes.now }
+{
+    let text = skip(bytes);
+    let Some((byte, rest)) = text.split_first() else { return (true, text); };
+    (*byte == 10, rest)
+}
+
+/// Pass over blank lines and comments. Start at the beginning of a line.
+fn gap(bytes: &[u8]) -> &[u8]
+    ensures { result.now ≡ specs.gap false bytes.now }
+{
+    let mut data = bytes;
+    let mut active = false;
+    while let Some((byte, rest)) = data.split_first() {
+        if !(active || *byte == 37 || is_blank(*byte) || *byte == 10) { return data; }
+        active = (active || *byte == 37) && *byte != 10;
+        data = rest;
+    }
+    data
+}
+
+fn counted(text: &[u8]) -> Option<usize>
+    ensures { result ≡ specs.counted false 0 text.now }
+{
+    let mut data = text;
+    let mut value = 0usize;
+    let mut seen = false;
+    while let Some((byte, rest)) = data.split_first() {
+        if *byte < 48 || *byte > 57 { return None; }
+        let tens = value.checked_mul(10)?;
+        value = tens.checked_add((*byte - 48) as usize)?;
+        seen = true;
+        data = rest;
+    }
+    if seen { Some(value) } else { None }
+}
+
+/// The nearest float to a decimal text.
+fn value_in(text: &[u8]) -> Option<f64>
+    ensures { result ≡ specs.value_in text.now }
+{
+    let Ok(text) = core::str::from_utf8(text) else { return None; };
+    match text.parse::<f64>() {
+        Ok(value) => Some(value),
+        Err(_) => None,
+    }
+}
+
+/// Compare a word in any case with a lowercase name.
+fn same_word(text: &[u8], name: &[u8]) -> bool
+    ensures { result ≡ specs.same_word text.now name.now }
+{
+    let mut data = text;
+    let mut wanted = name;
+    while let Some((first, rest)) = wanted.split_first() {
+        let Some((actual, tail)) = data.split_first() else { return false; };
+        if actual.to_ascii_lowercase() != *first { return false; }
+        data = tail;
+        wanted = rest;
+    }
+    data.is_empty()
+}
+
+/// Whether each record has a value.
+fn kind_in(text: &[u8]) -> Option<bool>
+    ensures { result ≡ specs.kind_in text.now }
+{
+    if same_word(text, b"real") || same_word(text, b"integer") { return Some(true); }
+    if same_word(text, b"pattern") { return Some(false); }
+    None
+}
+
+fn symmetry_in(text: &[u8]) -> Option<bool>
+    ensures { result ≡ specs.symmetry_in text.now }
+{
+    if same_word(text, b"general") { return Some(false); }
+    if same_word(text, b"symmetric") { return Some(true); }
+    None
+}
+
+fn banner(bytes: &[u8]) -> (Option<(bool, bool)>, &[u8])
+    ensures { (result.0, result.1.now) ≡ specs.banner_in bytes.now }
+{
+    let (first, more) = word(bytes);
+    let (object, more) = word(more);
+    let (format, more) = word(more);
+    let (kind, more) = word(more);
+    let (symmetry, more) = word(more);
+    let (whole, rest) = ended(more);
+    if !whole || !same_word(first, b"%%matrixmarket") || !same_word(object, b"matrix") || !same_word(format, b"coordinate") {
+        return (None, rest);
+    }
+    let Some(valued) = kind_in(kind) else { return (None, rest); };
+    let Some(sym) = symmetry_in(symmetry) else { return (None, rest); };
+    (Some((valued, sym)), rest)
+}
+
+fn sizes(bytes: &[u8]) -> (Option<(usize, usize, usize)>, &[u8])
+    ensures { (result.0, result.1.now) ≡ specs.sizes_in bytes.now }
+{
+    let (rows, more) = word(gap(bytes));
+    let (cols, more) = word(more);
+    let (count, more) = word(more);
+    let (whole, rest) = ended(more);
+    if !whole { return (None, rest); }
+    let Some(rows) = counted(rows) else { return (None, rest); };
+    let Some(cols) = counted(cols) else { return (None, rest); };
+    let Some(count) = counted(count) else { return (None, rest); };
+    (Some((rows, cols, count)), rest)
+}
+
+fn weight(bytes: &[u8], valued: bool) -> (Option<f64>, &[u8])
+    ensures { (result.0, result.1.now) ≡ specs.weight_in valued bytes.now }
+{
+    if !valued { return (Some(1.0), bytes); }
+    let (text, rest) = word(bytes);
+    (value_in(text), rest)
+}
+
+fn entry(bytes: &[u8], valued: bool) -> (Option<(usize, usize, f64)>, &[u8])
+    ensures { (result.0, result.1.now) ≡ specs.entry_in valued bytes.now }
+{
+    let (i, more) = word(gap(bytes));
+    let (j, more) = word(more);
+    let (value, more) = weight(more, valued);
+    let (whole, rest) = ended(more);
+    if !whole { return (None, rest); }
+    let Some(i) = counted(i) else { return (None, rest); };
+    let Some(j) = counted(j) else { return (None, rest); };
+    let Some(value) = value else { return (None, rest); };
+    (Some((i, j, value)), rest)
+}
+
+fn entries(bytes: &[u8], valued: bool, rows: usize, cols: usize, count: usize, sym: bool, limit: usize)
+    -> Result<Vec<(usize, usize, f64)>, Error>
+    ensures { result ≡ specs.entries_in count valued rows cols sym limit bytes.now [] }
+{
+    let mut data = bytes;
+    let mut items = Vec::new();
+    let mut left = count;
+    while left > 0 {
+        let (it, rest) = entry(data, valued);
+        let Some((i, j, value)) = it else { return Err(Error::Layout); };
+        if i == 0 || j == 0 || i > rows || j > cols { return Err(Error::Index); }
+        if sym && i < j { return Err(Error::Layout); }
+        let mirror = sym && i != j;
+        if items.len() >= limit || (mirror && items.len() + 1 >= limit) { return Err(Error::Shape); }
+        items.push((i - 1, j - 1, value));
+        if mirror { items.push((j - 1, i - 1, value)); }
+        data = rest;
+        left -= 1;
+    }
+    if !gap(data).is_empty() { return Err(Error::Layout); }
+    Ok(items)
+}
+
+fn matrix(bytes: &[u8], valued: bool, sym: bool, extent: usize, limit: usize) -> Result<Sparse, Error>
+    ensures { specs.PatternRead (specs.matrix_in valued sym extent limit bytes.now) result }
+{
+    let (size, data) = sizes(bytes);
+    let Some((rows, cols, count)) = size else { return Err(Error::Layout); };
+    if rows > extent || cols > extent || count > limit || (sym && rows != cols) { return Err(Error::Shape); }
+    match entries(data, valued, rows, cols, count, sym, limit) {
+        Ok(items) => Sparse::from_triplets(rows, cols, &items),
+        Err(error) => Err(error),
+    }
+}
+
 impl Sparse {
+    /// Read a coordinate file with real, integer or pattern entries. Bound
+    /// each dimension by `extent` and the expanded triplet count by `limit`.
+    pub fn from_market(bytes: &[u8], extent: usize, limit: usize) -> Result<Sparse, Error>
+        ensures { specs.PatternRead (specs.any_market bytes.now extent limit) result }
+    {
+        let (head, rest) = banner(bytes);
+        let Some((valued, sym)) = head else { return Err(Error::Layout); };
+        matrix(rest, valued, sym, extent, limit)
+    }
+
     /// Read pattern coordinates. Bound each dimension and the expanded triplet count.
     pub fn from_market_pattern(bytes: &[u8], extent: usize, limit: usize) -> Result<Sparse, Error>
         ensures { specs.PatternRead (specs.market_file bytes.now extent limit) result }

@@ -1,0 +1,49 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Market {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Text.Str use test_in, test_out
+from Rattle.core.specs.Numbers.FloatText use ParsesFloat, binary64, float_of
+from Rattle.core.specs.Text.Str use is_utf8
+from Rattle.core.specs.Text.Utf8 use IsUtf8
+use Rattle.sparse.crate.needs as needs
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
+from RattleIeee.Float use Float
+from std.Bool use Bool, cond, false, true
+from std.List use List
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌≡◌, ◌∙◌
+
+not-text : (bytes : List ℕ) → (IsUtf8 bytes → ⊥) → is_utf8 bytes ≡ false
+not-text bytes never = by (is_utf8 bytes) refl
+  where
+    by : (it : Bool) → is_utf8 bytes ≡ it → is_utf8 bytes ≡ false
+    by true is = absurd (never (test_out bytes is))
+    by false is = is
+
+-- A failed parse means that the text is no float.
+failed : {E : Type 0} (text : List ℕ) (error : E) → ParsesFloat {Error = E} binary64 text (Err error) → None ≡ float_of binary64 text
+failed {E = E} text error gives = by (float_of binary64 text) refl
+  where
+    by : (it : Option Float) → float_of binary64 text ≡ it → None ≡ float_of binary64 text
+    by None is = sym is
+    by (Some x) is = absurd (let same = (gives x).1 is in grind only same)
+
+pub market-value_in-returns-else-from_utf8 : needs.market-value_in-returns-else-from_utf8-goal {𝓁}
+market-value_in-returns-else-from_utf8 known =
+  let bytes = known.args.text.now in
+  let never : IsUtf8 bytes → ⊥ = subst (λ r. elim r as (λ _. Type 0) [ Ok text ↦ IsUtf8 bytes × (text.now ≡ bytes) | Err _ ↦ (IsUtf8 bytes → ⊥) ]) known.in-Err.is known.from_utf8-text.ensures.value in
+  ap (λ b. cond b (float_of binary64 bytes) None) (sym (not-text bytes never))
+
+pub market-value_in-returns : needs.market-value_in-returns-goal {𝓁}
+market-value_in-returns known =
+  let bytes = known.args.text.now in
+  let good : IsUtf8 bytes × (known.in-Ok.field-0.now ≡ bytes) =
+        subst (λ r. elim r as (λ _. Type 0) [ Ok text ↦ IsUtf8 bytes × (text.now ≡ bytes) | Err _ ↦ (IsUtf8 bytes → ⊥) ]) known.in-Ok.is known.from_utf8-text.ensures.value in
+  let gives = subst (λ text. ParsesFloat binary64 text known.parse.result) good.1 known.parse.ensures.value in
+  let same : known.match-parse.value ≡ float_of binary64 bytes = elim known.match-parse.branch [
+      inl way ↦ way.value-is ∙ sym ((gives way.in-Ok-parse.field-0).0 way.in-Ok-parse.is)
+    | inr way ↦ way.value-is ∙ failed bytes way.in-Err-parse.field-0 (subst (ParsesFloat binary64 bytes) way.in-Err-parse.is gives)
+    ] in
+  same ∙ ap (λ b. cond b (float_of binary64 bytes) None) (sym (test_in good.0))

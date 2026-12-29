@@ -108,6 +108,31 @@ at offsets zero and one to subtract adjacent samples. Each 4 by 5 diagonal
 needs 96 bytes. The [SciPy comparison](../tests/scipy_diagonals.py) checks
 the same first differences and path Laplacian.
 
+## Read Matrix Market files
+
+On `main` (unreleased), `Sparse::from_market(bytes, extent, limit)` reads a
+[Matrix Market](https://math.nist.gov/MatrixMarket/formats.html) coordinate
+file, the format of the [SuiteSparse collection](https://sparse.tamu.edu).
+
+```rust
+let text = b"%%MatrixMarket matrix coordinate real symmetric\n3 3 4\n1 1 4\n2 1 -1\n3 2 -1.5\n3 3 4\n";
+let matrix = Sparse::from_market(text, 3, 6).unwrap();
+assert_eq!(matrix.values(), vec![4.0, -1.0, -1.0, -1.5, -1.5, 4.0]);
+```
+
+The banner must say `coordinate`, then `real`, `integer` or `pattern`, then
+`general` or `symmetric`, in any case. Each value becomes the nearest `f64`,
+so an integer above 2^53 may be rounded. A pattern entry counts as one.
+Values for the same cell add up in file order.
+
+Any number of spaces and tabs may separate the fields. Blank lines and
+comment lines are allowed between records, and lines may end with CRLF. The last
+line doesn't need a line feed. `inf` and `nan` are read as such. Check
+`is_finite()` before solving with a file you don't trust.
+
+`extent`, `limit` and the errors work as for patterns, described next.
+Text that isn't a number gives `Error::Layout`.
+
 ## Read Matrix Market patterns
 
 `Sparse::from_market_pattern` reads the positions

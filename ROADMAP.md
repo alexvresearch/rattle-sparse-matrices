@@ -20,7 +20,7 @@ reference for what a sparse library covers.
 | Arithmetic | Sums, products, scaling, transposes, forward and transpose blocks | One thread |
 | Selecting | Rows and columns in any order, column ranges, joining, triangles | Use `gather_cols` for columns in any order |
 | Machine Learning | [Grouped ridge example](examples/learning/README.md) with sparse rows and a fitted vocabulary | One target is reloaded in memory. |
-| Direct solving | Elimination with row swaps, factors to use again | Columns stay in order, so factors can fill up |
+| Direct solving | Elimination with row swaps, factors to use again, [several right sides](docs/README.md#several-right-sides) (unreleased) | Columns stay in order, so factors can fill up |
 | Solving in rounds | Conjugate gradients, BiCGSTAB, least squares | No preconditioner |
 
 ## Next
@@ -29,7 +29,6 @@ reference for what a sparse library covers.
 2. Preconditioners, first the diagonal and then an incomplete factor.
 3. GMRES, for matrices on which BiCGSTAB breaks down.
 4. The largest and smallest eigenvalues and singular values.
-5. Several right sides at once.
-6. More Matrix Market layouts.
-7. A comparison with SciPy's speed.
-8. Train more linear models on sparse rows and test prediction after a process restart.
+5. More Matrix Market layouts.
+6. A comparison with SciPy's speed.
+7. Train more linear models on sparse rows and test prediction after a process restart.

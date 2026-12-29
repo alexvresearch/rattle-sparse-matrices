@@ -1,0 +1,142 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Many {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.sparse.crate.needs {𝓁} as needs
+use Rattle.sparse.specs as specs
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.sparse.crate.proofs.Columns use flat-same
+from Rattle.sparse.crate.proofs.Layouts use as-listing, earlier
+from Rattle.sparse.crate.proofs.Lengths use listing-size
+from Rattle.sparse.crate.proofs.TransposeBlock use empty-block
+from Rattle.sparse.types use factor-Factors, many-BlockError, many-Solver, matrix-Error, matrix-Sparse
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌*◌, ◌≤◌, ◌<◌
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
+from RattleIeee.Float use Float
+from native.List use get_elem?-eq-get_or, get_or-append, length
+from std.Bool use Bool, true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, ap₂, refl, subst, sym, ◌≡◌, ◌∙◌
+
+ruleset making = (auto, append-nil, append_assoc, get_elem?-eq-get_or)
+
+-- ---- One triangle
+
+lower-size : (matrix : matrix-Sparse) (right : List Float) (n : ℕ) → length (specs.lower_values matrix right n) ≡ n
+lower-size matrix right zero = refl
+lower-size matrix right (suc n) = let rest = lower-size matrix right n in grind (auto, rest)
+
+lower-listed : (matrix : matrix-Sparse) (right : List Float) (fault : Option matrix-Error) (result : Result (List Float) matrix-Error)
+  → specs.AnswersWith fault (specs.lower_values matrix right matrix.width) result → specs.Answers fault matrix.width (specs.lower_value matrix right) result
+lower-listed matrix right (Some error) (Ok _) never = never
+lower-listed matrix right (Some error) (Err other) same = same
+lower-listed matrix right None (Ok list) same = (ap length same ∙ lower-size matrix right matrix.width, λ i _. ap (λ l. specs.item l i) same)
+lower-listed matrix right None (Err _) never = never
+
+pub many-impl-Solver-a-solve-returns : needs.many-impl-Solver-a-solve-returns-goal
+many-impl-Solver-a-solve-returns known = elim known.match-self.branch [
+    | inl way ↦ grind (auto, way.in-Factors.is, way.value-is, way.solve.ensures.value)
+    | inr (inl way) ↦ grind (auto, way.in-Upper.is, way.value-is, way.solve_upper.ensures.value)
+    | inr (inr way) ↦ (let matrix = way.in-Lower.field-0.now in let right = known.args.right.now in
+        let list = lower-listed matrix right (specs.lower_fault matrix right) way.solve_lower.result way.solve_lower.ensures.value in grind (auto, way.in-Lower.is, way.value-is, list))
+  ]
+
+-- ---- The columns that are solved
+
+long-append : (size : ℕ) (a b : List (List Float)) → specs.all_long size a ≡ true → specs.all_long size b ≡ true → specs.all_long size (a ++ b) ≡ true
+long-append size [] b one two = two
+long-append size (x ∷ a) b one two = let rest = long-append size a b (grind only one) two in grind only (one, rest)
+
+gathered-long : (value : List Float → ℕ → Float) (size : ℕ) (block : List Float) (cols n : ℕ) → specs.all_long size (specs.solved_cols value size block cols n) ≡ true
+gathered-long value size block cols zero = refl
+gathered-long value size block cols (suc n) =
+  let size-is = listing-size size (value (specs.block_column block cols size n)) in
+  long-append size (specs.solved_cols value size block cols n) _ (gathered-long value size block cols n) (grind only size-is)
+
+across-append : (i : ℕ) (a b : List (List Float)) → specs.across i (a ++ b) ≡ specs.across i a ++ specs.across i b
+across-append i [] b = refl
+across-append i (x ∷ a) b = ap (λ rest. specs.item x i ∷ rest) (across-append i a b)
+
+last-one : (list : List Float) (value : Float) → specs.item (list ++ [ value ]) (length list) ≡ value
+last-one [] value = refl
+last-one (x ∷ list) value = last-one list value
+
+listed : (size : ℕ) (numbers : ℕ → Float) (i : ℕ) → i < size → specs.item (specs.listing size numbers) i ≡ numbers i
+listed zero numbers i less = absurd (omega only less)
+listed (suc n) numbers i less =
+  let long = listing-size n numbers in
+  elim (earlier i n (omega only less)) [
+    | inl before ↦ get_or-append (specs.listing n numbers) [ numbers n ] specs.nought i (subst (λ m. i < m) (sym long) before) ∙ listed n numbers i before
+    | inr last ↦ (let at = last-one (specs.listing n numbers) (numbers n) in subst (λ m. specs.item (specs.listing (suc n) numbers) m ≡ numbers m) (sym last) (subst (λ m. specs.item (specs.listing (suc n) numbers) m ≡ numbers n) long at))
+  ]
+
+across-gathered : (value : List Float → ℕ → Float) (size : ℕ) (block : List Float) (cols n i : ℕ) → i < size
+  → specs.across i (specs.solved_cols value size block cols n) ≡ specs.listing n (λ k. value (specs.block_column block cols size k) i)
+across-gathered value size block cols zero i less = refl
+across-gathered value size block cols (suc n) i less =
+  across-append i (specs.solved_cols value size block cols n) [ specs.listing size (value (specs.block_column block cols size n)) ]
+    ∙ ap₂ (λ a b. a ++ [ b ]) (across-gathered value size block cols n i less) (listed size (value (specs.block_column block cols size n)) i less)
+
+woven-is : (value : List Float → ℕ → Float) (size : ℕ) (block : List Float) (cols : ℕ)
+  → specs.woven (specs.solved_cols value size block cols cols) size ≡ specs.flat size (λ i. specs.listing cols (λ k. value (specs.block_column block cols size k) i))
+woven-is value size block cols =
+  flat-same size (λ i. specs.across i (specs.solved_cols value size block cols cols)) (λ i. specs.listing cols (λ k. value (specs.block_column block cols size k) i))
+    (across-gathered value size block cols cols)
+
+pub many-solve_block-woven-requires-clause-full : needs.many-solve_block-woven-requires-clause-full-goal
+many-solve_block-woven-requires-clause-full known =
+  let value = specs.solver_value known.args.solver in
+  let size = known.size-size.result in
+  let block = known.args.block.now in
+  let long = gathered-long value size block known.args.cols known.loop-col.col in
+  let same = known.loop-col.invariant.same in
+  grind (auto, long, same)
+
+pub many-solve_block-loop-col-preserved : needs.many-solve_block-loop-col-preserved-goal
+many-solve_block-loop-col-preserved known =
+  let solver = known.args.solver in
+  let size = known.size-size.result in
+  let block = known.args.block.now in
+  let cols = known.args.cols in
+  let col = known.loop-col.col in
+  let old = known.loop-col.invariant in
+  let right = specs.block_column block cols size col in
+  let got : specs.Answers (specs.solver_fault solver right) size (specs.solver_value solver right) (Ok known.in-Ok-solve.field-0) = grind (auto, known.in-Ok-solve.is, known.solve-2.ensures.value) in
+  let (fine, list) = taken (specs.solver_fault solver right) refl size (specs.solver_value solver right) known.in-Ok-solve.field-0 got in
+  record {
+    inside = grind auto;
+    same = grind (auto, old.same, list);
+    fine = λ k less. elim (earlier k col (let is = known.col.is in omega only (less, is))) [
+      | inl before ↦ old.fine k before
+      | inr last ↦ subst (λ c. specs.solver_fault solver (specs.block_column block cols size c) ≡ None) (sym last) fine
+    ];
+  }
+  where
+    taken : (fault : Option matrix-Error) {whole : Option matrix-Error} → whole ≡ fault → (size : ℕ) (value : ℕ → Float) (list : List Float)
+      → specs.Answers fault size value (Ok list) → (whole ≡ None) × (list ≡ specs.listing size value)
+    taken (Some _) _ size value list never = absurd never
+    taken None is size value list right = (is, as-listing size value list right)
+
+pub many-solve_block-returns : needs.many-solve_block-returns-goal
+many-solve_block-returns known =
+  let solver = known.args.solver in
+  let size = known.size-size.result in
+  let block = known.args.block.now in
+  let cols = known.args.cols in
+  let old = known.loop-col.invariant in
+  let all : known.loop-col.col ≡ cols = grind auto in
+  let is = woven-is (specs.solver_value solver) size block cols in
+  let fits : (specs.solver_square solver ≡ true) × (specs.solver_size solver * cols ≡ length block) = (grind auto, grind auto) in
+  let same : known.woven.result ≡ specs.flat size (λ i. specs.listing cols (λ k. specs.solver_value solver (specs.block_column block cols size k) i)) =
+    grind (auto, old.same, all, is) in
+  let each : (k : ℕ) → k < cols → specs.solver_fault solver (specs.block_column block cols size k) ≡ None = λ k less. old.fine k (grind only (less, all)) in
+  let size-is : size ≡ specs.solver_size solver = grind auto in
+  subst (λ n. (known.woven.result ≡ specs.flat n (λ i. specs.listing cols (λ k. specs.solver_value solver (specs.block_column block cols n k) i)))
+      → ((k : ℕ) → k < cols → specs.solver_fault solver (specs.block_column block cols n k) ≡ None) → specs.BlockSolved solver block cols (Ok known.woven.result))
+    (sym size-is) (λ list none. (fits, none, list)) same each
+
+pub many-solve_block-returns-then-cols-eq0 : needs.many-solve_block-returns-then-cols-eq0-goal
+many-solve_block-returns-then-cols-eq0 known =
+  let solver = known.args.solver in
+  let cells = λ (i k : ℕ). specs.solver_value solver (specs.block_column known.args.block.now 0 (specs.solver_size solver) k) i in
+  let empty = empty-block {𝓁} (specs.solver_size solver) cells in
+  grind (auto, empty)

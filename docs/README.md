@@ -482,6 +482,24 @@ A plate of 40 × 40 points has 7,840 entries, and its factors keep 126,478 numbe
 An almost singular matrix still gives an answer. It fits the equations, but a
 small change of the right side can change it a lot.
 
+### Several right sides
+
+`Factors::solve_block`, `solve_upper_block` and `solve_lower_block` solve for all
+columns of a block. The block goes row by row, like the one of `apply_block`, and
+so does the result. Each column is bit for bit what a single solve gives.
+
+```rust
+let factors = matrix.factor().unwrap();
+// Two right sides, (2, 4) and (4, 8), for a matrix of two rows.
+match factors.solve_block(&[2.0, 4.0, 4.0, 8.0], 2) {
+    Ok(block) => println!("{:?}", block),
+    Err(BlockError::Shape) => println!("the block doesn't fit"),
+    Err(BlockError::Column { col, error }) => println!("column {} fails with {:?}", col, error),
+}
+```
+
+The error names the first column that fails. The factors stay usable after it.
+
 ## Solvers that work in rounds
 
 They only need products with the matrix, so the memory stays small. You choose

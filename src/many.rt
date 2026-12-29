@@ -1,0 +1,141 @@
+//! Solving for the columns of a block, one after the other.
+
+use crate::factor::Factors;
+use crate::matrix::{Error, Sparse};
+
+ghost { from Prim.Native.Nat use ◌+◌, ◌*◌, ◌<◌ };
+ghost { from native.List use length };
+ghost { from std.Bool use true };
+ghost { from std.Path use ◌≡◌ };
+
+/// Why a block of right sides has no solution.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum BlockError {
+    /// The matrix isn't square, or the block doesn't have a row for each of its rows.
+    Shape,
+    /// The first column that fails, and what solving for it alone returns.
+    Column { col: usize, error: Error },
+}
+
+/// What solves for one column.
+#[derive(Clone, Copy, Drop)]
+enum Solver<'a> {
+    Factors(&'a Factors),
+    Upper(&'a Sparse),
+    Lower(&'a Sparse),
+}
+
+impl<'a> Solver<'a> {
+    fn size(&self) -> usize
+        ensures { result ≡ specs.solver_size self.now }
+    {
+        match self {
+            Solver::Factors(factors) => factors.size(),
+            Solver::Upper(matrix) => matrix.cols(),
+            Solver::Lower(matrix) => matrix.cols(),
+        }
+    }
+
+    fn is_square(&self) -> bool
+        ensures { result ≡ specs.solver_square self.now }
+    {
+        match self {
+            Solver::Factors(_) => true,
+            Solver::Upper(matrix) => matrix.rows() == matrix.cols(),
+            Solver::Lower(matrix) => matrix.rows() == matrix.cols(),
+        }
+    }
+
+    fn solve(&self, right: &[f64]) -> Result<Vec<f64>, Error>
+        ensures {
+            specs.Answers (specs.solver_fault self.now right.now) (specs.solver_size self.now) (specs.solver_value self.now right.now) result
+        }
+    {
+        match self {
+            Solver::Factors(factors) => factors.solve(right),
+            Solver::Upper(matrix) => matrix.solve_upper(right),
+            Solver::Lower(matrix) => matrix.solve_lower(right),
+        }
+    }
+}
+
+/// One column of a block.
+fn column(block: &[f64], cols: usize, col: usize, size: usize) -> Vec<f64>
+    requires inside { col < cols }
+    requires long { size * cols ≡ length block.now }
+    ensures { result ≡ specs.block_column block.now cols size col }
+{
+    let mut output = Vec::with_capacity(size);
+    let mut i = 0usize;
+    while i < size {
+        output.push(block[i * cols + col]);
+        i += 1;
+    }
+    output
+}
+
+/// The block that has these columns.
+fn woven(columns: &[Vec<f64>], size: usize) -> Vec<f64>
+    requires full { specs.all_long size columns.now ≡ true }
+    ensures { result ≡ specs.woven columns.now size }
+{
+    let mut output = Vec::new();
+    let mut i = 0usize;
+    while i < size {
+        for column in columns { output.push(column[i]); }
+        i += 1;
+    }
+    output
+}
+
+fn solve_block(solver: Solver<'_>, block: &[f64], cols: usize) -> Result<Vec<f64>, BlockError>
+    ensures { specs.BlockSolved solver block.now cols result }
+{
+    let size = solver.size();
+    if !solver.is_square() || size.checked_mul(cols) != Some(block.len()) { return Err(BlockError::Shape); }
+    if cols == 0 { return Ok(Vec::new()); }
+    // Without rows all columns are the same, however many there are.
+    if size == 0 {
+        return match solver.solve(&[]) {
+            Ok(_) => Ok(Vec::new()),
+            Err(error) => Err(BlockError::Column { col: 0, error }),
+        };
+    }
+    let mut columns = Vec::with_capacity(cols);
+    let mut col = 0usize;
+    while col < cols {
+        match solver.solve(&column(block, cols, col, size)) {
+            Ok(values) => columns.push(values),
+            Err(error) => return Err(BlockError::Column { col, error }),
+        }
+        col += 1;
+    }
+    Ok(woven(&columns, size))
+}
+
+impl Factors {
+    /// Solve for each column of a block that has `cols` numbers in a row. The
+    /// result has the same layout. Every column is exactly what `solve` gives
+    /// for it. The factors can be used again after an error.
+    pub fn solve_block(&self, block: &[f64], cols: usize) -> Result<Vec<f64>, BlockError>
+        ensures { specs.FactorsSolve self.now block.now cols result }
+    {
+        solve_block(Solver::Factors(self), block, cols)
+    }
+}
+
+impl Sparse {
+    /// `solve_upper` for each column of a block that has `cols` numbers in a row.
+    pub fn solve_upper_block(&self, block: &[f64], cols: usize) -> Result<Vec<f64>, BlockError>
+        ensures { specs.UpperSolve self.now block.now cols result }
+    {
+        solve_block(Solver::Upper(self), block, cols)
+    }
+
+    /// `solve_lower` for each column of a block that has `cols` numbers in a row.
+    pub fn solve_lower_block(&self, block: &[f64], cols: usize) -> Result<Vec<f64>, BlockError>
+        ensures { specs.LowerSolve self.now block.now cols result }
+    {
+        solve_block(Solver::Lower(self), block, cols)
+    }
+}

@@ -1156,3 +1156,38 @@ edit-impl-Sparse-edit = record {
     same : now.lists ≡ specs.first_rows (λ i. specs.row now.self.now i) now.i;
   };
 }
+
+-- ---- Blocks of right sides
+
+abbrev pub many-column : goal.many-column-given {0}
+many-column = record {
+  loop-i-measure = λ now. now.size - now.i;
+  loop-i = λ now. record {
+    inside : now.i ≤ now.size;
+    same : now.output ≡ specs.block_column now.block.now now.cols now.i now.col;
+  };
+}
+
+abbrev pub many-woven : goal.many-woven-given {0}
+many-woven = record {
+  loop-i-measure = λ now. now.size - now.i;
+  loop-i = λ now. record {
+    inside : now.i ≤ now.size;
+    same : now.output ≡ specs.woven now.columns.now now.i;
+  };
+  loop-column = λ now. record {
+    full : specs.all_long now.size now.column-iterator ≡ true;
+    inside : now.i < now.size;
+    same : now.output ++ specs.across now.i now.column-iterator ≡ specs.woven now.columns.now (now.i + 1);
+  };
+}
+
+abbrev pub many-solve_block : goal.many-solve_block-given {0}
+many-solve_block = record {
+  loop-col-measure = λ now. now.cols - now.col;
+  loop-col = λ now. record {
+    inside : now.col ≤ now.cols;
+    same : now.columns ≡ specs.solved_cols (specs.solver_value now.solver) now.size now.block.now now.cols now.col;
+    fine : (k : ℕ) → k < now.col → specs.solver_fault now.solver (specs.block_column now.block.now now.cols now.size k) ≡ None;
+  };
+}

@@ -1,0 +1,88 @@
+-- Solving for the columns of a block.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌*◌, ◌<◌
+from Rattle.sparse.specs.Factors use factors_fault, lower_fault, lower_values, solution, upper_fault, upper_values
+from Rattle.sparse.specs.Numbers use item
+from Rattle.sparse.specs.Raw use listing
+from Rattle.sparse.specs.Vectors use flat
+from Rattle.sparse.types use factor-Factors, many-BlockError, many-Solver, matrix-Error, matrix-Sparse
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
+from RattleIeee.Float use Float
+from native.Bool use eqb
+from native.List use length
+from std.Bool use Bool, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+-- The numbers at one place of every row.
+abbrev pub block_column : List Float → ℕ → ℕ → ℕ → List Float
+block_column block cols size col = listing size (λ i. item block (i * cols + col))
+
+abbrev pub all_long : ℕ → List (List Float) → Bool
+all_long size [] = true
+all_long size (list ∷ rest) = eqb (length list) size && all_long size rest
+
+-- One number of each column.
+abbrev pub across : ℕ → List (List Float) → List Float
+across i [] = []
+across i (list ∷ rest) = item list i ∷ across i rest
+
+abbrev pub woven : List (List Float) → ℕ → List Float
+woven columns size = flat size (λ i. across i columns)
+
+-- The solutions for the first columns.
+abbrev pub solved_cols : (List Float → ℕ → Float) → ℕ → List Float → ℕ → ℕ → List (List Float)
+solved_cols value size block cols zero = []
+solved_cols value size block cols (suc k) = solved_cols value size block cols k ++ [ listing size (value (block_column block cols size k)) ]
+
+-- ---- Any of the ways to solve for one column
+
+abbrev pub Solved : (List Float → Option matrix-Error) → ℕ → (List Float → ℕ → Float) → Bool
+  → List Float → ℕ → Result (List Float) many-BlockError → Type 0
+Solved fault size value square block cols (Err many-BlockError.Shape) = (square ≡ true) → size * cols ≡ length block → ⊥
+Solved fault size value square block cols (Err (many-BlockError.Column col error)) =
+  ((square ≡ true) × (size * cols ≡ length block)) × ((col < cols) × (fault (block_column block cols size col) ≡ Some error))
+    × ((k : ℕ) → k < col → fault (block_column block cols size k) ≡ None)
+Solved fault size value square block cols (Ok list) =
+  ((square ≡ true) × (size * cols ≡ length block)) × ((k : ℕ) → k < cols → fault (block_column block cols size k) ≡ None)
+    × (list ≡ flat size (λ i. listing cols (λ k. value (block_column block cols size k) i)))
+
+abbrev pub upper_value : matrix-Sparse → List Float → ℕ → Float
+upper_value matrix right i = item (upper_values matrix right matrix.width) (matrix.width - (i + 1))
+
+abbrev pub lower_value : matrix-Sparse → List Float → ℕ → Float
+lower_value matrix right i = item (lower_values matrix right matrix.width) i
+
+abbrev pub is_square : matrix-Sparse → Bool
+is_square matrix = eqb (length matrix.ends) matrix.width
+
+abbrev pub FactorsSolve : factor-Factors → List Float → ℕ → Result (List Float) many-BlockError → Type 0
+FactorsSolve factors = Solved (factors_fault factors) factors.upper.width (solution factors) true
+
+abbrev pub UpperSolve : matrix-Sparse → List Float → ℕ → Result (List Float) many-BlockError → Type 0
+UpperSolve matrix = Solved (upper_fault matrix) matrix.width (upper_value matrix) (is_square matrix)
+
+abbrev pub LowerSolve : matrix-Sparse → List Float → ℕ → Result (List Float) many-BlockError → Type 0
+LowerSolve matrix = Solved (lower_fault matrix) matrix.width (lower_value matrix) (is_square matrix)
+
+abbrev pub solver_size : many-Solver → ℕ
+solver_size (many-Solver.Factors factors) = factors.now.upper.width
+solver_size (many-Solver.Upper matrix) = matrix.now.width
+solver_size (many-Solver.Lower matrix) = matrix.now.width
+
+abbrev pub solver_square : many-Solver → Bool
+solver_square (many-Solver.Factors _) = true
+solver_square (many-Solver.Upper matrix) = is_square matrix.now
+solver_square (many-Solver.Lower matrix) = is_square matrix.now
+
+abbrev pub solver_fault : many-Solver → List Float → Option matrix-Error
+solver_fault (many-Solver.Factors factors) = factors_fault factors.now
+solver_fault (many-Solver.Upper matrix) = upper_fault matrix.now
+solver_fault (many-Solver.Lower matrix) = lower_fault matrix.now
+
+abbrev pub solver_value : many-Solver → List Float → ℕ → Float
+solver_value (many-Solver.Factors factors) = solution factors.now
+solver_value (many-Solver.Upper matrix) = upper_value matrix.now
+solver_value (many-Solver.Lower matrix) = lower_value matrix.now
+
+abbrev pub BlockSolved : many-Solver → List Float → ℕ → Result (List Float) many-BlockError → Type 0
+BlockSolved solver = Solved (solver_fault solver) (solver_size solver) (solver_value solver) (solver_square solver)

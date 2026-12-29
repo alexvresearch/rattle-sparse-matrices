@@ -31,3 +31,6 @@ pub from Rattle.sparse.specs.Arrays use *
 
 pub mod Editing
 pub from Rattle.sparse.specs.Editing use *
+
+pub mod Many
+pub from Rattle.sparse.specs.Many use *

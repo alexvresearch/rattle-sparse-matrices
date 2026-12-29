@@ -62,7 +62,7 @@ same-cell a block cols k j (suc n) up =
     ∙ ap (block_cell (part n) block cols k) (same-cell a block cols k j n (λ i less. up i (omega only less)))
     ∙ step 0 a.width n j (row a n) block cols k sum (up n (omega))
 
-empty-block : (rows : ℕ) (cells : ℕ → ℕ → Float) → flat rows (λ i. listing 0 (cells i)) ≡ []
+pub empty-block : (rows : ℕ) (cells : ℕ → ℕ → Float) → flat rows (λ i. listing 0 (cells i)) ≡ []
 empty-block zero cells = refl
 empty-block (suc n) cells = ap (λ v. v ++ []) (empty-block n cells)
 

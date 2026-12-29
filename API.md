@@ -136,6 +136,24 @@ the shape first, then report `Singular` for any zero on the diagonal. They
 reject infinite and NaN diagonal entries even when division would give zero.
 They ignore the opposite triangle, including any infinities and NaNs there.
 
+### Several right sides
+
+| Call | Result |
+| --- | --- |
+| `solve_upper_block(block, cols)`, `solve_lower_block(block, cols)` | One triangle, for each column of a block. |
+| `Factors::solve_block(block, cols)` | The whole matrix, for each column of a block. |
+
+The block and the result go row by row, with `cols` numbers in a row. Every column
+is exactly what `solve_upper`, `solve_lower` or `Factors::solve` gives for it. The
+error is a `BlockError`:
+
+| Error | Reason |
+| --- | --- |
+| `Shape` | The matrix isn't square, or the block's length isn't its rows times `cols`. |
+| `Column { col, error }` | The first column that fails, and the error a single solve gives. |
+
+A block without columns gives an empty block, also when the matrix is singular.
+
 ### Factors
 
 `solve(right)` solves for a right side. `size()` is the number of rows, and `count()`

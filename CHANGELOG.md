@@ -2,6 +2,11 @@
 
 ## Unreleased (main)
 
+- Solve for [several right sides](docs/README.md#several-right-sides) with
+  `Factors::solve_block`, `solve_upper_block` and `solve_lower_block`. Every column
+  is proved to be what a single solve gives, and an error names the first column
+  that fails.
+
 - Read and write [row, column and value arrays](docs/README.md#row-column-and-value-arrays)
   with 32-bit and 64-bit indices, and write CSR with signed ones. Estimate the
   [size in bytes](docs/README.md#sizes-in-bytes) of either before making it.

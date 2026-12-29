@@ -1,0 +1,99 @@
+//! Blocks of right sides give what single solves give, column by column.
+
+use sparse::{BlockError, Error, Sparse};
+
+#[derive(Drop)]
+struct Dice { seed: u64 }
+
+impl Dice {
+    fn next(&mut self, limit: usize) -> usize {
+        self.seed = self.seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        ((self.seed >> 33) as usize) % limit
+    }
+
+    fn number(&mut self) -> f64 { self.next(2_000_001) as f64 / 1_000_000.0 - 1.0 }
+}
+
+fn column(block: &[f64], cols: usize, col: usize) -> Vec<f64> {
+    let mut output = Vec::new();
+    for i in 0..block.len() { if i % cols == col { output.push(block[i]); } }
+    output
+}
+
+fn same(found: Result<Vec<f64>, BlockError>, cols: usize, singles: &[Result<Vec<f64>, Error>]) {
+    for col in 0..cols {
+        match &singles[col] {
+            Err(error) => {
+                assert_eq!(found, Err(BlockError::Column { col, error: *error }));
+                return;
+            }
+            Ok(_) => {}
+        }
+    }
+    let block = found.unwrap();
+    for col in 0..cols {
+        let values = column(&block, cols, col);
+        let single = singles[col].clone().unwrap();
+        assert_eq!(values.len(), single.len());
+        for i in 0..values.len() { assert_eq!(values[i].to_bits(), single[i].to_bits()); }
+    }
+}
+
+fn main() {
+    let mut dice = Dice { seed: 9 };
+    let mut solved = 0;
+    for _ in 0..600 {
+        let size = 1 + dice.next(9);
+        let cols = 1 + dice.next(5);
+        let mut items = Vec::new();
+        for i in 0..size {
+            if dice.next(12) > 0 { items.push((i, i, 2.0 + dice.number())); }
+            for _ in 0..2 { items.push((i, dice.next(size), dice.number())); }
+        }
+        let matrix = Sparse::from_triplets(size, size, &items).unwrap();
+        let mut block = Vec::new();
+        for _ in 0..size * cols { block.push(if dice.next(60) == 0 { f64::INFINITY } else { dice.number() }); }
+
+        let mut upper = Vec::new();
+        let mut lower = Vec::new();
+        for col in 0..cols {
+            upper.push(matrix.solve_upper(&column(&block, cols, col)));
+            lower.push(matrix.solve_lower(&column(&block, cols, col)));
+        }
+        same(matrix.solve_upper_block(&block, cols), cols, &upper);
+        same(matrix.solve_lower_block(&block, cols), cols, &lower);
+        if let Ok(factors) = matrix.factor() {
+            let mut whole = Vec::new();
+            for col in 0..cols { whole.push(factors.solve(&column(&block, cols, col))); }
+            same(factors.solve_block(&block, cols), cols, &whole);
+            solved += 1;
+        }
+    }
+    assert!(solved > 300);
+
+    // The first bad column is named, and the factors still work afterwards.
+    let factors = Sparse::from_diagonal(&[2.0, 4.0]).factor().unwrap();
+    let bad = [1.0, f64::NAN, f64::INFINITY, 1.0, 1.0, 1.0];
+    assert_eq!(factors.solve_block(&bad, 3), Err(BlockError::Column { col: 1, error: Error::NonFinite }));
+    assert_eq!(factors.solve_block(&[2.0, 4.0, 4.0, 8.0], 2), Ok(vec![1.0, 2.0, 1.0, 2.0]));
+
+    // Shapes.
+    assert_eq!(factors.solve_block(&[1.0, 2.0, 3.0], 2), Err(BlockError::Shape));
+    assert_eq!(factors.solve_block(&[1.0], 0), Err(BlockError::Shape));
+    assert_eq!(factors.solve_block(&[], usize::MAX), Err(BlockError::Shape));
+    let wide = Sparse::from_triplets(2, 3, &[]).unwrap();
+    assert_eq!(wide.solve_upper_block(&[], 0), Err(BlockError::Shape));
+    assert_eq!(wide.solve_lower_block(&[1.0, 1.0, 1.0], 1), Err(BlockError::Shape));
+
+    // No columns, then no rows.
+    assert_eq!(factors.solve_block(&[], 0), Ok(Vec::new()));
+    let none = Sparse::from_triplets(0, 0, &[]).unwrap();
+    assert_eq!(none.solve_upper_block(&[], usize::MAX), Ok(Vec::new()));
+    assert_eq!(none.solve_lower_block(&[], 3), Ok(Vec::new()));
+    assert_eq!(none.factor().unwrap().solve_block(&[], 3), Ok(Vec::new()));
+
+    // A zero pivot stops the first column.
+    let flat = Sparse::from_diagonal(&[1.0, 0.0]);
+    assert_eq!(flat.solve_upper_block(&[1.0, 1.0, 1.0, 1.0], 2), Err(BlockError::Column { col: 0, error: Error::Singular }));
+    println!("blocks agree with single solves");
+}

@@ -9,22 +9,22 @@ helps to choose a solver.
 | Call | Result |
 | --- | --- |
 | `Sparse::from_triplets(rows, cols, items)` | From `(row, column, value)` in any order. Values for the same cell are added in the order they come. |
-| `Sparse::from_market_pattern(bytes, extent, limit)` | On `main` (unreleased), read a [Matrix Market coordinate pattern](docs/README.md#read-matrix-market-patterns) from `&[u8]`. Bound both dimensions with `extent` and the expanded triplet count with `limit`. |
-| `push_row(row, max_entries)` | On `main` (unreleased), [append sorted pairs](docs/README.md#append-sorted-rows) in place and return the new row index. The total stored count must fit the limit. An error leaves the matrix unchanged. |
+| `Sparse::from_market_pattern(bytes, extent, limit)` | Read a [Matrix Market coordinate pattern](docs/README.md#read-matrix-market-patterns) from `&[u8]`. Bound both dimensions with `extent` and the expanded triplet count with `limit`. |
+| `push_row(row, max_entries)` | On `main`, [append sorted pairs](docs/README.md#append-sorted-rows) in place and return the new row index. The total stored count must fit the limit. An error leaves the matrix unchanged. |
 | `Sparse::from_dense(rows, cols, cells)` | From every cell. Zeros aren't stored. |
 | `Sparse::from_arrays(cols, offsets, columns, values)` | From the three arrays that other tools call CSR. |
-| `Sparse::from_arrays_u32(cols, offsets, columns, values)` | On `main` (unreleased), import [CSR](docs/README.md#import-compressed-rows) with `u32` offsets and column indices, `usize` width and `f64` values. Invalid layout returns `Error::Layout`. |
-| `Sparse::from_arrays_i32(cols, offsets, columns, values)`, `Sparse::from_arrays_i64(…)` | On `main` (unreleased), import [signed CSR indices](docs/README.md#import-compressed-rows) from two `i32` or two `i64` arrays. Negative indices and malformed layouts give `Error::Layout`. |
+| `Sparse::from_arrays_u32(cols, offsets, columns, values)` | Import [CSR](docs/README.md#import-compressed-rows) with `u32` offsets and column indices, `usize` width and `f64` values. Invalid layout returns `Error::Layout`. |
+| `Sparse::from_arrays_i32(cols, offsets, columns, values)`, `Sparse::from_arrays_i64(…)` | Import [signed CSR indices](docs/README.md#import-compressed-rows) from two `i32` or two `i64` arrays. Negative indices and malformed layouts give `Error::Layout`. |
 | `Sparse::new(cols, ends, entries)` | From where each row ends, and all `(column, value)` pairs. It takes both lists over. |
 | `Sparse::one_hot(cols, indices)` | A one in each row that has a column. `None` gives an empty row. |
-| [`a.kronecker(&b, limit)`](docs/README.md#build-a-grid-operator) | On `main` (unreleased), multiply every stored pair into compressed rows within a byte limit. |
-| [`Sparse::from_dia(rows, cols, offsets, cells, limit)`](docs/README.md#import-padded-diagonals) | Read full-width DIA rows on `main` (unreleased). The limit counts both dimensions and all padded input cells. |
+| [`a.kronecker(&b, limit)`](docs/README.md#build-a-grid-operator) | Multiply every stored pair into compressed rows within a byte limit. |
+| [`Sparse::from_dia(rows, cols, offsets, cells, limit)`](docs/README.md#import-padded-diagonals) | Read full-width DIA rows. The limit counts both dimensions and all padded input cells. |
 | [`Sparse::from_offset_diagonal(rows, cols, offset, values, limit)`](docs/README.md#build-an-offset-diagonal) | Store a complete diagonal within a byte limit. Positive offsets start above the main diagonal (`main`). |
 | `Sparse::empty(rows, cols)`, `identity(size)`, `from_diagonal(values)` | No entries, ones on the diagonal, or these numbers there. |
 
 ## Build from batches
 
-On `main` (unreleased), import `sparse::TripletBuilder` for [unsorted chunks](docs/README.md#collect-unsorted-chunks).
+Import `sparse::TripletBuilder` for [unsorted chunks](docs/README.md#collect-unsorted-chunks).
 
 | Call | Result |
 | --- | --- |
@@ -39,11 +39,11 @@ On `main` (unreleased), import `sparse::TripletBuilder` for [unsorted chunks](do
 | --- | --- |
 | `rows()`, `cols()`, `count()` | The size, and how many entries are stored. A stored zero counts. |
 | `get(row, col)` | The cell, or `None` outside the matrix. |
-| `get_row(i)` | On `main` (unreleased), borrow the same pairs as `row(i)` in constant time. Returns `Some` with an empty slice for an empty row and `None` outside the matrix. |
+| `get_row(i)` | Borrow the same pairs as `row(i)` in constant time. Returns `Some` with an empty slice for an empty row and `None` outside the matrix. |
 | `row(i)` | The `(column, value)` pairs of a row, columns rising. **It panics if there is no such row**, like an index. |
 | `entries()`, `ends()` | All pairs, and where each row ends in them. |
 | `offsets()`, `columns()`, `values()` | The arrays that `from_arrays` takes. |
-| `to_arrays_u32()` | On `main` (unreleased), return `(offsets, columns, values)` as two `Vec<u32>` and a `Vec<f64>`. Returns `Error::Shape` if any offset or stored column exceeds `u32::MAX`. |
+| `to_arrays_u32()` | Return `(offsets, columns, values)` as two `Vec<u32>` and a `Vec<f64>`. Returns `Error::Shape` if any offset or stored column exceeds `u32::MAX`. |
 | `Sparse::csr_u32_bytes(rows, count)` | On `main`, payload bytes for those arrays. Returns `Error::Shape` if the stored count exceeds `u32::MAX` or the byte count exceeds `usize::MAX`. |
 | `to_triplets()`, `to_dense()` | Every entry, or every cell. |
 | `diagonal()` | The cells on the diagonal, zeros included. |
@@ -51,7 +51,7 @@ On `main` (unreleased), import `sparse::TripletBuilder` for [unsorted chunks](do
 
 ## Compressed columns
 
-On `main` (unreleased), import `sparse::Csc` for [column lookup](docs/README.md#read-compressed-columns).
+Import `sparse::Csc` for [column lookup](docs/README.md#read-compressed-columns).
 Both conversions allocate new storage and preserve the shape and stored entries.
 
 | Call | Result |
@@ -69,10 +69,10 @@ Both conversions allocate new storage and preserve the shape and stored entries.
 | Call | Result |
 | --- | --- |
 | `apply(values)` | The matrix times a vector. |
-| [`apply_rows(rows, values)`](docs/README.md#score-a-batch-of-rows) | On `main` (unreleased), multiply just the requested rows by a vector, keeping their order and repetitions. |
+| [`apply_rows(rows, values)`](docs/README.md#score-a-batch-of-rows) | Multiply just the requested rows by a vector, keeping their order and repetitions. |
 | `apply_transpose(values)` | The transposed matrix times a vector. Either sign of zero skips a finite row. If any entry in the matrix is infinite or NaN, zero-weight rows are checked individually. |
 | `apply_block(block, cols)` | The matrix times a full matrix with that many columns. |
-| `apply_transpose_block(block, cols, limit)` | On `main` (unreleased), [multiply the transpose by a block](docs/README.md#fit-several-targets). Requires `rows() * cols` inputs. Returns `cols() * cols` output cells or `Error::Shape` on mismatched input, size overflow or excess output. |
+| `apply_transpose_block(block, cols, limit)` | On `main`, [multiply the transpose by a block](docs/README.md#fit-several-targets). Requires `rows() * cols` inputs. Returns `cols() * cols` output cells or `Error::Shape` on mismatched input, size overflow or excess output. |
 | `multiply(other)` | The matrix times another. |
 | `add(other)`, `subtract(other)` | A sum or difference. |
 | `combine(by, other, also)` | `by` times this one plus `also` times the other. |
@@ -88,7 +88,7 @@ Both conversions allocate new storage and preserve the shape and stored entries.
 | `transpose()` | Rows become columns. |
 | `select_rows(rows)` | These rows in this order. A row can come more than once. |
 | `select_cols(start, end)` | The columns from `start` up to `end`, which is left out. |
-| `gather_cols(cols)` (unreleased on `main`) | Output column `j` copies column `cols[j]`, including stored zeros. Repeats are allowed. An empty list keeps all rows with zero columns. Any out-of-range index gives `Error::Index`, even with no rows. |
+| `gather_cols(cols)` | Output column `j` copies column `cols[j]`, including stored zeros. Repeats are allowed. An empty list keeps all rows with zero columns. Any out-of-range index gives `Error::Index`, even with no rows. |
 | `stack(other)`, `beside(other)` | The other matrix below this one, or to its right. |
 | `lower()`, `upper()` | The entries on one side of the diagonal, with the diagonal. |
 | `prune(least)` | Without entries that are at most `least` from zero. `prune(0.0)` drops stored zeros. |

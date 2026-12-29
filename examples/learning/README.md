@@ -2,7 +2,7 @@
 
 Both examples use local checkouts of Machine Learning and Linear Algebra.
 Use Git, tar and Docker with Linux x86-64 and AVX2 support. Start in a
-fresh directory and use the unreleased Sparse Matrices `main` branch.
+fresh directory.
 
 ```sh
 git clone https://github.com/alexvresearch/rattle-sparse-matrices.git

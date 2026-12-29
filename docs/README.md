@@ -28,7 +28,7 @@ another matrix.
 
 ## Build a grid operator
 
-On `main` (unreleased), `a.kronecker(&b, limit)` replaces each stored
+`a.kronecker(&b, limit)` replaces each stored
 entry in `a` with a scaled copy of `b`. For a grid with two rows and
 three columns, the [grid example](../examples/grid.rt) repeats a three-point
 operator along each row with `Sparse::identity(2).kronecker(&x, 272)`.
@@ -51,7 +51,7 @@ inputs, allocator overhead and spare capacity. Each call has its own limit.
 
 ## Import padded diagonals
 
-On `main` (unreleased), `Sparse::from_dia(rows, cols, offsets, cells, limit)`
+`Sparse::from_dia(rows, cols, offsets, cells, limit)`
 accepts a SciPy DIA array with one full-width data row per signed `i64`
 offset. Pass the offsets in their original order and flatten the data in
 row-major order. For an array `a` in Python, check that
@@ -86,7 +86,7 @@ returns `Error::Index`. Use empty offsets and data for an empty axis.
 
 ## Build an offset diagonal
 
-On `main` (unreleased), use
+Use
 `Sparse::from_offset_diagonal(rows, cols, offset, values, limit)` to store
 one diagonal, including any explicit zeros. A positive offset starts in
 row zero at column `offset`. A negative offset starts in column zero at
@@ -110,7 +110,7 @@ the same first differences and path Laplacian.
 
 ## Read Matrix Market patterns
 
-On `main` (unreleased), `Sparse::from_market_pattern` reads the positions
+`Sparse::from_market_pattern` reads the positions
 of stored entries in a [Matrix Market](https://math.nist.gov/MatrixMarket/formats.html)
 coordinate file. Each occurrence contributes one. Repeated coordinates
 add up, so this document has two occurrences of the fourth term in row 3.
@@ -144,7 +144,7 @@ See [the reader tests](../tests/market.rt) and [SciPy comparison](../tests/scipy
 
 ## Collect unsorted chunks
 
-On `main` (unreleased), use `TripletBuilder::new(rows, cols, limit)` for
+Use `TripletBuilder::new(rows, cols, limit)` for
 incoming batches that can update the same cells. Pass each batch to
 `push_chunk` as a slice of `(row, column, value)` triples in any order.
 It returns the number accepted so far. Use `len()` to check that count
@@ -169,7 +169,7 @@ and the final matrix. If all triplets are already in one slice, use
 
 ## Append sorted rows
 
-On `main` (unreleased), start with `Sparse::empty(0, cols)` or continue an
+Start with `Sparse::empty(0, cols)` or continue an
 existing matrix. Call `push_row` with a slice of `(column, value)` pairs
 and the maximum number of entries the whole matrix may store. It returns
 the new row's zero-based index. An empty slice still adds a row. Each
@@ -188,7 +188,7 @@ as documents arrive, then builds compressed columns once for lookup.
 ## Import compressed rows
 
 For compressed sparse row (CSR) data, use `Sparse::from_arrays` with
-`usize` offsets and column indices. On `main` (unreleased),
+`usize` offsets and column indices.
 `Sparse::from_arrays_u32` accepts both arrays as `u32`. Pass the width as
 a `usize` so that even column 4,294,967,295 can be addressed in a matrix
 with 4,294,967,296 columns. Both constructors take `f64` values.
@@ -206,7 +206,7 @@ The importer widens indices into the matrix's own storage. The
 
 ### From SciPy
 
-On `main` (unreleased), choose `Sparse::from_arrays_i32` for signed 32-bit
+Choose `Sparse::from_arrays_i32` for signed 32-bit
 indices and `Sparse::from_arrays_i64` for signed 64-bit indices. For a
 canonical SciPy CSR array `a`, pass `a.shape[1]` as the width, then
 `a.indptr`, `a.indices` and `a.data` in that order. Both index arrays must
@@ -243,7 +243,7 @@ Only export inspects the column numbers.
 
 ## Read one order
 
-On `main` (unreleased), use `get_row` when a customer supplies an order
+Use `get_row` when a customer supplies an order
 number. It borrows the stored pairs in increasing column order without
 copying them. For the orders above, order 1 exists but has no items.
 
@@ -259,7 +259,7 @@ returns the slice directly.
 
 ## Select columns
 
-On `main` (unreleased), `gather_cols` takes product numbers in report order.
+`gather_cols` takes product numbers in report order.
 For example, these totals show product 3 first, then product 0.
 
 ```rust
@@ -273,7 +273,7 @@ For repeated lookups, build compressed columns once.
 
 ## Read compressed columns
 
-On `main` (unreleased), call `orders.to_csc()` to group each product's
+Call `orders.to_csc()` to group each product's
 orders together. The matrix keeps its original dimensions. A lookup with
 `get_col(j)` borrows the stored entries for product `j` in increasing
 order number. It returns `None` for an unknown product and an empty slice
@@ -296,7 +296,7 @@ allocates space for the stored entries and the new offsets. Keep the same
 
 ## Score a batch of rows
 
-On `main` (unreleased), call `x.apply_rows(rows, weights)` to score a
+Call `x.apply_rows(rows, weights)` to score a
 sample of records. It gives the same result as selecting those rows
 and calling `apply`. It allocates one score per request and reads the
 stored entries of each requested row directly, including repeated rows.
@@ -323,7 +323,7 @@ feature next to one another. For a matrix `x` with one row per sample,
 `x.apply_block(&weights, targets)` computes all predictions in sample
 order. Subtract the observations to get the residuals.
 
-On `main` (unreleased), use
+Use
 `x.apply_transpose_block(&residuals, targets, limit)` for the gradient
 of half the sum of squared residuals. Each feature gets one output row
 with one value per target. Each target uses the same product and sum

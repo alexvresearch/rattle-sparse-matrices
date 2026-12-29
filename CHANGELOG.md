@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased (main)
+## 0.2.0
+
+- **Fixed.** Return `Error::NonFinite` when a direct, factored or triangular solve would
+  give an infinity or NaN. Triangular solves also reject infinite diagonals.
 
 - Import full-width DIA data with `Sparse::from_dia`. In-bounds zeros stay
   stored and values in padding are ignored.
@@ -48,9 +51,6 @@
 
 - Borrow the stored entries of a row with `Sparse::get_row`. An out-of-range
   index returns `None`. The existing `row` still requires a valid index.
-
-- Return `Error::NonFinite` when a direct, factored or triangular solve would
-  give an infinity or NaN. Triangular solves also reject infinite diagonals.
 
 - Skip trailing zero weights in `Sparse::apply` for finite matrices with
   enough entries per row. [Catalog scores](benches/workload-padding.md) include

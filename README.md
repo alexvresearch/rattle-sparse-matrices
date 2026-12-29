@@ -33,7 +33,7 @@ You need Docker with Linux x86-64 and AVX2. On Apple silicon it runs under
 translation. You can also [use a compiler that you built](docs/install.md#use-a-compiler-that-you-built).
 
 ```sh
-git clone --branch v0.1.1 https://github.com/alexvresearch/rattle-sparse-matrices.git
+git clone --branch v0.2.0 https://github.com/alexvresearch/rattle-sparse-matrices.git
 cd rattle-sparse-matrices
 ./run
 ```

@@ -50,3 +50,6 @@ pub mod Ritz
 pub from Rattle.sparse.specs.Ritz use *
 pub mod Lanczos
 pub from Rattle.sparse.specs.Lanczos use *
+
+pub mod Bidiagonal
+pub from Rattle.sparse.specs.Bidiagonal use *

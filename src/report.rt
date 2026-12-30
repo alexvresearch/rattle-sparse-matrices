@@ -116,7 +116,7 @@ struct Place { values: Vec<f64>, error: Vec<f64>, residual: f64, left: usize }
 // ---- Vectors
 
 /// The largest distance from zero.
-fn largest(items: &[f64]) -> f64
+pub(crate) fn largest(items: &[f64]) -> f64
     ensures { result ≡ specs.largest_from items.now specs.nought }
 {
     let mut most = 0.0f64;
@@ -150,7 +150,7 @@ pub(crate) fn product(matrix: &Sparse, values: &[f64]) -> Vec<f64>
     match matrix.apply(values) { Ok(output) => output, Err(_) => Vec::new() }
 }
 
-fn product_back(matrix: &Sparse, values: &[f64]) -> Vec<f64>
+pub(crate) fn product_back(matrix: &Sparse, values: &[f64]) -> Vec<f64>
     ensures { result ≡ specs.product_back matrix.now values.now }
 {
     match matrix.apply_transpose(values) { Ok(output) => output, Err(_) => Vec::new() }

@@ -1,0 +1,123 @@
+//! Projected columns, both singular equations, and numerical exits.
+use sparse::{BidiagonalStop, Error, Sparse};
+
+fn near(x: f64, y: f64) {
+    assert!((x - y).abs() < 1e-12);
+}
+
+fn wide() {
+    // Starting with e1 leaves the entire second column in the last beta.
+    let a = Sparse::from_triplets(1, 2, &[(0, 0, 3.), (0, 1, 4.)]).unwrap();
+    let b = a.bidiagonalize(&[2., 0.], 1, 0.).unwrap();
+    assert_eq!(b.stop, BidiagonalStop::Steps);
+    assert_eq!(b.diagonal, vec![3.]);
+    assert_eq!(b.superdiagonal, vec![4.]);
+    assert_eq!(b.left.len(), 1);
+    assert_eq!(b.right.len(), 2);
+    let triples = a.lift_singular_triplets(&b, &[(5., vec![1.], vec![3., 4.])]).unwrap();
+    assert_eq!(triples.len(), 1);
+    near(triples[0].left_residual, 0.);
+    near(triples[0].right_residual, 0.);
+    near(triples[0].right[0], 0.6);
+    near(triples[0].right[1], 0.8);
+
+    // One exact equation does not imply the other.
+    let bad = a.singular_triplet(3., &[1.], &[1., 0.]).unwrap();
+    near(bad.left_residual, 0.);
+    near(bad.right_residual, 4.);
+    let at = Sparse::from_triplets(2, 1, &[(0, 0, 3.), (1, 0, 4.)]).unwrap();
+    let other = at.singular_triplet(3., &[1., 0.], &[1.]).unwrap();
+    near(other.left_residual, 4.);
+    near(other.right_residual, 0.);
+    let tall = at.bidiagonalize(&[1.], 1, 1e-12).unwrap();
+    assert_eq!(tall.stop, BidiagonalStop::RightBreakdown);
+    assert!(tall.superdiagonal.is_empty());
+    near(tall.diagonal[0], 5.);
+    assert!(matches!(a.lift_singular_triplets(&b, &[(1., vec![1.], vec![1.])]), Err(Error::Shape)));
+    assert!(matches!(a.lift_singular_triplets(&b, &[(1., vec![1.], vec![1., 0.]),
+        (5., vec![1.], vec![3., 4.])]), Err(Error::Option)));
+}
+
+fn columns() {
+    let a = Sparse::from_triplets(4, 3, &[(0, 0, 5.), (1, 1, 3.), (2, 2, 1.)]).unwrap();
+    let b = a.bidiagonalize(&[1., 1., 1.], 3, 1e-12).unwrap();
+    assert_eq!(b.stop, BidiagonalStop::RightBreakdown);
+    assert_eq!(b.diagonal.len(), 3);
+    assert_eq!(b.superdiagonal.len(), 2);
+    for i in 0..3 {
+        let av = a.apply(&b.right[i]).unwrap();
+        let atu = a.apply_transpose(&b.left[i]).unwrap();
+        for j in 0..4 {
+            let prev = if i == 0 { 0. } else { b.superdiagonal[i - 1] * b.left[i - 1][j] };
+            near(av[j], b.diagonal[i] * b.left[i][j] + prev);
+        }
+        for j in 0..3 {
+            let next = if i == 2 { 0. } else { b.superdiagonal[i] * b.right[i + 1][j] };
+            near(atu[j], b.diagonal[i] * b.right[i][j] + next);
+        }
+    }
+    // Coordinate vectors are the exact singular vectors of this matrix.
+    // Their projected coefficients are rows of the two bases.
+    let mut input = Vec::new();
+    for i in 0..3 {
+        let u = vec![b.left[0][i], b.left[1][i], b.left[2][i]];
+        let v = vec![b.right[0][i], b.right[1][i], b.right[2][i]];
+        input.push((5.0 - 2.0 * i as f64, u, v));
+    }
+    let found = a.lift_singular_triplets(&b, &input).unwrap();
+    assert_eq!(found.len(), 3);
+    for i in 0..3 {
+        near(found[i].value, input[i].0);
+        near(found[i].left[i], 1.);
+        near(found[i].right[i], 1.);
+        near(found[i].left_residual, 0.);
+        near(found[i].right_residual, 0.);
+    }
+}
+
+fn exits() {
+    let a = Sparse::from_triplets(2, 2, &[(0, 0, 3.), (0, 1, 4.)]).unwrap();
+    let b = a.bidiagonalize(&[1., 0.], 2, 0.).unwrap();
+    assert_eq!(b.stop, BidiagonalStop::LeftBreakdown);
+    assert_eq!(b.diagonal.len(), 1);
+    assert_eq!(b.right.len(), 2);
+    let kernel = a.bidiagonalize(&[4., -3.], 2, 1e-12).unwrap();
+    assert_eq!(kernel.stop, BidiagonalStop::LeftBreakdown);
+    assert!(kernel.diagonal.is_empty());
+    let zero = a.singular_triplet(0., &[0., 1.], &[4., -3.]).unwrap();
+    near(zero.left_residual, 0.);
+    near(zero.right_residual, 0.);
+    assert!(matches!(a.bidiagonalize(&[0., 0.], 1, 0.), Err(Error::Singular)));
+    assert!(matches!(a.bidiagonalize(&[1.], 1, 0.), Err(Error::Shape)));
+    assert!(matches!(a.bidiagonalize(&[1., 0.], 0, 0.), Err(Error::Option)));
+    assert!(matches!(a.bidiagonalize(&[1., 0.], 3, 0.), Err(Error::Option)));
+    assert!(matches!(a.bidiagonalize(&[1., 0.], 1, -1.), Err(Error::Option)));
+    assert!(matches!(a.bidiagonalize(&[1., f64::NAN], 1, 0.), Err(Error::NonFinite)));
+    assert!(matches!(a.singular_triplet(-1., &[1., 0.], &[1., 0.]), Err(Error::Option)));
+    assert!(matches!(a.singular_triplet(0., &[0., 0.], &[1., 0.]), Err(Error::Singular)));
+    assert!(matches!(a.singular_triplet(1., &[1.], &[1., 0.]), Err(Error::Shape)));
+    let huge = Sparse::from_triplets(2, 1, &[(0, 0, 1.7e308), (1, 0, 1.7e308)]).unwrap();
+    assert!(matches!(huge.bidiagonalize(&[1.], 1, 0.), Err(Error::NonFinite)));
+}
+
+fn missed_directions() {
+    // A perfect residual in a cluster can still miss both extremes.
+    let a = Sparse::from_triplets(3, 3, &[(0, 0, 1.), (1, 1, 1.0000000000001), (2, 2, 0.5)]).unwrap();
+    let b = a.bidiagonalize(&[1e-300, 0., 0.], 3, 0.).unwrap();
+    assert_eq!(b.stop, BidiagonalStop::RightBreakdown);
+    assert_eq!(b.diagonal, vec![1.]);
+    let found = a.lift_singular_triplets(&b, &[(1., vec![1.], vec![1.])]).unwrap();
+    near(found[0].left_residual, 0.);
+    near(found[0].right_residual, 0.);
+    let early = a.bidiagonalize(&[1., 0., 0.], 3, 1.).unwrap();
+    assert_eq!(early.stop, BidiagonalStop::LeftBreakdown);
+    assert!(early.diagonal.is_empty());
+}
+
+fn main() {
+    missed_directions();
+    wide();
+    columns();
+    exits();
+    println!("ok rectangular bidiagonalization, ordered lifts and direct residuals");
+}

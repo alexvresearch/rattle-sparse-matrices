@@ -9,6 +9,7 @@
 #![total]
 
 mod arithmetic;
+mod bidiagonal;
 mod blocks;
 mod build;
 mod coo;
@@ -34,6 +35,7 @@ mod shape;
 mod solve;
 mod vectors;
 
+pub use bidiagonal::{Bidiagonal, BidiagonalStop, SingularTriplet};
 pub use build::TripletBuilder;
 pub use csc::Csc;
 pub use edit::RowLists;

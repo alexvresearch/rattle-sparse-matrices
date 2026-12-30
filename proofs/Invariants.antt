@@ -1537,3 +1537,23 @@ ritz-ordered = record {
   loop-left = λ now. specs.ritz_select now.matrix.now now.largest now.left (Some now.selection)
     ≡ specs.ritz_ordered now.matrix.now now.args.vectors now.largest now.count;
 }
+
+-- ---- Right-starting Golub–Kahan sweeps
+
+abbrev pub bidiagonal-project : goal.bidiagonal-project-given {0}
+bidiagonal-project = record {
+  loop-left-measure = λ now. now.left;
+  loop-left = λ now. specs.gk_rounds now.matrix.now now.cutoff now.left now.state
+    ≡ specs.gk_project now.matrix.now now.args.direction now.steps now.cutoff;
+}
+
+abbrev pub bidiagonal-basis_fits : goal.bidiagonal-basis_fits-given {0}
+bidiagonal-basis_fits = record {
+  loop-vector = λ now. specs.gk_fits now.vector-iterator now.size ≡ specs.gk_fits now.basis.now now.size;
+}
+
+abbrev pub bidiagonal-impl-Sparse-lift_singular_triplets : goal.bidiagonal-impl-Sparse-lift_singular_triplets-given {0}
+bidiagonal-impl-Sparse-lift_singular_triplets = record {
+  loop-candidate = λ now. specs.gk_lift now.self.now now.basis.now now.candidate-iterator now.upper now.done
+    ≡ specs.lift_singular_triplets now.self.now now.basis.now now.candidates.now;
+}

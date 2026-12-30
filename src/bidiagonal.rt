@@ -1,0 +1,209 @@
+//! Bounded Golub–Kahan projection and direct checks of singular triplets.
+use crate::matrix::{Error, Sparse};
+use crate::number::minus;
+use crate::report::{largest, length_of, mixed, product, product_back, shrunk, straightened};
+use crate::solve::{advanced, all_finite, blank, copied, fits};
+
+ghost { from std.Path use ◌≡◌ };
+ghost { from std.List use [] };
+
+/// Why no further diagonal was computed.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum BidiagonalStop {
+    /// The requested number of steps was taken.
+    Steps,
+    /// The next left direction was no longer than the cutoff.
+    LeftBreakdown,
+    /// The next right direction was no longer than the cutoff.
+    RightBreakdown,
+}
+
+/// Upper bidiagonal projection. Each basis is stored as a list of columns.
+/// The last right direction can survive without a corresponding left one.
+#[derive(Drop)]
+pub struct Bidiagonal {
+    pub left: Vec<Vec<f64>>,
+    pub right: Vec<Vec<f64>>,
+    pub diagonal: Vec<f64>,
+    pub superdiagonal: Vec<f64>,
+    pub stop: BidiagonalStop,
+}
+
+/// A proposed singular value, normalized directions, and both residual norms.
+#[derive(Drop)]
+pub struct SingularTriplet {
+    pub value: f64,
+    pub left: Vec<f64>,
+    pub right: Vec<f64>,
+    /// Norm of A times right minus value times left.
+    pub left_residual: f64,
+    /// Norm of A transpose times left minus value times right.
+    pub right_residual: f64,
+}
+
+// Scale before taking the norm, including when the input is subnormal.
+fn unit_vector(items: &[f64]) -> Result<Vec<f64>, Error>
+    ensures { result ≡ specs.gk_unit items.now }
+{
+    if !all_finite(items) { return Err(Error::NonFinite); }
+    let most = largest(items);
+    if most == 0.0 { return Err(Error::Singular); }
+    let scaled = shrunk(items, most);
+    Ok(shrunk(&scaled, length_of(&scaled)))
+}
+
+fn measured(items: &[f64]) -> Result<f64, Error>
+    ensures { result ≡ specs.gk_measured items.now }
+{
+    if !all_finite(items) { return Err(Error::NonFinite); }
+    let size = length_of(items);
+    if !size.is_finite() { return Err(Error::NonFinite); }
+    Ok(size)
+}
+
+// Apply the three-term recurrence, then remove leakage into the old basis.
+fn remainder(image: &[f64], coefficient: f64, previous: &[f64], basis: &[Vec<f64>]) -> Vec<f64>
+    ensures { result ≡ specs.gk_remainder image.now coefficient previous.now basis.now }
+{
+    let raw = advanced(image, minus(0.0, coefficient), previous);
+    let first = straightened(basis, &raw);
+    straightened(basis, &first.1).1
+}
+
+#[derive(Drop)]
+struct Sweep {
+    basis: Bidiagonal,
+    direction: Vec<f64>,
+    previous: Vec<f64>,
+    beta: f64,
+}
+
+#[derive(Drop)]
+enum Progress {
+    More(Sweep),
+    Done(Bidiagonal),
+}
+
+fn initial(rows: usize, direction: Vec<f64>) -> Sweep
+    ensures { result ≡ specs.gk_initial rows direction }
+{
+    let mut right = Vec::new();
+    right.push(copied(&direction));
+    let basis = Bidiagonal {
+        left: Vec::new(), right, diagonal: Vec::new(), superdiagonal: Vec::new(),
+        stop: BidiagonalStop::Steps,
+    };
+    Sweep { basis, direction, previous: blank(rows), beta: 0.0 }
+}
+
+fn step(matrix: &Sparse, state: Sweep, cutoff: f64) -> Result<Progress, Error>
+    ensures { result ≡ specs.gk_step matrix.now state cutoff }
+{
+    let mut basis = state.basis;
+    let left = remainder(&product(matrix, &state.direction), state.beta, &state.previous, &basis.left);
+    let alpha = measured(&left)?;
+    if alpha <= cutoff {
+        basis.stop = BidiagonalStop::LeftBreakdown;
+        return Ok(Progress::Done(basis));
+    }
+    let u = unit_vector(&left)?;
+    let right = remainder(&product_back(matrix, &u), alpha, &state.direction, &basis.right);
+    let beta = measured(&right)?;
+    basis.left.push(copied(&u));
+    basis.diagonal.push(alpha);
+    if beta <= cutoff {
+        basis.stop = BidiagonalStop::RightBreakdown;
+        return Ok(Progress::Done(basis));
+    }
+    let v = unit_vector(&right)?;
+    basis.right.push(copied(&v));
+    basis.superdiagonal.push(beta);
+    Ok(Progress::More(Sweep { basis, direction: v, previous: u, beta }))
+}
+
+fn project(matrix: &Sparse, direction: Vec<f64>, steps: usize, cutoff: f64) -> Result<Bidiagonal, Error>
+    ensures { result ≡ specs.gk_project matrix.now direction steps cutoff }
+{
+    let mut state = initial(matrix.rows(), direction);
+    let mut left = steps;
+    while left > 0 {
+        let progress = step(matrix, state, cutoff)?;
+        state = match progress {
+            Progress::More(next) => next,
+            Progress::Done(basis) => return Ok(basis),
+        };
+        left -= 1;
+    }
+    Ok(state.basis)
+}
+
+fn residual(image: &[f64], value: f64, vector: &[f64]) -> Result<f64, Error>
+    ensures { result ≡ specs.gk_residual image.now value vector.now }
+{
+    measured(&advanced(image, minus(0.0, value), vector))
+}
+
+fn basis_fits(basis: &[Vec<f64>], size: usize) -> bool
+    ensures { result ≡ specs.gk_fits basis.now size }
+{
+    for vector in basis {
+        if vector.len() != size { return false; }
+    }
+    true
+}
+
+impl Sparse {
+    /// Reduce from a nonzero right vector. Steps must lie between one and
+    /// the smaller dimension. The nonnegative absolute cutoff applies to
+    /// both new directions after two passes of reorthogonalization.
+    pub fn bidiagonalize(&self, start: &[f64], steps: usize, cutoff: f64) -> Result<Bidiagonal, Error>
+        ensures { result ≡ specs.bidiagonalize self.now start.now steps cutoff }
+    {
+        if start.len() != self.cols() { return Err(Error::Shape); }
+        if steps == 0 || steps > self.rows() || steps > self.cols() || !fits(cutoff) {
+            return Err(Error::Option);
+        }
+        if !self.is_finite() { return Err(Error::NonFinite); }
+        let direction = unit_vector(start)?;
+        project(self, direction, steps, cutoff)
+    }
+
+    /// Normalize the two input directions separately and check the proposed
+    /// nonnegative value against both sparse products.
+    pub fn singular_triplet(&self, value: f64, left: &[f64], right: &[f64]) -> Result<SingularTriplet, Error>
+        ensures { result ≡ specs.singular_triplet self.now value left.now right.now }
+    {
+        if left.len() != self.rows() || right.len() != self.cols() { return Err(Error::Shape); }
+        if !fits(value) { return Err(Error::Option); }
+        if !self.is_finite() { return Err(Error::NonFinite); }
+        let u = unit_vector(left)?;
+        let v = unit_vector(right)?;
+        let left_residual = residual(&product(self, &v), value, &u)?;
+        let right_residual = residual(&product_back(self, &u), value, &v)?;
+        Ok(SingularTriplet { value, left: u, right: v, left_residual, right_residual })
+    }
+
+    /// Lift projected (value, left coefficients, right coefficients) in
+    /// nonincreasing value order. Recompute both residuals on this matrix.
+    pub fn lift_singular_triplets(&self, basis: &Bidiagonal, candidates: &[(f64, Vec<f64>, Vec<f64>)]) -> Result<Vec<SingularTriplet>, Error>
+        ensures { result ≡ specs.lift_singular_triplets self.now basis.now candidates.now }
+    {
+        if !basis_fits(&basis.left, self.rows()) || !basis_fits(&basis.right, self.cols()) {
+            return Err(Error::Shape);
+        }
+        let mut done = Vec::new();
+        let mut upper = f64::INFINITY;
+        for candidate in candidates {
+            if candidate.1.len() != basis.left.len() || candidate.2.len() != basis.right.len() {
+                return Err(Error::Shape);
+            }
+            if candidate.0 > upper { return Err(Error::Option); }
+            let u = mixed(&basis.left, &candidate.1, self.rows());
+            let v = mixed(&basis.right, &candidate.2, self.cols());
+            let triplet = self.singular_triplet(candidate.0, &u, &v)?;
+            done.push(triplet);
+            upper = candidate.0;
+        }
+        Ok(done)
+    }
+}

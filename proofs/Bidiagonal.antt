@@ -1,0 +1,72 @@
+-- Check what is observable in a successful result, independently of the
+-- projection, the choice of coefficients, or the accuracy of a small SVD.
+from Rattle.core.specs.Numbers.F64.Plain use is_finite
+from Rattle.sparse.specs use GkVector, GkCandidate, gk_then, gk_residual, gk_unit, gk_check, gk_lift, gk_upper, singular_triplet, lift_singular_triplets, advanced, minus, nought, product_back, image_of, length_of, combined, blank, option_fits
+from Rattle.sparse.types use matrix-Error, matrix-Sparse, bidiagonal-Bidiagonal, bidiagonal-SingularTriplet
+from RattleGenerated.Prelude use Err, Ok, Result, ⊤
+from RattleIeee.Compare use lt
+from RattleIeee.Float use Float
+from native.List use length
+from std.Bool use true, false
+from std.List use List, [], ◌∷◌, ◌++◌, append-nil, append_assoc
+from std.Path use refl, subst, sym, ◌≡◌, ◌∙◌
+
+abbrev pub Recomputed : matrix-Sparse → bidiagonal-SingularTriplet → Type 0
+Recomputed m t =
+  (option_fits t.value ≡ true)
+  × (t.left_residual ≡ length_of (advanced (image_of m t.right) (minus nought t.value) t.left))
+  × (t.right_residual ≡ length_of (advanced (product_back m t.left) (minus nought t.value) t.right))
+  × (is_finite t.left_residual ≡ true)
+  × (is_finite t.right_residual ≡ true)
+
+through : {A B : Type 0} (x : Result A matrix-Error) (f : A → Result B matrix-Error) (out : B)
+  → gk_then x f ≡ Ok out → (v : A) × (x ≡ Ok v) × (f v ≡ Ok out)
+through (Err _) f out ok = absurd (grind only ok)
+through (Ok v) f out ok = (v, refl, ok)
+
+pub checked-direct : (m : matrix-Sparse) (s : Float) (left right : GkVector) (t : bidiagonal-SingularTriplet)
+  → singular_triplet m s left right ≡ Ok t → (t.value ≡ s) × Recomputed m t
+checked-direct m s left right t ok =
+  let valid : option_fits s ≡ true = grind only ok in
+  let a = through (gk_unit left) (λ u. gk_then (gk_unit right) (gk_check m s u)) t (grind only ok) in
+  let u = a.0 in
+  let b = through (gk_unit right) (gk_check m s u) t a.2 in
+  let v = b.0 in
+  let make : Float → Float → bidiagonal-SingularTriplet = λ x y.
+    record { value = s; left = u; right = v; left_residual = x; right_residual = y; } in
+  let first = gk_residual (image_of m v) s u in
+  let second = gk_residual (product_back m u) s v in
+  let x = through first (λ r. gk_then second (λ q. Ok (make r q))) t b.2 in
+  let y = through second (λ q. Ok (make x.0 q)) t x.2 in
+  let made = y.2 in
+  let left-ok = x.1 in
+  let right-ok = y.1 in
+  let same : make x.0 y.0 ≡ t = grind only made in
+  subst (λ item. (item.value ≡ s) × Recomputed m item) same
+    (refl, (valid, grind only left-ok, grind only right-ok, grind only left-ok, grind only right-ok))
+
+abbrev pub CheckedOrder : matrix-Sparse → Float → List bidiagonal-SingularTriplet → Type 0
+CheckedOrder m upper [] = ⊤
+CheckedOrder m upper (t ∷ ts) = (lt upper t.value ≡ false) × Recomputed m t × CheckedOrder m t.value ts
+
+lifted : (m : matrix-Sparse) (b : bidiagonal-Bidiagonal) (inputs : List GkCandidate) (upper : Float) (done out : List bidiagonal-SingularTriplet)
+  → gk_lift m b inputs upper done ≡ Ok out
+  → (rest : List bidiagonal-SingularTriplet) × (out ≡ done ++ rest) × CheckedOrder m upper rest
+lifted m b [] upper done out ok = ([], (grind only ok) ∙ sym (append-nil done), tt)
+lifted m b (c ∷ cs) upper done out ok =
+  let u = combined b.left c.1 (blank (length m.ends)) in
+  let v = combined b.right c.2 (blank m.width) in
+  let next = through (singular_triplet m c.0 u v) (λ t. gk_lift m b cs c.0 (done ++ [ t ])) out (grind only ok) in
+  let t = next.0 in
+  let after = lifted m b cs c.0 (done ++ [ t ]) out next.2 in
+  let direct = checked-direct m c.0 u v t next.1 in
+  let ordered : lt upper c.0 ≡ false = grind only ok in
+  (t ∷ after.0, after.1 ∙ append_assoc done [ t ] after.0,
+    (subst (λ s. lt upper s ≡ false) (sym direct.0) ordered,
+     direct.1, subst (λ s. CheckedOrder m s after.0) (sym direct.0) after.2))
+
+pub checked-batch : (m : matrix-Sparse) (b : bidiagonal-Bidiagonal) (inputs : List GkCandidate) (out : List bidiagonal-SingularTriplet)
+  → lift_singular_triplets m b inputs ≡ Ok out → CheckedOrder m gk_upper out
+checked-batch m b inputs out ok =
+  let found = lifted m b inputs gk_upper [] out (grind only ok) in
+  subst (CheckedOrder m gk_upper) (sym found.1) found.2

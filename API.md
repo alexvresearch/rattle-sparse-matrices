@@ -312,6 +312,51 @@ gives `Singular`. One that is infinite or NaN, or too small to divide by, gives
 The error is small enough when it is at most `tolerance` times what it was for
 a solution of zeros.
 
+## Check singular triplets
+
+Use `a.bidiagonalize(start, steps, cutoff)` to build a small upper bidiagonal
+projection of a rectangular matrix. Supply a nonzero right vector of length
+`a.cols()`, a step count from one through the smaller dimension and a finite
+nonnegative absolute cutoff. Each step uses a sparse product and, if the
+left direction survives, a transpose product. Both directions undergo two
+passes of reorthogonalization against their respective earlier columns.
+
+For a result `b`, the projected matrix has `b.left.len()` rows and
+`b.right.len()` columns. Set entry `(i, i)` to `b.diagonal[i]` and entry
+`(i, i + 1)` to `b.superdiagonal[i]` wherever those coefficients exist.
+Other entries are zero. The two bases store **columns**, one vector per entry.
+
+| `b.stop` | Meaning | Projected shape |
+| --- | --- | --- |
+| `Steps` | Used the budget and retained the final right vector | k × (k + 1) |
+| `LeftBreakdown` | Next left norm was at most the cutoff | k × (k + 1), possibly 0 × 1 |
+| `RightBreakdown` | Next right norm was at most the cutoff | k × k |
+
+Here k is the number of accepted diagonal entries. Skip the projected solve
+when k is zero. A breakdown can reflect the start vector or cutoff and does
+not determine the rank.
+
+The [projected SVD example](examples/projected/README.md) uses Linear Algebra
+on that small matrix. Pass the resulting `(value, left coefficients, right
+coefficients)` tuples to `a.lift_singular_triplets(&b, candidates)` in
+nonincreasing value order. Equal values are allowed. The coefficient lengths
+must match the two basis counts. An empty list checks the basis dimensions
+and returns no triplets. Only actual candidates trigger numerical checks.
+To check vectors already in the original coordinates, use
+`a.singular_triplet(value, left, right)`.
+
+Both calls normalize the two directions independently and return each
+proposed value σ with vectors u and v and the computed Euclidean norms
+`left_residual = ‖Av − σu‖₂` and `right_residual = ‖Aᵀu − σv‖₂`. Compare
+both against your tolerance. Even exact zero residuals can describe an
+interior singular value when the start misses an extreme direction.
+There is no smallest-mode selection or convergence certificate.
+
+Dimension mismatches give `Shape`. Invalid step counts, cutoffs, singular
+values (negative or nonfinite), and increasing values give `Option`.
+Normalizing a zero vector gives `Singular`. Nonfinite vectors, matrix
+entries or measured norms give `NonFinite`.
+
 ## Errors
 
 | Error | Reason |

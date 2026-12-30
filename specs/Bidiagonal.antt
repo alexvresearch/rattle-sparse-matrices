@@ -1,0 +1,134 @@
+-- Right-starting Golub–Kahan reduction in the arithmetic of the implementation.
+from Prim.Native.Nat use ℕ, zero, suc
+from Rattle.core.specs.Numbers.F64.Plain use is_finite
+from Rattle.sparse.specs.Numbers use minus, nought
+from Rattle.sparse.specs.Solving use advanced, blank, finite, option_fits
+from Rattle.sparse.specs.Reports use largest_from, shrunk, length_of, image_of, product_back, straight, combined
+from Rattle.sparse.specs.Vectors use all_finite
+from Rattle.sparse.types use matrix-Error, matrix-Sparse, bidiagonal-Bidiagonal, bidiagonal-BidiagonalStop, bidiagonal-SingularTriplet, bidiagonal-Sweep, bidiagonal-Progress
+from RattleGenerated.Prelude use Err, Ok, Result
+from RattleIeee.Compare use lt, le, eq
+from RattleIeee.Float use Float, binary64
+from RattleIeee.Bits use of_bits
+from native.Bool use eqb, ltb
+from native.List use length
+from std.Bool use Bool, false, true, cond, not, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌, ◌++◌
+
+abbrev pub GkVector : Type 0
+GkVector = List Float
+
+abbrev pub gk_then : {A B : Type 0} → Result A matrix-Error → (A → Result B matrix-Error) → Result B matrix-Error
+gk_then (Err e) next = Err e
+gk_then (Ok x) next = next x
+
+abbrev pub gk_unit : GkVector → Result GkVector matrix-Error
+gk_unit items =
+  let most = largest_from items nought in
+  let scaled = shrunk items most in
+  cond (finite items)
+    (cond (eq most nought) (Err matrix-Error.Singular) (Ok (shrunk scaled (length_of scaled))))
+    (Err matrix-Error.NonFinite)
+
+abbrev pub gk_measured : GkVector → Result Float matrix-Error
+gk_measured items = cond (finite items && is_finite (length_of items)) (Ok (length_of items)) (Err matrix-Error.NonFinite)
+
+abbrev pub gk_remainder : GkVector → Float → GkVector → List GkVector → GkVector
+gk_remainder image by previous basis =
+  let raw = advanced image (minus nought by) previous in
+  (straight basis (straight basis raw).1).1
+
+abbrev pub gk_initial : ℕ → GkVector → bidiagonal-Sweep
+gk_initial rows direction = record {
+  basis = record { left = []; right = [ direction ]; diagonal = []; superdiagonal = []; stop = bidiagonal-BidiagonalStop.Steps; };
+  direction = direction; previous = blank rows; beta = nought;
+}
+
+abbrev pub gk_successor : bidiagonal-Bidiagonal → Float → GkVector → Float → GkVector → bidiagonal-Sweep
+gk_successor b alpha u beta v = record {
+  basis = record {
+    left = b.left ++ [ u ]; right = b.right ++ [ v ];
+    diagonal = b.diagonal ++ [ alpha ]; superdiagonal = b.superdiagonal ++ [ beta ];
+    stop = b.stop;
+  };
+  direction = v; previous = u; beta = beta;
+}
+
+abbrev pub gk_step : matrix-Sparse → bidiagonal-Sweep → Float → Result bidiagonal-Progress matrix-Error
+gk_step m state cutoff =
+  let b = state.basis in
+  let left = gk_remainder (image_of m state.direction) state.beta state.previous b.left in
+  gk_then (gk_measured left) (λ alpha.
+    cond (le alpha cutoff)
+      (Ok (bidiagonal-Progress.Done (record {
+        left = b.left; right = b.right; diagonal = b.diagonal;
+        superdiagonal = b.superdiagonal; stop = bidiagonal-BidiagonalStop.LeftBreakdown;
+      })))
+      (gk_then (gk_unit left) (λ u.
+        let right = gk_remainder (product_back m u) alpha state.direction b.right in
+        gk_then (gk_measured right) (λ beta.
+          cond (le beta cutoff)
+            (Ok (bidiagonal-Progress.Done (record {
+              left = b.left ++ [ u ]; right = b.right; diagonal = b.diagonal ++ [ alpha ];
+              superdiagonal = b.superdiagonal; stop = bidiagonal-BidiagonalStop.RightBreakdown;
+            })))
+            (gk_then (gk_unit right) (λ v. Ok (bidiagonal-Progress.More (gk_successor b alpha u beta v))))))))
+
+abbrev pub gk_continue : (bidiagonal-Sweep → Result bidiagonal-Bidiagonal matrix-Error) → Result bidiagonal-Progress matrix-Error → Result bidiagonal-Bidiagonal matrix-Error
+gk_continue next (Err e) = Err e
+gk_continue next (Ok (bidiagonal-Progress.Done b)) = Ok b
+gk_continue next (Ok (bidiagonal-Progress.More state)) = next state
+
+abbrev pub gk_rounds : matrix-Sparse → Float → ℕ → bidiagonal-Sweep → Result bidiagonal-Bidiagonal matrix-Error
+gk_rounds m cutoff zero state = Ok state.basis
+gk_rounds m cutoff (suc left) state = gk_continue (gk_rounds m cutoff left) (gk_step m state cutoff)
+
+abbrev pub gk_project : matrix-Sparse → GkVector → ℕ → Float → Result bidiagonal-Bidiagonal matrix-Error
+gk_project m direction steps cutoff = gk_rounds m cutoff steps (gk_initial (length m.ends) direction)
+
+abbrev pub bidiagonalize : matrix-Sparse → GkVector → ℕ → Float → Result bidiagonal-Bidiagonal matrix-Error
+bidiagonalize m start steps cutoff =
+  cond (not (eqb (length start) m.width)) (Err matrix-Error.Shape) (
+  cond (eqb steps 0 || ltb (length m.ends) steps || ltb m.width steps || not (option_fits cutoff)) (Err matrix-Error.Option) (
+  cond (all_finite m.entries) (gk_then (gk_unit start) (λ v. gk_project m v steps cutoff)) (Err matrix-Error.NonFinite)))
+
+abbrev pub gk_residual : GkVector → Float → GkVector → Result Float matrix-Error
+gk_residual image value vector = gk_measured (advanced image (minus nought value) vector)
+
+abbrev pub gk_check : matrix-Sparse → Float → GkVector → GkVector → Result bidiagonal-SingularTriplet matrix-Error
+gk_check m value u v =
+  gk_then (gk_residual (image_of m v) value u) (λ a.
+  gk_then (gk_residual (product_back m u) value v) (λ b.
+  Ok (record { value = value; left = u; right = v; left_residual = a; right_residual = b; })))
+
+abbrev pub singular_triplet : matrix-Sparse → Float → GkVector → GkVector → Result bidiagonal-SingularTriplet matrix-Error
+singular_triplet m value left right =
+  cond (not (eqb (length left) (length m.ends)) || not (eqb (length right) m.width)) (Err matrix-Error.Shape) (
+  cond (not (option_fits value)) (Err matrix-Error.Option) (
+  cond (all_finite m.entries)
+    (gk_then (gk_unit left) (λ u. gk_then (gk_unit right) (gk_check m value u)))
+    (Err matrix-Error.NonFinite)))
+
+abbrev pub gk_fits : List GkVector → ℕ → Bool
+gk_fits [] size = true
+gk_fits (v ∷ vs) size = eqb (length v) size && gk_fits vs size
+
+abbrev pub GkCandidate : Type 0
+GkCandidate = Float × GkVector × GkVector
+
+abbrev pub gk_lift : matrix-Sparse → bidiagonal-Bidiagonal → List GkCandidate → Float → List bidiagonal-SingularTriplet → Result (List bidiagonal-SingularTriplet) matrix-Error
+gk_lift m b [] upper done = Ok done
+gk_lift m b (c ∷ cs) upper done =
+  let u = combined b.left c.1 (blank (length m.ends)) in
+  let v = combined b.right c.2 (blank m.width) in
+  cond (not (eqb (length c.1) (length b.left)) || not (eqb (length c.2) (length b.right))) (Err matrix-Error.Shape) (
+  cond (lt upper c.0) (Err matrix-Error.Option) (
+  gk_then (singular_triplet m c.0 u v) (λ t. gk_lift m b cs c.0 (done ++ [ t ]))))
+
+abbrev pub gk_upper : Float
+gk_upper = of_bits binary64 9218868437227405312
+
+abbrev pub lift_singular_triplets : matrix-Sparse → bidiagonal-Bidiagonal → List GkCandidate → Result (List bidiagonal-SingularTriplet) matrix-Error
+lift_singular_triplets m b cs =
+  cond (not (gk_fits b.left (length m.ends)) || not (gk_fits b.right m.width)) (Err matrix-Error.Shape)
+    (gk_lift m b cs gk_upper [])

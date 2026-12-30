@@ -185,10 +185,45 @@ fn squares() {
     }
 }
 
+/// Close to a center instead of to zero.
+fn around() {
+    let stop = Stopping { relative: 1e-13, absolute: 0.0, rounds: 3000 };
+    let one = Sparse::identity(1);
+    assert_eq!(one.least_squares_report(&[2.0], 1.0, Some(&[4.0]), None, stop).unwrap().values, vec![1.0]);
+    assert_eq!(one.least_squares_around(&[2.0], 1.0, &[4.0], None, None, stop).unwrap().values, vec![3.0]);
+    let mut dice = Dice { seed: 11 };
+    let mut items = Vec::new();
+    for i in 0..60usize { for _ in 0..3 { items.push((i, dice.next(25), dice.number())); } }
+    let matrix = Sparse::from_triplets(60, 25, &items).unwrap();
+    let right = right_side(60);
+    let center: Vec<f64> = (0..25).map(|i| i as f64 * 0.5 - 3.0).collect();
+    // Move the center to zero, solve, and move it back.
+    let image = matrix.apply(&center).unwrap();
+    let moved: Vec<f64> = (0..60).map(|i| right[i] - image[i]).collect();
+    let scaling = matrix.least_squares_scaling(0.7).unwrap();
+    let there = matrix.least_squares_report(&moved, 0.7, None, None, stop).unwrap();
+    for help in [None, Some(&scaling)] {
+        for start in [None, Some(&[0.0f64; 25][..])] {
+            let here = matrix.least_squares_around(&right, 0.7, &center, start, help, stop).unwrap();
+            assert_eq!(here.reason, Reason::Settled);
+            for i in 0..25 { assert!((here.values[i] - center[i] - there.values[i]).abs() < 1e-9); }
+        }
+    }
+    // A center of zero is the other solver.
+    let zero = [0.0f64; 25];
+    let plain = matrix.least_squares_report(&right, 0.7, None, None, stop).unwrap();
+    let same = matrix.least_squares_around(&right, 0.7, &zero, None, None, stop).unwrap();
+    for i in 0..25 { assert!((plain.values[i] - same.values[i]).abs() < 1e-12); }
+    assert_eq!(matrix.least_squares_around(&right, 0.7, &zero[1..], None, None, stop), Err(Error::Shape));
+    assert_eq!(matrix.least_squares_around(&right, -0.7, &zero, None, None, stop), Err(Error::Option));
+    assert_eq!(one.least_squares_around(&[2.0], 1.0, &[f64::NAN], None, None, stop), Err(Error::NonFinite));
+}
+
 fn main() {
     rounds();
     sizes(); println!("sizes fine");
     hopeless(); println!("limits fine");
     squares();
+    around(); println!("centers fine");
     println!("every report is honest");
 }

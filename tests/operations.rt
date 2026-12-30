@@ -187,6 +187,10 @@ fn scipy_indices() {
     let mut coo = TripletBuilder::new(3, 5, 3);
     coo.push_chunk(&[(0, 3, 2.0)]).unwrap();
     coo.push_chunk(&[(0, 1, -0.0), (2, 0, -3.0)]).unwrap();
+    let raw = coo.items().len();
+    assert_eq!((raw, coo.items()[raw - 1]), (coo.len(), (2, 0, -3.0)));
+    let early = coo.build();
+    assert_eq!((early.to_csc(), coo.len()), (large.to_csc(), raw));
     assert_eq!(coo.finish().to_csc(), large.to_csc());
     assert_eq!(built.values()[0].to_bits(), (-0.0f64).to_bits());
     let columns = small.to_csc();

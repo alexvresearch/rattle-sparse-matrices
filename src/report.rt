@@ -67,6 +67,8 @@ pub enum Preconditioner<'a> {
 enum System<'a> {
     Square(&'a Sparse),
     Normal(&'a Sparse, f64),
+    /// The same, with the penalty on the distance from these values.
+    Around(&'a Sparse, f64, &'a [f64]),
 }
 
 #[derive(Clone, Copy, Drop)]
@@ -160,7 +162,7 @@ impl<'a> System<'a> {
     fn width(&self) -> usize
         ensures { result ≡ specs.system_width self.now }
     {
-        match self { System::Square(matrix) => matrix.cols(), System::Normal(matrix, _) => matrix.cols() }
+        match self { System::Square(matrix) => matrix.cols(), System::Normal(matrix, _) => matrix.cols(), System::Around(matrix, _, _) => matrix.cols() }
     }
 
     fn image(&self, way: &[f64]) -> Vec<f64>
@@ -169,6 +171,7 @@ impl<'a> System<'a> {
         match self {
             System::Square(matrix) => product(matrix, way),
             System::Normal(matrix, penalty) => advanced(&product_back(matrix, &product(matrix, way)), *penalty, way),
+            System::Around(matrix, penalty, _) => advanced(&product_back(matrix, &product(matrix, way)), *penalty, way),
         }
     }
 
@@ -180,6 +183,8 @@ impl<'a> System<'a> {
             System::Square(matrix) => advanced(right, -1.0, &product(matrix, values)),
             System::Normal(matrix, penalty) =>
                 advanced(&product_back(matrix, &advanced(right, -1.0, &product(matrix, values))), minus(0.0, *penalty), values),
+            System::Around(matrix, penalty, center) =>
+                advanced(&product_back(matrix, &advanced(right, -1.0, &product(matrix, values))), minus(0.0, *penalty), &advanced(values, -1.0, center)),
         }
     }
 
@@ -187,7 +192,11 @@ impl<'a> System<'a> {
     fn whole(&self, right: &[f64]) -> Vec<f64>
         ensures { result ≡ specs.system_whole self.now right.now }
     {
-        match self { System::Square(_) => copied(right), System::Normal(matrix, _) => product_back(matrix, right) }
+        match self {
+            System::Square(_) => copied(right),
+            System::Normal(matrix, _) => product_back(matrix, right),
+            System::Around(matrix, penalty, center) => advanced(&product_back(matrix, right), *penalty, center),
+        }
     }
 }
 
@@ -597,5 +606,19 @@ impl Sparse {
         if !fits(penalty) { return Err(Error::Option); }
         let help = positive_help(scaling)?;
         solved(System::Normal(self, penalty), help, Method::Positive, self.rows(), right, start, stopping)
+    }
+
+    /// The least sum of squared differences plus `penalty` times the squared
+    /// distance from `center`. Without a `start` the values start there too.
+    pub fn least_squares_around(&self, right: &[f64], penalty: f64, center: &[f64], start: Option<&[f64]>, scaling: Option<&Scaling>, stopping: Stopping) -> Result<Report, Error>
+        ensures same { result ≡ specs.ls_around self right.now penalty center start scaling stopping }
+        ensures honest { specs.Honest (specs.centered_system self penalty center) right.now stopping result }
+    {
+        if center.len() != self.cols() { return Err(Error::Shape); }
+        if !fits(penalty) { return Err(Error::Option); }
+        if !all_finite(center) { return Err(Error::NonFinite); }
+        let help = positive_help(scaling)?;
+        let first = match start { Some(values) => values, None => center };
+        solved(System::Around(self, penalty, center), help, Method::Positive, self.rows(), right, Some(first), stopping)
     }
 }

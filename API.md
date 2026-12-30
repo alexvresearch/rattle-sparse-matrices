@@ -34,6 +34,8 @@ Import `sparse::TripletBuilder` for [unsorted chunks](docs/README.md#collect-uns
 | `TripletBuilder::new(rows, cols, limit)` | An empty builder with a fixed shape and a maximum total number of input triplets. |
 | `push_chunk(items)` | Append a slice of `(row, column, value)` triples and return the new total. A count overflow or excess gives `Error::Shape` before any out-of-bounds coordinate gives `Error::Index`. Either error leaves the builder unchanged. |
 | `len()` | Number of accepted triplets, including duplicates and zeros. |
+| `items()` | The accepted triplets as they came, with every duplicate and zero. |
+| `build()` | The `Sparse` matrix so far, as `finish()` makes it. The builder stays and takes more. |
 | `finish()` | Consume the builder and return the `Sparse` matrix for the concatenated chunks, adding duplicate values in arrival order. |
 
 `TripletBuilder::within(rows, cols, bytes)` takes a [budget in bytes](docs/README.md#sizes-in-bytes)
@@ -196,6 +198,7 @@ in the order of the matrix. The error is a `FillError`:
 | `bicgstab_report(right, start, help, stopping)` | Any square matrix. It can break down. |
 | `gmres(right, start, help, width, stopping)` | Any square matrix. It keeps up to `width` vectors, then starts again. |
 | `least_squares_report(right, penalty, start, scaling, stopping)` | A matrix of any shape. The error is that of the gradient. |
+| [`least_squares_around(right, penalty, center, start, scaling, stopping)`](docs/README.md#a-penalty-around-earlier-values) | The same, with the penalty on the distance from `center`. Here a `start` of `None` is the center. |
 
 `start` is an `Option<&[f64]>`, and `None` stands for zeros. `help` is a
 `Preconditioner`: `None`, `Scaling(&scaling)` or `Incomplete(&factors)`. For conjugate

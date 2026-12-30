@@ -212,6 +212,13 @@ impl TripletBuilder {
         self.items.len()
     }
 
+    /// The triplets as they came, with every duplicate and zero.
+    pub fn items(&self) -> &[(usize, usize, f64)]
+        ensures { result.now ≡ self.now.items }
+    {
+        &self.items
+    }
+
     /// Accept a whole chunk or leave the builder unchanged. Return the new total.
     pub fn push_chunk(&mut self, chunk: &[(usize, usize, f64)]) -> Result<usize, Error>
         ensures status { result ≡ specs.chunk_result self.old chunk.now }
@@ -233,6 +240,13 @@ impl TripletBuilder {
         ensures order { self.new.items ≡ self.old.items ++ chunk.now }
     {
         collect_chunk(chunk, &mut self.items);
+    }
+
+    /// The matrix of the triplets so far. The builder can take more afterwards.
+    pub fn build(&self) -> Sparse
+        ensures { specs.Is self.now.rows self.now.cols (λ i. specs.added self.now.cols i self.now.items) result }
+    {
+        Sparse::assemble(self.rows, self.cols, &self.items)
     }
 
     /// Add duplicates once, in the same order as a single from_triplets call.

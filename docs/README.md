@@ -280,6 +280,9 @@ invalid coordinate gives `Error::Index`. Neither error accepts any part
 of the chunk. The [sales and returns example](../examples/returns.rt)
 corrects a store number and retries the entire batch.
 
+`items()` shows the raw triplets, and `build()` gives the matrix so far while the
+builder goes on. Repeated cells stay apart until then, as in SciPy's COO arrays.
+
 Call `finish()` to consume the builder and create a `Sparse`. The result
 matches a single `Sparse::from_triplets` call with all accepted chunks in
 sequence. Duplicate sums follow that sequence even when rounding matters.
@@ -575,6 +578,21 @@ of `None` to start from values that you already have.
 | Symmetric, all eigenvalues positive | `conjugate_gradients_report` |
 | Any square matrix | `bicgstab_report`, or `gmres` if that breaks down |
 | Any shape | `least_squares_report` |
+
+### A penalty around earlier values
+
+`least_squares_report` keeps the values near zero, whatever `start` is. To keep them
+near values that you already have, name those as the center:
+
+```rust
+let one = Sparse::identity(1);
+let near_zero = one.least_squares_report(&[2.0], 1.0, Some(&[4.0]), None, stopping).unwrap();
+let near_four = one.least_squares_around(&[2.0], 1.0, &[4.0], None, None, stopping).unwrap();
+assert_eq!((near_zero.values[0], near_four.values[0]), (1.0, 3.0));
+```
+
+SciPy's `lsqr(a, b, damp=d, x0=x0)` is `least_squares_around(b, d * d, x0, …)`: it squares
+`damp`, and `x0` is both the start and the center.
 
 `gmres` keeps up to `width` vectors, 30 in the example. More of them need more
 memory and mostly fewer rounds.

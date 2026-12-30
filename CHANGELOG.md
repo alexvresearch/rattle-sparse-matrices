@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `least_squares_around` puts the penalty on the distance from values that you choose, as SciPy's
+  `lsqr` does with `damp` and `x0`. `least_squares_report` keeps it on the distance from zero.
+- `TripletBuilder` shows its raw triplets with `items()`, and `build()` makes the matrix so far without
+  using the builder up.
+
 ## 0.3.0
 
 - Take a matrix apart with its columns in [another order](docs/README.md#smaller-factors),

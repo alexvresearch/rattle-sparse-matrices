@@ -109,3 +109,13 @@ report-impl-Sparse-least_squares_report-returns-clause-honest known =
   let good = solved-honest system known.in_ok-help.field-0 report-Method.Positive (length self.now.ends) right (specs.started system known.args.start) known.args.stopping in
   let same = known.solved.ensures.same in
   subst (specs.Honest system right known.args.stopping) (sym (grind (auto, same))) good
+
+pub report-impl-Sparse-least_squares_around-returns-clause-honest : needs.report-impl-Sparse-least_squares_around-returns-clause-honest-goal
+report-impl-Sparse-least_squares_around-returns-clause-honest known =
+  let self = known.args.self in
+  let system = specs.centered_system self known.args.penalty known.args.center in
+  let right = known.args.right.now in
+  let start = specs.first_or known.args.center known.args.start in
+  let good = solved-honest system known.in_ok-help.field-0 report-Method.Positive (length self.now.ends) right start.now known.args.stopping in
+  let same = known.solved.ensures.same in
+  subst (specs.Honest system right known.args.stopping) (sym (grind (auto, same))) good

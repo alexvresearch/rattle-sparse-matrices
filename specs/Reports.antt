@@ -46,20 +46,25 @@ product_back matrix values = cond (eqb (length matrix.ends) (length values)) (ap
 abbrev pub system_width : report-System → ℕ
 system_width (report-System.Square matrix) = matrix.now.width
 system_width (report-System.Normal matrix penalty) = matrix.now.width
+system_width (report-System.Around matrix penalty center) = matrix.now.width
 
 abbrev pub system_image : report-System → List Float → List Float
 system_image (report-System.Square matrix) way = image_of matrix.now way
 system_image (report-System.Normal matrix penalty) way = advanced (product_back matrix.now (image_of matrix.now way)) penalty way
+system_image (report-System.Around matrix penalty center) way = advanced (product_back matrix.now (image_of matrix.now way)) penalty way
 
 -- The right side less the products, or the gradient of the least squares.
 abbrev pub system_error : report-System → List Float → List Float → List Float
 system_error (report-System.Square matrix) right values = advanced right minus_one (image_of matrix.now values)
 system_error (report-System.Normal matrix penalty) right values =
   advanced (product_back matrix.now (advanced right minus_one (image_of matrix.now values))) (minus nought penalty) values
+system_error (report-System.Around matrix penalty center) right values =
+  advanced (product_back matrix.now (advanced right minus_one (image_of matrix.now values))) (minus nought penalty) (advanced values minus_one center.now)
 
 abbrev pub system_whole : report-System → List Float → List Float
 system_whole (report-System.Square matrix) right = right
 system_whole (report-System.Normal matrix penalty) right = product_back matrix.now right
+system_whole (report-System.Around matrix penalty center) right = advanced (product_back matrix.now right) penalty center.now
 
 abbrev pub help_fits : report-Preconditioner → ℕ → Bool
 help_fits report-Preconditioner.None size = true
@@ -438,6 +443,24 @@ ls_report matrix right penalty start scaling stopping =
   cond (option_fits penalty)
     (helped_by (positive_help scaling) (λ help. solved (normal_system matrix penalty) help report-Method.Positive (length matrix.now.ends) right start stopping))
     (Err matrix-Error.Option)
+
+-- The penalty is on the distance from a center, which is also the usual start.
+abbrev pub centered_system : RefValue matrix-Sparse → Float → RefValue (List Float) → report-System
+centered_system matrix penalty center = report-System.Around matrix penalty center
+
+abbrev pub first_or : RefValue (List Float) → Option (RefValue (List Float)) → RefValue (List Float)
+first_or center None = center
+first_or center (Some values) = values
+
+abbrev pub ls_around : RefValue matrix-Sparse → List Float → Float → RefValue (List Float) → Option (RefValue (List Float)) → Option (RefValue scaling-Scaling) → report-Stopping → Reporting
+ls_around matrix right penalty center start scaling stopping =
+  cond (eqb (length center.now) matrix.now.width)
+    (cond (option_fits penalty)
+      (cond (finite center.now)
+        (helped_by (positive_help scaling) (λ help. solved (centered_system matrix penalty center) help report-Method.Positive (length matrix.now.ends) right (Some (first_or center start)) stopping))
+        (Err matrix-Error.NonFinite))
+      (Err matrix-Error.Option))
+    (Err matrix-Error.Shape)
 
 -- ---- What a report promises
 

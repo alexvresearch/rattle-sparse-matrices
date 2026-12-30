@@ -125,7 +125,7 @@ fn largest(items: &[f64]) -> f64
 }
 
 /// Each number divided by the same one.
-fn shrunk(items: &[f64], by: f64) -> Vec<f64>
+pub(crate) fn shrunk(items: &[f64], by: f64) -> Vec<f64>
     ensures { result ≡ specs.shrunk items.now by }
 {
     let mut output = Vec::with_capacity(items.len());
@@ -134,7 +134,7 @@ fn shrunk(items: &[f64], by: f64) -> Vec<f64>
 }
 
 /// The root of the sum of the squares, also where the squares don't fit.
-fn length_of(items: &[f64]) -> f64
+pub(crate) fn length_of(items: &[f64]) -> f64
     ensures { result ≡ specs.length_of items.now }
 {
     let most = largest(items);
@@ -144,7 +144,7 @@ fn length_of(items: &[f64]) -> f64
 }
 
 /// The product, or an empty list if the size is wrong.
-fn product(matrix: &Sparse, values: &[f64]) -> Vec<f64>
+pub(crate) fn product(matrix: &Sparse, values: &[f64]) -> Vec<f64>
     ensures { result ≡ specs.image_of matrix.now values.now }
 {
     match matrix.apply(values) { Ok(output) => output, Err(_) => Vec::new() }
@@ -304,7 +304,7 @@ fn walk(system: &System<'_>, help: &Preconditioner<'_>, positive: bool, residual
 // ---- GMRES
 
 /// Take from a vector its part along each of the others. Also say how long those are.
-fn straightened(basis: &[Vec<f64>], start: &[f64]) -> (Vec<f64>, Vec<f64>)
+pub(crate) fn straightened(basis: &[Vec<f64>], start: &[f64]) -> (Vec<f64>, Vec<f64>)
     ensures { result ≡ specs.straight basis.now start.now }
 {
     let mut parts = Vec::with_capacity(basis.len());
@@ -354,7 +354,7 @@ fn untangled(columns: &[(Vec<f64>, f64)], sides: &[f64]) -> Vec<f64>
 }
 
 /// The sum of the vectors, each times its weight.
-fn mixed(basis: &[Vec<f64>], weights: &[f64], size: usize) -> Vec<f64>
+pub(crate) fn mixed(basis: &[Vec<f64>], weights: &[f64], size: usize) -> Vec<f64>
     ensures { result ≡ specs.combined basis.now weights.now (specs.blank size) }
 {
     let mut output = blank(size);

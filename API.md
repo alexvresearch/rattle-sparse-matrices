@@ -228,6 +228,54 @@ isn't above zero gives `Error::Indefinite`.
 An infinite or NaN number in `right` or `start` gives `Error::NonFinite`. So do ones
 that are so large that the first error doesn't fit.
 
+### Symmetric eigenpairs
+
+`matrix.lanczos(&start, ask)` returns `Result<Spectrum, Error>`. The matrix
+must be real, finite, square and exactly symmetric. A stored zero can match a
+missing entry. Pass a finite, nonzero starting vector with one cell per column.
+For very small or very large entries, first divide by the largest absolute
+entry. When every nonzero entry is subnormal, rounding the starting norm
+can leave the first vector off unit length and distort the eigenvalue. Check the residual
+against your tolerance.
+For a worked example, run `./run examples/lanczos.rt` to find two slow modes
+of a [chain with fixed ends](examples/lanczos.rt).
+
+| `Lanczos` | Meaning |
+| --- | --- |
+| `count` | Requested number of pairs, from one through the matrix order. |
+| `rounds` | Maximum basis size, also from one through the order. A smaller budget than `count` allows partial results. |
+| `largest` | Use `true` for descending eigenvalues and `false` for ascending. The comparison uses signed values. |
+| `tolerance` | Finite, nonnegative absolute tolerance for each residual. |
+
+The method builds a single Krylov basis. At each step it subtracts the previous
+and current directions, then makes two full modified Gram–Schmidt passes over
+the basis. A remaining norm at most `1e-15` times the norm of the current
+matrix product ends basis growth. The projection uses cyclic Jacobi rotations
+with a limit of 64 sweeps. With order `n` and basis size `m`, expect storage
+proportional to `n m + m²`. Choose a modest budget on large inputs.
+
+`Spectrum.rounds` counts basis vectors. Each `Eigenpair` in `Spectrum.pairs`
+gives the projected `value`, a normalized lifted `vector`, and the computed
+`residual` from the original matrix, `‖A vector − value vector‖₂`. Convergence
+is checked after projection. Inspect `Spectrum.reason` before using the pairs.
+
+| Reason | Interpretation |
+| --- | --- |
+| `Settled` | All requested pairs are present and their residuals meet the tolerance. |
+| `Rounds` | The budget ran out with too few pairs or a residual above tolerance. |
+| `Stalled` | The recurrence exhausted a smaller subspace. Even a zero residual can belong to the wrong end of the full spectrum. |
+| `Breakdown` | The projected solve failed. The pair list is empty. |
+
+A single seed can miss an eigenspace, and a repeated eigenvalue can yield
+only one direction. Try another seed or a larger budget when needed. Small
+residuals alone do not certify global ordering or multiplicity.
+
+`Error::Shape` covers a rectangular input or wrong start length.
+`Error::Option` covers invalid settings and a zero start. A missing or unequal
+mirror entry gives `Error::Indefinite`. Negative eigenvalues are allowed.
+`Error::NonFinite` covers nonfinite input data, overflow during basis growth
+or failure to normalize and check a lifted vector.
+
 ### Incomplete factors
 
 | Call | Result |

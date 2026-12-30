@@ -20,6 +20,7 @@
 - **Arithmetic**: sums, products, transposes, scaling, and sums of rows and columns
 - **Selecting and joining** rows and columns, and changing single cells
 - **Files and arrays**: Matrix Market, CSR, CSC, COO, BSR and DIA
+- **Symmetric eigenpairs** with [bounded Lanczos and direct residual checks](API.md#symmetric-eigenpairs)
 - **Direct solving** by elimination with row swaps, for one or many right sides, with
   a [column order](docs/README.md#smaller-factors) that keeps the factors smaller
 - **Solving in rounds** with conjugate gradients, BiCGSTAB or GMRES, with

@@ -1,0 +1,141 @@
+-- One bounded projection and a separate residual check in the original space.
+from Prim.Native.Nat use ℕ, suc, zero
+from Rattle.core.specs.Numbers.F64.Plain use is_finite
+from Rattle.sparse.specs.Numbers use minus, nought, times
+from Rattle.sparse.specs.Reports use combined, image_of, length_of, rounding, shrunk, straight
+from Rattle.sparse.specs.Ritz use ritz
+from Rattle.sparse.specs.Rows use Row, row
+from Rattle.sparse.specs.Solving use advanced, blank, finite, inner, option_fits
+from Rattle.sparse.specs.Vectors use all_finite, cell_at, lesser
+from Rattle.sparse.types use lanczos-Eigenpair, lanczos-Krylov, lanczos-Lanczos, lanczos-Spectrum, matrix-Error, matrix-Sparse, report-Reason
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
+from RattleIeee.Compare use eq, le, lt
+from RattleIeee.Float use Float
+from native.Bool use eqb, ltb
+from native.List use length
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+
+abbrev pub mirrors : Float → Option Float → Bool
+mirrors value None = false
+mirrors value (Some other) = eq other value
+
+abbrev pub reflected : matrix-Sparse → ℕ → Row → Bool
+reflected matrix i [] = true
+reflected matrix i (entry ∷ rest) =
+  mirrors entry.1 (cell_at matrix entry.0 i) && reflected matrix i rest
+
+abbrev pub mirrored : matrix-Sparse → ℕ → Bool
+mirrored matrix zero = true
+mirrored matrix (suc left) = reflected matrix left (row matrix left) && mirrored matrix left
+
+abbrev pub lanczos_check : matrix-Sparse → List Float → lanczos-Lanczos → Result Float matrix-Error
+lanczos_check matrix start ask =
+  let norm = length_of start in
+  cond (not (eqb (length matrix.ends) matrix.width) || not (eqb (length start) matrix.width)) (Err matrix-Error.Shape)
+    (cond (eqb ask.count 0 || ltb matrix.width ask.count || eqb ask.rounds 0 || ltb matrix.width ask.rounds || not (option_fits ask.tolerance))
+      (Err matrix-Error.Option)
+      (cond (not (all_finite matrix.entries) || not (finite start)) (Err matrix-Error.NonFinite)
+        (cond (not (mirrored matrix (length matrix.ends))) (Err matrix-Error.Indefinite)
+          (cond (not (is_finite norm)) (Err matrix-Error.NonFinite)
+            (cond (eq norm nought) (Err matrix-Error.Option) (Ok norm))))))
+
+abbrev pub lanczos_seed : List Float → Float → lanczos-Krylov
+lanczos_seed start norm = record {
+  basis = []; diagonal = []; off = [];
+  previous = blank (length start); current = shrunk start norm;
+  beta = nought; stalled = false;
+}
+
+-- The trailing coupling is pending until another basis vector enters.
+abbrev pub lanczos_extend : lanczos-Krylov → Float → Float → List (List Float) → List Float → Option lanczos-Krylov
+lanczos_extend state scale alpha basis rest =
+  let beta = length_of rest in
+  let stopped = le beta (times rounding scale) in
+  cond (not (is_finite scale) || not (is_finite alpha) || not (finite rest) || not (is_finite beta)) None
+    (Some (record {
+      basis = basis; diagonal = state.diagonal ++ [ alpha ];
+      off = cond (ltb 0 (length state.diagonal)) (state.off ++ [ state.beta ]) state.off;
+      previous = state.current;
+      current = cond stopped [] (shrunk rest beta);
+      beta = beta; stalled = stopped;
+    }))
+
+abbrev pub lanczos_step : matrix-Sparse → lanczos-Krylov → Option lanczos-Krylov
+lanczos_step matrix state =
+  let image = image_of matrix state.current in
+  let along = advanced image (minus nought state.beta) state.previous in
+  let alpha = inner state.current along in
+  let rest = advanced along (minus nought alpha) state.current in
+  let basis = state.basis ++ [ state.current ] in
+  let first = straight basis rest in
+  let second = straight basis first.1 in
+  lanczos_extend state (length_of image) alpha basis second.1
+
+abbrev pub lanczos_resume : (lanczos-Krylov → Option lanczos-Krylov) → Option lanczos-Krylov → Option lanczos-Krylov
+lanczos_resume continue None = None
+lanczos_resume continue (Some state) = cond state.stalled (Some state) (continue state)
+
+abbrev pub lanczos_run : matrix-Sparse → ℕ → lanczos-Krylov → Option lanczos-Krylov
+lanczos_run matrix zero state = Some state
+lanczos_run matrix (suc left) state = lanczos_resume (lanczos_run matrix left) (lanczos_step matrix state)
+
+abbrev pub ritz_check : matrix-Sparse → Float → List Float → Option lanczos-Eigenpair
+ritz_check matrix value vector =
+  let error = advanced (image_of matrix vector) (minus nought value) vector in
+  let residual = length_of error in
+  cond (not (is_finite value) || not (finite vector) || not (finite error) || not (is_finite residual)
+    || not (eqb (length vector) matrix.width)) None
+    (Some (record { value = value; vector = vector; residual = residual; }))
+
+abbrev pub ritz_lift : matrix-Sparse → List (List Float) → Float → List Float → Option lanczos-Eigenpair
+ritz_lift matrix basis value weights =
+  let raw = combined basis weights (blank matrix.width) in
+  let norm = length_of raw in
+  cond (not (is_finite norm) || eq norm nought) None (ritz_check matrix value (shrunk raw norm))
+
+abbrev pub ritz_more : (List lanczos-Eigenpair → Option (List lanczos-Eigenpair)) → List lanczos-Eigenpair → Option lanczos-Eigenpair → Option (List lanczos-Eigenpair)
+ritz_more continue found None = None
+ritz_more continue found (Some pair) = continue (found ++ [ pair ])
+
+abbrev pub ritz_recover : matrix-Sparse → List (List Float) → List (Float × List Float) → List lanczos-Eigenpair → Option (List lanczos-Eigenpair)
+ritz_recover matrix basis [] found = Some found
+ritz_recover matrix basis (pair ∷ rest) found =
+  ritz_more (ritz_recover matrix basis rest) found (ritz_lift matrix basis pair.0 pair.1)
+
+abbrev pub ritz_settled : List lanczos-Eigenpair → Float → Bool
+ritz_settled [] target = true
+ritz_settled (pair ∷ rest) target = not (lt target pair.residual) && ritz_settled rest target
+
+abbrev pub SpectrumResult : Type 0
+SpectrumResult = Result lanczos-Spectrum matrix-Error
+
+abbrev pub lanczos_report : matrix-Sparse → lanczos-Krylov → lanczos-Lanczos → Option (List lanczos-Eigenpair) → SpectrumResult
+lanczos_report matrix state ask None = Err matrix-Error.NonFinite
+lanczos_report matrix state ask (Some pairs) =
+  let rounds = length state.diagonal in
+  let reason = cond (state.stalled && ltb rounds matrix.width) report-Reason.Stalled
+    (cond (eqb (length pairs) ask.count && ritz_settled pairs ask.tolerance) report-Reason.Settled report-Reason.Rounds) in
+  Ok (record { pairs = pairs; rounds = rounds; reason = reason; })
+
+abbrev pub lanczos_extract : matrix-Sparse → lanczos-Krylov → lanczos-Lanczos → Option (List (Float × List Float)) → SpectrumResult
+lanczos_extract matrix state ask None =
+  Ok (record { pairs = []; rounds = length state.diagonal; reason = report-Reason.Breakdown; })
+lanczos_extract matrix state ask (Some small) =
+  lanczos_report matrix state ask (ritz_recover matrix state.basis small [])
+
+abbrev pub lanczos_finish : matrix-Sparse → lanczos-Krylov → lanczos-Lanczos → SpectrumResult
+lanczos_finish matrix state ask =
+  lanczos_extract matrix state ask (ritz state.diagonal state.off ask.largest (lesser ask.count (length state.diagonal)))
+
+abbrev pub lanczos_projected : matrix-Sparse → lanczos-Lanczos → Option lanczos-Krylov → SpectrumResult
+lanczos_projected matrix ask None = Err matrix-Error.NonFinite
+lanczos_projected matrix ask (Some state) = lanczos_finish matrix state ask
+
+abbrev pub lanczos_begin : matrix-Sparse → List Float → lanczos-Lanczos → Result Float matrix-Error → SpectrumResult
+lanczos_begin matrix start ask (Err error) = Err error
+lanczos_begin matrix start ask (Ok norm) =
+  lanczos_projected matrix ask (lanczos_run matrix ask.rounds (lanczos_seed start norm))
+
+abbrev pub lanczos : matrix-Sparse → List Float → lanczos-Lanczos → SpectrumResult
+lanczos matrix start ask = lanczos_begin matrix start ask (lanczos_check matrix start ask)

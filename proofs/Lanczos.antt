@@ -1,0 +1,20 @@
+-- Expose exactly one remaining Krylov step or symmetry check for the loops.
+from Prim.Native.Nat use ℕ, suc, zero, ◌-◌, ◌<◌
+from Rattle.sparse.specs use lanczos_run, lanczos_step, lanczos_resume, mirrored, reflected, row
+from Rattle.sparse.types use lanczos-Krylov, matrix-Sparse
+from std.Bool use ◌&&◌
+from std.Path use ap, ◌≡◌
+
+pub mirrored-step : (matrix : matrix-Sparse) (left : ℕ) → 0 < left
+  → mirrored matrix left ≡ (reflected matrix (left - 1) (row matrix (left - 1)) && mirrored matrix (left - 1))
+mirrored-step matrix zero more = absurd (omega only more)
+mirrored-step matrix (suc left) more =
+  ap (λ n. reflected matrix n (row matrix n) && mirrored matrix n) (let same : left ≡ suc left - 1 = omega in same)
+
+pub run-step : (matrix : matrix-Sparse) (left : ℕ) (state : lanczos-Krylov) → 0 < left
+  → lanczos_run matrix left state
+    ≡ lanczos_resume (lanczos_run matrix (left - 1)) (lanczos_step matrix state)
+run-step matrix zero state more = absurd (omega only more)
+run-step matrix (suc left) state more =
+  ap (λ n. lanczos_resume (lanczos_run matrix n) (lanczos_step matrix state))
+    (let same : left ≡ suc left - 1 = omega in same)

@@ -1,0 +1,256 @@
+//! Cyclic Jacobi for a small symmetric projection. Rows of the second
+//! matrix are the (transposed) evolving eigenvectors.
+
+use crate::number::{minus, over, plus, root, times};
+use crate::solve::{advanced, all_finite, blank, inner};
+
+ghost { from native.List use length };
+ghost { from std.Path use ◌≡◌ };
+
+#[derive(Drop)]
+struct Jacobi {
+    matrix: Vec<Vec<f64>>,
+    vectors: Vec<Vec<f64>>,
+    moved: bool,
+}
+
+fn entry(row: &[f64], i: usize) -> f64
+    ensures { result ≡ specs.item row.now i }
+{
+    match row.get(i) { Some(x) => *x, None => 0.0 }
+}
+
+fn line(rows: &[Vec<f64>], i: usize) -> &[f64]
+    ensures { result.now ≡ specs.ritz_line rows.now i }
+{
+    match rows.get(i) { Some(row) => row, None => &[] }
+}
+
+fn put(row: &mut Vec<f64>, i: usize, x: f64)
+    ensures { row.new ≡ specs.ritz_put row.old i x }
+{
+    if i < row.len() { row[i] = x; }
+}
+
+fn replace(rows: &mut Vec<Vec<f64>>, i: usize, row: Vec<f64>)
+    ensures { rows.new ≡ specs.ritz_put rows.old i «row» }
+{
+    if i < rows.len() { rows[i] = row; }
+}
+
+fn initial(diagonal: &[f64], off: &[f64]) -> Jacobi
+    ensures { result ≡ specs.ritz_initial diagonal.now off.now (length diagonal.now) }
+{
+    let n = diagonal.len();
+    let mut matrix = Vec::with_capacity(n);
+    let mut vectors = Vec::with_capacity(n);
+    let mut i = 0usize;
+    while i < n {
+        let mut row = blank(n);
+        put(&mut row, i, diagonal[i]);
+        if i > 0 { put(&mut row, i - 1, entry(off, i - 1)); }
+        put(&mut row, i + 1, entry(off, i));
+        matrix.push(row);
+        let mut unit = blank(n);
+        put(&mut unit, i, 1.0);
+        vectors.push(unit);
+        i += 1;
+    }
+    Jacobi { matrix, vectors, moved: false }
+}
+
+/// Choose the smaller turn. Divide the smaller magnitude by the larger
+/// before squaring. Subtract first unless the diagonal gap overflows.
+fn tangent(a: f64, b: f64, d: f64) -> f64
+    ensures { result ≡ specs.ritz_tangent a b d }
+{
+    let gap = minus(d, a);
+    let half = if gap.is_finite() { times(0.5, gap) } else { minus(times(0.5, d), times(0.5, a)) };
+    if half.abs() > b.abs() {
+        let z = over(b, half);
+        return over(z, plus(1.0, root(plus(1.0, times(z, z)))));
+    }
+    let z = over(half, b);
+    let sign = if z < 0.0 { -1.0 } else { 1.0 };
+    over(sign, plus(z.abs(), root(plus(1.0, times(z, z)))))
+}
+
+fn scaled(values: &[f64], by: f64) -> Vec<f64>
+    ensures { result ≡ specs.ritz_scaled values.now by }
+{
+    let mut output = Vec::with_capacity(values.len());
+    for x in values { output.push(times(*x, by)); }
+    output
+}
+
+fn turned(rows: &[Vec<f64>], p: usize, q: usize, c: f64, s: f64) -> (Vec<f64>, Vec<f64>)
+    ensures { result ≡ specs.ritz_turned rows.now p q c s }
+{
+    let x = line(rows, p);
+    let y = line(rows, q);
+    (advanced(&scaled(x, c), minus(0.0, s), y), advanced(&scaled(y, c), s, x))
+}
+
+/// Install the same rounded values on both sides of the diagonal.
+fn mirror(matrix: &mut Vec<Vec<f64>>, p: usize, q: usize, x: &[f64], y: &[f64], n: usize)
+    ensures { matrix.new ≡ specs.ritz_mirror matrix.old p q x.now y.now n }
+{
+    let mut i = 0usize;
+    while i < n {
+        if i < matrix.len() {
+            put(&mut matrix[i], p, entry(x, i));
+            put(&mut matrix[i], q, entry(y, i));
+        }
+        i += 1;
+    }
+}
+
+fn rotate(state: Jacobi, p: usize, q: usize, a: f64, b: f64, d: f64, t: f64) -> Jacobi
+    ensures { result ≡ specs.ritz_rotate «state» p q a b d t }
+{
+    let mut state = state;
+    let c = over(1.0, root(plus(1.0, times(t, t))));
+    let s = times(t, c);
+    let (first, second) = turned(&state.matrix, p, q, c, s);
+    let mut x = first;
+    let mut y = second;
+    put(&mut x, p, minus(a, times(t, b)));
+    put(&mut x, q, 0.0);
+    put(&mut y, p, 0.0);
+    put(&mut y, q, plus(d, times(t, b)));
+    mirror(&mut state.matrix, p, q, &x, &y, x.len());
+    replace(&mut state.matrix, p, x);
+    replace(&mut state.matrix, q, y);
+    let (u, v) = turned(&state.vectors, p, q, c, s);
+    replace(&mut state.vectors, p, u);
+    replace(&mut state.vectors, q, v);
+    state.moved = true;
+    state
+}
+
+fn pivot(state: Jacobi, p: usize, q: usize) -> Jacobi
+    ensures { result ≡ specs.ritz_pivot «state» p q }
+{
+    let a = entry(line(&state.matrix, p), p);
+    let b = entry(line(&state.matrix, p), q);
+    let d = entry(line(&state.matrix, q), q);
+    let scale = if a.abs() > d.abs() { a.abs() } else { d.abs() };
+    if b.abs() <= times(scale, 2.220446049250313e-16) { return state; }
+    rotate(state, p, q, a, b, d, tangent(a, b, d))
+}
+
+fn sweep_row(state: Jacobi, q: usize) -> Jacobi
+    ensures { result ≡ specs.ritz_row «state» q q }
+{
+    let mut state = state;
+    let mut p = 0usize;
+    while p < q {
+        state = pivot(state, p, q);
+        p += 1;
+    }
+    state
+}
+
+fn sweep(state: Jacobi, n: usize) -> Jacobi
+    ensures { result ≡ specs.ritz_sweep «state» n }
+{
+    let mut state = state;
+    state.moved = false;
+    let mut q = 0usize;
+    while q < n {
+        state = sweep_row(state, q);
+        q += 1;
+    }
+    state
+}
+
+fn finite_rows(rows: &[Vec<f64>]) -> bool
+    ensures { result ≡ specs.ritz_finite rows.now }
+{
+    for row in rows { if !all_finite(row) { return false; } }
+    true
+}
+
+fn diagonalize(start: Jacobi, n: usize, rounds: usize) -> Option<Jacobi>
+    ensures { result ≡ specs.ritz_rounds n rounds «start» }
+{
+    let mut state = start;
+    let mut left = rounds;
+    while left > 0 {
+        state = sweep(state, n);
+        if !finite_rows(&state.matrix) || !finite_rows(&state.vectors) { return None; }
+        if !state.moved { return Some(state); }
+        left -= 1;
+    }
+    None
+}
+
+/// Select the first extremum still present. Clear only the chosen vector
+/// so that tied eigenvalues retain their independent directions.
+fn best(matrix: &[Vec<f64>], vectors: &[Vec<f64>], largest: bool) -> Option<usize>
+    ensures { result ≡ specs.ritz_best matrix.now vectors.now largest (length vectors.now) }
+{
+    let mut found = None;
+    let mut i = 0usize;
+    while i < vectors.len() {
+        if !line(vectors, i).is_empty() {
+            found = match found {
+                Some(k) => {
+                    let a = entry(line(matrix, i), i);
+                    let b = entry(line(matrix, k), k);
+                    let better = if largest { a > b } else { a < b };
+                    if better { Some(i) } else { Some(k) }
+                }
+                None => Some(i),
+            };
+        }
+        i += 1;
+    }
+    found
+}
+
+#[derive(Drop)]
+struct Selection {
+    vectors: Vec<Vec<f64>>,
+    pairs: Vec<(f64, Vec<f64>)>,
+}
+
+fn next(matrix: &[Vec<f64>], largest: bool, selection: Selection) -> Option<Selection>
+    ensures { result ≡ specs.ritz_next matrix.now largest «selection» }
+{
+    let mut selection = selection;
+    let Some(i) = best(matrix, &selection.vectors, largest) else { return None; };
+    let row = line(&selection.vectors, i);
+    let norm = root(inner(row, row));
+    if !norm.is_finite() || norm == 0.0 { return None; }
+    let unit = scaled(row, over(1.0, norm));
+    if !all_finite(&unit) { return None; }
+    selection.pairs.push((entry(line(matrix, i), i), unit));
+    replace(&mut selection.vectors, i, Vec::new());
+    Some(selection)
+}
+
+fn ordered(matrix: &[Vec<f64>], vectors: Vec<Vec<f64>>, largest: bool, count: usize) -> Option<Vec<(f64, Vec<f64>)>>
+    ensures { result ≡ specs.ritz_ordered matrix.now «vectors» largest count }
+{
+    let mut selection = Selection { vectors, pairs: Vec::new() };
+    let mut left = count;
+    while left > 0 {
+        let Some(more) = next(matrix, largest, selection) else { return None; };
+        selection = more;
+        left -= 1;
+    }
+    Some(selection.pairs)
+}
+
+/// A successful final sweep leaves every off-diagonal within a local
+/// relative threshold. The caller still checks the original residuals.
+pub(crate) fn ritz(diagonal: &[f64], off: &[f64], largest: bool, count: usize) -> Option<Vec<(f64, Vec<f64>)>>
+    ensures { result ≡ specs.ritz diagonal.now off.now largest count }
+{
+    let n = diagonal.len();
+    if n == 0 || off.len() != n - 1 || count > n { return None; }
+    if !all_finite(diagonal) || !all_finite(off) { return None; }
+    let Some(state) = diagonalize(initial(diagonal, off), n, 64) else { return None; };
+    ordered(&state.matrix, state.vectors, largest, count)
+}

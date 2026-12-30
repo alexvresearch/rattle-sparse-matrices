@@ -1,0 +1,94 @@
+use sparse::{Error, Lanczos, Reason, Sparse, Spectrum};
+
+fn ask(count: usize, rounds: usize, largest: bool) -> Lanczos {
+    Lanczos { count, rounds, largest, tolerance: 1e-10 }
+}
+
+fn verify(a: &Sparse, report: &Spectrum, expected: &[f64]) {
+    assert_eq!(report.pairs.len(), expected.len());
+    for i in 0..expected.len() {
+        let pair = &report.pairs[i];
+        assert!((pair.value - expected[i]).abs() < 1e-10);
+        let image = a.apply(&pair.vector).unwrap();
+        let mut square = 0.0f64;
+        let mut norm = 0.0f64;
+        for j in 0..image.len() {
+            let error = image[j] - pair.value * pair.vector[j];
+            square += error * error;
+            norm += pair.vector[j] * pair.vector[j];
+        }
+        assert!((norm - 1.).abs() < 1e-11);
+        assert!((square.sqrt() - pair.residual).abs() < 1e-13);
+        for k in 0..i {
+            let mut dot = 0.0;
+            for j in 0..image.len() { dot += pair.vector[j] * report.pairs[k].vector[j]; }
+            assert!(dot.abs() < 1e-10);
+        }
+    }
+}
+
+fn main() {
+    let two = Sparse::from_triplets(2, 2, &[(0, 0, 2.), (0, 1, 1.), (1, 0, 1.), (1, 1, 2.)]).unwrap();
+    verify(&two, &two.lanczos(&[1., 0.], ask(1, 2, true)).unwrap(), &[3.]);
+    verify(&two, &two.lanczos(&[1., 0.], ask(1, 2, false)).unwrap(), &[1.]);
+    let three = Sparse::from_triplets(3, 3, &[(0, 0, 2.), (1, 1, 2.), (2, 2, 2.),
+        (0, 1, 1.), (1, 0, 1.), (1, 2, 1.), (2, 1, 1.)]).unwrap();
+    verify(&three, &three.lanczos(&[1., 0., 0.], ask(3, 3, false)).unwrap(),
+        &[2. - 2.0f64.sqrt(), 2., 2. + 2.0f64.sqrt()]);
+
+    // A signed spectrum distinguishes algebraic order from magnitude.
+    let a = Sparse::from_triplets(4, 4, &[(0, 0, -9.), (1, 1, 3.), (2, 2, 3.),
+        (1, 2, 1.), (2, 1, 1.), (3, 3, -1.)]).unwrap();
+    let start = [1., 2., 3., 4.];
+    let high = a.lanczos(&start, ask(2, 4, true)).unwrap();
+    assert_eq!(high.rounds, 4);
+    assert_eq!(high.reason, Reason::Settled);
+    verify(&a, &high, &[4., 2.]);
+    let low = a.lanczos(&start, ask(2, 4, false)).unwrap();
+    assert_eq!(low.reason, Reason::Settled);
+    verify(&a, &low, &[-9., -1.]);
+    for pair in &low.pairs { assert!(pair.residual <= 1e-10); }
+
+    // The only Ritz value from e1 + e4 is (-9 - 1)/2, residual 4.
+    let one = a.lanczos(&[1., 0., 0., 1.], ask(2, 1, false)).unwrap();
+    assert_eq!(one.reason, Reason::Rounds);
+    assert_eq!(one.rounds, 1);
+    verify(&a, &one, &[-5.]);
+    assert!((one.pairs[0].residual - 4.).abs() < 1e-12);
+    let mut loose = ask(1, 1, false);
+    loose.tolerance = 4.01;
+    assert_eq!(a.lanczos(&[1., 0., 0., 1.], loose).unwrap().reason, Reason::Settled);
+    loose.tolerance = 3.99;
+    assert_eq!(a.lanczos(&[1., 0., 0., 1.], loose).unwrap().reason, Reason::Rounds);
+
+    // A single seed cannot supply a second copy of a repeated eigenvalue.
+    let repeated = Sparse::from_triplets(3, 3, &[(0, 0, 2.), (1, 1, 2.), (2, 2, 2.), (1, 0, -0.)]).unwrap();
+    let stopped = repeated.lanczos(&[1., 2., 3.], ask(2, 3, true)).unwrap();
+    assert_eq!(stopped.reason, Reason::Stalled);
+    assert_eq!(stopped.rounds, 1);
+    verify(&repeated, &stopped, &[2.]);
+    let missed = a.lanczos(&[1., 0., 0., 0.], ask(1, 4, true)).unwrap();
+    assert_eq!(missed.reason, Reason::Stalled);
+    verify(&a, &missed, &[-9.]);
+
+    let skew = Sparse::from_triplets(2, 2, &[(0, 1, 1.), (1, 0, -1.)]).unwrap();
+    let missing = Sparse::from_triplets(2, 2, &[(0, 1, 1.)]).unwrap();
+    let rect = Sparse::from_triplets(2, 3, &[]).unwrap();
+    assert_eq!(skew.lanczos(&[1., 1.], ask(1, 2, true)).unwrap_err(), Error::Indefinite);
+    assert_eq!(missing.lanczos(&[1., 1.], ask(1, 2, true)).unwrap_err(), Error::Indefinite);
+    assert_eq!(rect.lanczos(&[1., 1.], ask(1, 2, true)).unwrap_err(), Error::Shape);
+    assert_eq!(a.lanczos(&[1.], ask(1, 2, true)).unwrap_err(), Error::Shape);
+    assert_eq!(a.lanczos(&[0.; 4], ask(1, 2, true)).unwrap_err(), Error::Option);
+    assert_eq!(a.lanczos(&[f64::NAN; 4], ask(1, 2, true)).unwrap_err(), Error::NonFinite);
+    let bad = Sparse::from_triplets(1, 1, &[(0, 0, f64::INFINITY)]).unwrap();
+    assert_eq!(bad.lanczos(&[1.], ask(1, 1, true)).unwrap_err(), Error::NonFinite);
+    for query in [ask(0, 1, true), ask(5, 2, false), ask(1, 0, false), ask(1, 5, true)] {
+        assert_eq!(a.lanczos(&start, query).unwrap_err(), Error::Option);
+    }
+    for tol in [-1., f64::NAN, f64::INFINITY] {
+        let mut query = ask(1, 4, true);
+        query.tolerance = tol;
+        assert_eq!(a.lanczos(&start, query).unwrap_err(), Error::Option);
+    }
+    println!("lanczos: ok");
+}

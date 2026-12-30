@@ -1,0 +1,57 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Ritz {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.sparse.crate.needs {𝓁} as needs
+use Rattle.sparse.specs as specs
+from Rattle.core.specs.Lemmas.Auto use auto
+from Prim.Native.Nat use ℕ, suc, zero, ◌<◌
+from RattleIeee.Float use Float
+from native.List use get_elem?-eq-get_or, get_or-eq_default, get_or-set_same, length, set
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, sym, ◌≡◌, ◌∙◌
+
+ruleset reading = (auto, get_elem?-eq-get_or)
+
+pub ritz-entry-returns : needs.ritz-entry-returns-goal
+ritz-entry-returns known = elim known.match-get.branch [
+    | inl way ↦ grind reading
+    | inr way ↦ way.value-is ∙ sym (get_or-eq_default known.args.row.now specs.nought (grind (auto, way.in-None.is)))
+  ]
+
+pub ritz-line-returns : needs.ritz-line-returns-goal
+ritz-line-returns known = elim known.match-get.branch [
+    | inl way ↦ grind reading
+    | inr way ↦ (let none : specs.ritz_line known.args.rows.now known.args.i ≡ [] =
+        get_or-eq_default known.args.rows.now [] (grind (auto, way.in-None.is)) in grind (auto, way.value-is, none))
+  ]
+
+-- The two cell updates borrow the same row in succession. Only the second
+-- replacement of that row survives in the outer list.
+replace-twice : (rows : specs.RitzRows) (i : ℕ) (x y : List Float)
+  → set (set rows i x) i y ≡ set rows i y
+replace-twice [] zero x y = refl
+replace-twice [] (suc i) x y = refl
+replace-twice (row ∷ rest) zero x y = refl
+replace-twice (row ∷ rest) (suc i) x y = ap (λ rs. row ∷ rs) (replace-twice rest i x y)
+
+pub ritz-mirror-loop-i-preserved : needs.ritz-mirror-loop-i-preserved-goal
+ritz-mirror-loop-i-preserved known =
+  let matrix = known.loop-i.matrix in
+  let i = known.loop-i.i in
+  let old = known.loop-i.invariant.cells in
+  record {
+    inside = grind auto;
+    cells = elim known.if-i-len.branch [
+      | inl way ↦
+          let first = way.borrow-put.new in
+          let last = way.borrow-put-then-i-len.new in
+          let inside : i < length matrix = grind auto in
+          let row : way.element-value.value ≡ specs.ritz_line matrix i = grind reading in
+          let updated : way.deref_mut-then-i-len.result.old ≡ set matrix i first = grind auto in
+          let written = get_or-set_same matrix i first [] inside in
+          let read : way.element-value-2.value ≡ first = grind (reading, updated, written) in
+          let final = replace-twice matrix i first last in
+          grind (reading, old, inside, row, updated, read, final)
+      | inr way ↦ grind (auto, old)
+    ];
+  }

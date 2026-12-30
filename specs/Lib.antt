@@ -45,3 +45,8 @@ pub mod Order
 pub from Rattle.sparse.specs.Order use *
 pub mod Ordered
 pub from Rattle.sparse.specs.Ordered use *
+
+pub mod Ritz
+pub from Rattle.sparse.specs.Ritz use *
+pub mod Lanczos
+pub from Rattle.sparse.specs.Lanczos use *

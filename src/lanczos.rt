@@ -1,0 +1,199 @@
+//! A bounded Lanczos projection for a real symmetric sparse matrix.
+
+use crate::matrix::{Error, Sparse};
+use crate::number::{minus, times};
+use crate::report::{Reason, length_of, mixed, product, shrunk, straightened};
+use crate::ritz::ritz;
+use crate::solve::{advanced, all_finite, blank, copied, fits, inner};
+
+ghost { from native.List use length };
+ghost { from std.List use [] };
+ghost { from std.Path use ◌≡◌ };
+
+/// Choose a side of the projected spectrum and a limit on the basis size.
+#[derive(Clone, Copy, Debug, Drop, PartialEq)]
+pub struct Lanczos {
+    /// How many pairs to return, from one to the matrix order.
+    pub count: usize,
+    /// Maximum basis size, from one to the matrix order.
+    pub rounds: usize,
+    /// Descending algebraic order when true, ascending otherwise.
+    pub largest: bool,
+    /// Absolute upper bound on each residual for a settled report.
+    pub tolerance: f64,
+}
+
+/// A Ritz estimate and its error in the original space.
+#[derive(Clone, Debug, Drop, PartialEq)]
+pub struct Eigenpair {
+    pub value: f64,
+    pub vector: Vec<f64>,
+    /// The computed Euclidean length of A vector minus value times vector.
+    pub residual: f64,
+}
+
+/// A projection can miss eigenspaces absent from the starting direction.
+#[derive(Clone, Debug, Drop, PartialEq)]
+pub struct Spectrum {
+    pub pairs: Vec<Eigenpair>,
+    pub rounds: usize,
+    pub reason: Reason,
+}
+
+fn reflected(matrix: &Sparse, i: usize, entries: &[(usize, f64)]) -> bool
+    ensures { result ≡ specs.reflected matrix.now i entries.now }
+{
+    for entry in entries {
+        let Some(other) = matrix.get(entry.0, i) else { return false; };
+        if other != entry.1 { return false; }
+    }
+    true
+}
+
+fn symmetric(matrix: &Sparse) -> bool
+    ensures { result ≡ specs.mirrored matrix.now (length matrix.now.ends) }
+{
+    let mut left = matrix.rows();
+    while left > 0 {
+        left -= 1;
+        if !reflected(matrix, left, matrix.row(left)) { return false; }
+    }
+    true
+}
+
+fn check(matrix: &Sparse, start: &[f64], ask: Lanczos) -> Result<f64, Error>
+    ensures { result ≡ specs.lanczos_check matrix.now start.now ask }
+{
+    if matrix.rows() != matrix.cols() || start.len() != matrix.cols() { return Err(Error::Shape); }
+    if ask.count == 0 || ask.count > matrix.cols() || ask.rounds == 0 || ask.rounds > matrix.cols()
+        || !fits(ask.tolerance) { return Err(Error::Option); }
+    if !matrix.is_finite() || !all_finite(start) { return Err(Error::NonFinite); }
+    if !symmetric(matrix) { return Err(Error::Indefinite); }
+    let norm = length_of(start);
+    if !norm.is_finite() { return Err(Error::NonFinite); }
+    if norm == 0.0 { return Err(Error::Option); }
+    Ok(norm)
+}
+
+#[derive(Drop)]
+struct Krylov {
+    basis: Vec<Vec<f64>>,
+    diagonal: Vec<f64>,
+    off: Vec<f64>,
+    previous: Vec<f64>,
+    current: Vec<f64>,
+    beta: f64,
+    stalled: bool,
+}
+
+fn seed(start: &[f64], norm: f64) -> Krylov
+    ensures { result ≡ specs.lanczos_seed start.now norm }
+{
+    Krylov { basis: Vec::new(), diagonal: Vec::new(), off: Vec::new(),
+        previous: blank(start.len()), current: shrunk(start, norm), beta: 0.0, stalled: false }
+}
+
+// Keep the coupling only when its second endpoint enters the basis.
+fn step(matrix: &Sparse, state: Krylov) -> Option<Krylov>
+    ensures { result ≡ specs.lanczos_step matrix.now «state» }
+{
+    let mut state = state;
+    let image = product(matrix, &state.current);
+    let scale = length_of(&image);
+    let along = advanced(&image, minus(0.0, state.beta), &state.previous);
+    let alpha = inner(&state.current, &along);
+    let rest = advanced(&along, minus(0.0, alpha), &state.current);
+    if state.diagonal.len() > 0 { state.off.push(state.beta); }
+    state.diagonal.push(alpha);
+    state.basis.push(copied(&state.current));
+    let first = straightened(&state.basis, &rest);
+    let second = straightened(&state.basis, &first.1);
+    let beta = length_of(&second.1);
+    if !scale.is_finite() || !alpha.is_finite() || !all_finite(&second.1) || !beta.is_finite() {
+        return None;
+    }
+    state.previous = copied(&state.current);
+    state.beta = beta;
+    state.stalled = beta <= times(1e-15, scale);
+    state.current = if state.stalled { Vec::new() } else { shrunk(&second.1, beta) };
+    Some(state)
+}
+
+fn project(matrix: &Sparse, start: &[f64], norm: f64, rounds: usize) -> Option<Krylov>
+    ensures { result ≡ specs.lanczos_run matrix.now rounds (specs.lanczos_seed start.now norm) }
+{
+    let mut state = seed(start, norm);
+    let mut left = rounds;
+    while left > 0 {
+        let Some(next) = step(matrix, state) else { return None; };
+        state = next;
+        left -= 1;
+        if state.stalled { return Some(state); }
+    }
+    Some(state)
+}
+
+fn lift(matrix: &Sparse, basis: &[Vec<f64>], value: f64, weights: &[f64]) -> Option<Eigenpair>
+    ensures { result ≡ specs.ritz_lift matrix.now basis.now value weights.now }
+{
+    let raw = mixed(basis, weights, matrix.cols());
+    let norm = length_of(&raw);
+    if !norm.is_finite() || norm == 0.0 { return None; }
+    let vector = shrunk(&raw, norm);
+    let error = advanced(&product(matrix, &vector), minus(0.0, value), &vector);
+    let residual = length_of(&error);
+    if !value.is_finite() || !all_finite(&vector) || !all_finite(&error) || !residual.is_finite()
+        || vector.len() != matrix.cols() { return None; }
+    Some(Eigenpair { value, vector, residual })
+}
+
+fn recover(matrix: &Sparse, basis: &[Vec<f64>], small: &[(f64, Vec<f64>)]) -> Option<Vec<Eigenpair>>
+    ensures { result ≡ specs.ritz_recover matrix.now basis.now small.now [] }
+{
+    let mut pairs = Vec::new();
+    for pair in small {
+        let Some(found) = lift(matrix, basis, pair.0, &pair.1) else { return None; };
+        pairs.push(found);
+    }
+    Some(pairs)
+}
+
+fn settled(pairs: &[Eigenpair], target: f64) -> bool
+    ensures { result ≡ specs.ritz_settled pairs.now target }
+{
+    for pair in pairs { if pair.residual > target { return false; } }
+    true
+}
+
+fn finish(matrix: &Sparse, state: &Krylov, ask: Lanczos) -> Result<Spectrum, Error>
+    ensures { result ≡ specs.lanczos_finish matrix.now state.now ask }
+{
+    let rounds = state.diagonal.len();
+    let count = if ask.count < rounds { ask.count } else { rounds };
+    let Some(small) = ritz(&state.diagonal, &state.off, ask.largest, count) else {
+        return Ok(Spectrum { pairs: Vec::new(), rounds, reason: Reason::Breakdown });
+    };
+    let Some(pairs) = recover(matrix, &state.basis, &small) else { return Err(Error::NonFinite); };
+    let reason = if state.stalled && rounds < matrix.cols() {
+        Reason::Stalled
+    } else if pairs.len() == ask.count && settled(&pairs, ask.tolerance) {
+        Reason::Settled
+    } else {
+        Reason::Rounds
+    };
+    Ok(Spectrum { pairs, rounds, reason })
+}
+
+impl Sparse {
+    /// Build one Lanczos basis, then extract algebraically ordered Ritz pairs.
+    /// Each step reorthogonalizes twice against all directions. An early
+    /// invariant subspace yields Stalled even when every residual is small.
+    /// A settled projection cannot certify that the seed saw every eigenspace.
+    pub fn lanczos(&self, start: &[f64], ask: Lanczos) -> Result<Spectrum, Error>
+        ensures { result ≡ specs.lanczos self.now start.now ask }
+    {
+        let norm = match check(self, start, ask) { Ok(norm) => norm, Err(error) => return Err(error) };
+        let Some(state) = project(self, start, norm, ask.rounds) else { return Err(Error::NonFinite); };
+        finish(self, &state, ask)
+    }
+}

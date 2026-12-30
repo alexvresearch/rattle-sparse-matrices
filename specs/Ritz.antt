@@ -1,0 +1,168 @@
+-- Small symmetric projection in row storage. Specify the rounded turns,
+-- the sweep budget and ordered extraction separately.
+from Prim.Native.Nat use ℕ, suc, zero, ◌-◌
+from Rattle.core.specs.Numbers.F64 use abs
+from Rattle.core.specs.Numbers.F64.Plain use is_finite
+from Rattle.sparse.specs.Numbers use item, minus, minus_one, nought, one, over, plus, root_of, times
+from Rattle.sparse.specs.Reports use a_half
+from Rattle.sparse.specs.Solving use advanced, blank, finite, inner
+from Rattle.sparse.types use ritz-Jacobi, ritz-Selection
+from RattleGenerated.Prelude use None, Option, Some
+from RattleIeee.Bits use of_bits
+from RattleIeee.Compare use eq, le, lt
+from RattleIeee.Float use Float, binary64
+from native.Bool use eqb, ltb
+from native.List use get_or, length, set
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+
+abbrev pub RitzRows : Type 0
+RitzRows = List (List Float)
+
+abbrev pub RitzPairs : Type 0
+RitzPairs = List (Float × List Float)
+
+abbrev pub ritz_line : RitzRows → ℕ → List Float
+ritz_line rows i = get_or rows i []
+
+mod _ {A : Type 0} where
+  abbrev pub ritz_put : List A → ℕ → A → List A
+  ritz_put row i x = cond (ltb i (length row)) (set row i x) row
+
+abbrev pub ritz_seed : List Float → List Float → ℕ → List Float
+ritz_seed diagonal off i =
+  let row = ritz_put (blank (length diagonal)) i (item diagonal i) in
+  let lower = cond (ltb 0 i) (ritz_put row (i - 1) (item off (i - 1))) row in
+  ritz_put lower (suc i) (item off i)
+
+abbrev pub ritz_initial : List Float → List Float → ℕ → ritz-Jacobi
+ritz_initial diagonal off zero = record { matrix = []; vectors = []; moved = false }
+ritz_initial diagonal off (suc i) =
+  let before = ritz_initial diagonal off i in
+  record {
+    matrix = before.matrix ++ [ ritz_seed diagonal off i ];
+    vectors = before.vectors ++ [ ritz_put (blank (length diagonal)) i one ];
+    moved = false;
+  }
+
+abbrev pub ritz_tangent : Float → Float → Float → Float
+ritz_tangent a b d =
+  let gap = minus d a in
+  let half = cond (is_finite gap) (times a_half gap) (minus (times a_half d) (times a_half a)) in
+  let z = over b half in
+  let w = over half b in
+  cond (lt (abs b) (abs half))
+    (over z (plus one (root_of (plus one (times z z)))))
+    (over (cond (lt w nought) minus_one one) (plus (abs w) (root_of (plus one (times w w)))))
+
+abbrev pub ritz_scaled : List Float → Float → List Float
+ritz_scaled [] by = []
+ritz_scaled (x ∷ rest) by = times x by ∷ ritz_scaled rest by
+
+abbrev pub ritz_turned : RitzRows → ℕ → ℕ → Float → Float → List Float × List Float
+ritz_turned rows p q c s =
+  let x = ritz_line rows p in
+  let y = ritz_line rows q in
+  (advanced (ritz_scaled x c) (minus nought s) y, advanced (ritz_scaled y c) s x)
+
+abbrev pub ritz_mirror : RitzRows → ℕ → ℕ → List Float → List Float → ℕ → RitzRows
+ritz_mirror matrix p q x y zero = matrix
+ritz_mirror matrix p q x y (suc i) =
+  let before = ritz_mirror matrix p q x y i in
+  let row = ritz_put (ritz_line before i) p (item x i) in
+  ritz_put before i (ritz_put row q (item y i))
+
+abbrev pub ritz_rotate : ritz-Jacobi → ℕ → ℕ → Float → Float → Float → Float → ritz-Jacobi
+ritz_rotate state p q a b d t =
+  let c = over one (root_of (plus one (times t t))) in
+  let s = times t c in
+  let pair = ritz_turned state.matrix p q c s in
+  let x = ritz_put (ritz_put pair.0 p (minus a (times t b))) q nought in
+  let y = ritz_put (ritz_put pair.1 p nought) q (plus d (times t b)) in
+  let reflected = ritz_mirror state.matrix p q x y (length x) in
+  let vectors = ritz_turned state.vectors p q c s in
+  record {
+    matrix = ritz_put (ritz_put reflected p x) q y;
+    vectors = ritz_put (ritz_put state.vectors p vectors.0) q vectors.1;
+    moved = true;
+  }
+
+abbrev pub ritz_diagonal : RitzRows → ℕ → Float
+ritz_diagonal rows i = item (ritz_line rows i) i
+
+abbrev pub ritz_pivot : ritz-Jacobi → ℕ → ℕ → ritz-Jacobi
+ritz_pivot state p q =
+  let a = ritz_diagonal state.matrix p in
+  let b = item (ritz_line state.matrix p) q in
+  let d = ritz_diagonal state.matrix q in
+  let scale = cond (lt (abs d) (abs a)) (abs a) (abs d) in
+  cond (le (abs b) (times scale (of_bits binary64 4372995238176751616))) state
+    (ritz_rotate state p q a b d (ritz_tangent a b d))
+
+abbrev pub ritz_row : ritz-Jacobi → ℕ → ℕ → ritz-Jacobi
+ritz_row state q zero = state
+ritz_row state q (suc p) = ritz_pivot (ritz_row state q p) p q
+
+abbrev pub ritz_sweep : ritz-Jacobi → ℕ → ritz-Jacobi
+ritz_sweep state zero = record { matrix = state.matrix; vectors = state.vectors; moved = false }
+ritz_sweep state (suc q) = ritz_row (ritz_sweep state q) q q
+
+abbrev pub ritz_finite : RitzRows → Bool
+ritz_finite [] = true
+ritz_finite (row ∷ rest) = finite row && ritz_finite rest
+
+abbrev pub ritz_rounds : ℕ → ℕ → ritz-Jacobi → Option ritz-Jacobi
+ritz_rounds n zero state = None
+ritz_rounds n (suc left) state =
+  let after = ritz_sweep state n in
+  cond (not (ritz_finite after.matrix) || not (ritz_finite after.vectors)) None
+    (cond (not after.moved) (Some after) (ritz_rounds n left after))
+
+abbrev pub ritz_better : RitzRows → Bool → Option ℕ → ℕ → Option ℕ
+ritz_better matrix largest None i = Some i
+ritz_better matrix largest (Some k) i =
+  let a = ritz_diagonal matrix i in
+  let b = ritz_diagonal matrix k in
+  cond (cond largest (lt b a) (lt a b)) (Some i) (Some k)
+
+abbrev pub ritz_best : RitzRows → RitzRows → Bool → ℕ → Option ℕ
+ritz_best matrix vectors largest zero = None
+ritz_best matrix vectors largest (suc i) =
+  let before = ritz_best matrix vectors largest i in
+  cond (not (eqb (length (ritz_line vectors i)) 0)) (ritz_better matrix largest before i) before
+
+abbrev pub ritz_choice : RitzRows → ritz-Selection → Option ℕ → Option ritz-Selection
+ritz_choice matrix selection None = None
+ritz_choice matrix selection (Some i) =
+  let row = ritz_line selection.vectors i in
+  let norm = root_of (inner row row) in
+  let unit = ritz_scaled row (over one norm) in
+  cond (not (is_finite norm) || eq norm nought) None
+    (cond (not (finite unit)) None (Some (record {
+      vectors = ritz_put selection.vectors i [];
+      pairs = selection.pairs ++ [ (ritz_diagonal matrix i, unit) ];
+    })))
+
+abbrev pub ritz_next : RitzRows → Bool → ritz-Selection → Option ritz-Selection
+ritz_next matrix largest selection =
+  ritz_choice matrix selection (ritz_best matrix selection.vectors largest (length selection.vectors))
+
+abbrev pub ritz_select : RitzRows → Bool → ℕ → Option ritz-Selection → Option RitzPairs
+ritz_select matrix largest left None = None
+ritz_select matrix largest zero (Some selection) = Some selection.pairs
+ritz_select matrix largest (suc left) (Some selection) = ritz_select matrix largest left (ritz_next matrix largest selection)
+
+abbrev pub ritz_ordered : RitzRows → RitzRows → Bool → ℕ → Option RitzPairs
+ritz_ordered matrix vectors largest count =
+  ritz_select matrix largest count (Some (record { vectors = vectors; pairs = [] }))
+
+abbrev pub ritz_finish : Bool → ℕ → Option ritz-Jacobi → Option RitzPairs
+ritz_finish largest count None = None
+ritz_finish largest count (Some state) = ritz_ordered state.matrix state.vectors largest count
+
+abbrev pub ritz : List Float → List Float → Bool → ℕ → Option RitzPairs
+ritz diagonal off largest count =
+  let n = length diagonal in
+  cond (eqb n 0 || not (eqb (length off) (n - 1)) || ltb n count) None
+    (cond (not (finite diagonal) || not (finite off)) None
+      (ritz_finish largest count (ritz_rounds n 64 (ritz_initial diagonal off n))))

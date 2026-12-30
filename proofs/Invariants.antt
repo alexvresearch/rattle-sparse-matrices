@@ -5,7 +5,7 @@ use Rattle.sparse.specs as specs
 from Rattle.sparse.crate.proofs.Emitting use Emitted
 from Rattle.sparse.crate.proofs.Placing use Placed
 from Rattle.sparse.crate.proofs.Neutral use Stable
-from RattleGenerated.Prelude use None
+from RattleGenerated.Prelude use None, Some
 from Prim.Native.Nat use ℕ, suc, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
 from native.List use drop, length, take
 from std.Bool use false, true, ◌&&◌
@@ -1431,3 +1431,109 @@ ordered-scattered = record {
 
 abbrev pub ordered-impl-Sparse-factor_in_order : goal.ordered-impl-Sparse-factor_in_order-given {0}
 ordered-impl-Sparse-factor_in_order = record { loop-col = λ now. now.copy ++ now.col-iterator ≡ now.order.now; }
+
+-- Symmetric Lanczos
+
+abbrev pub lanczos-reflected : goal.lanczos-reflected-given {0}
+lanczos-reflected = record {
+  loop-entry = λ now. specs.reflected now.matrix.now now.i now.entry-iterator ≡ specs.reflected now.matrix.now now.i now.entries.now;
+}
+
+abbrev pub lanczos-symmetric : goal.lanczos-symmetric-given {0}
+lanczos-symmetric = record {
+  loop-left-measure = λ now. now.left;
+  loop-left = λ now. record {
+    inside : now.left ≤ length now.matrix.now.ends;
+    same : specs.mirrored now.matrix.now now.left ≡ specs.mirrored now.matrix.now (length now.matrix.now.ends);
+  };
+}
+
+abbrev pub lanczos-project : goal.lanczos-project-given {0}
+lanczos-project = record {
+  loop-left-measure = λ now. now.left;
+  loop-left = λ now. specs.lanczos_run now.matrix.now now.left now.state
+    ≡ specs.lanczos_run now.matrix.now now.rounds (specs.lanczos_seed now.start.now now.norm);
+}
+
+abbrev pub lanczos-recover : goal.lanczos-recover-given {0}
+lanczos-recover = record {
+  loop-pair = λ now. specs.ritz_recover now.matrix.now now.basis.now now.pair-iterator now.pairs
+    ≡ specs.ritz_recover now.matrix.now now.basis.now now.small.now [];
+}
+
+abbrev pub lanczos-settled : goal.lanczos-settled-given {0}
+lanczos-settled = record {
+  loop-pair = λ now. specs.ritz_settled now.pair-iterator now.target ≡ specs.ritz_settled now.pairs.now now.target;
+}
+
+-- ---- Symmetric projection
+
+abbrev pub ritz-initial : goal.ritz-initial-given {0}
+ritz-initial = record {
+  loop-i-measure = λ now. now.n - now.i;
+  loop-i = λ now. record {
+    inside : now.i ≤ length now.diagonal.now;
+    matrix : now.matrix ≡ (specs.ritz_initial now.diagonal.now now.off.now now.i).matrix;
+    vectors : now.vectors ≡ (specs.ritz_initial now.diagonal.now now.off.now now.i).vectors;
+  };
+}
+
+abbrev pub ritz-scaled : goal.ritz-scaled-given {0}
+ritz-scaled = record {
+  loop-x = λ now. now.output ++ specs.ritz_scaled now.x-iterator now.by ≡ specs.ritz_scaled now.values.now now.by;
+}
+
+abbrev pub ritz-mirror : goal.ritz-mirror-given {0}
+ritz-mirror = record {
+  loop-i-measure = λ now. now.n - now.i;
+  loop-i = λ now. record {
+    inside : now.i ≤ now.n;
+    cells : now.matrix.old ≡ specs.ritz_mirror now.args.matrix.old now.p now.q now.x.now now.y.now now.i;
+  };
+}
+
+abbrev pub ritz-sweep_row : goal.ritz-sweep_row-given {0}
+ritz-sweep_row = record {
+  loop-p-measure = λ now. now.q - now.p;
+  loop-p = λ now. record {
+    inside : now.p ≤ now.q;
+    turns : now.state ≡ specs.ritz_row now.args.state now.q now.p;
+  };
+}
+
+abbrev pub ritz-sweep : goal.ritz-sweep-given {0}
+ritz-sweep = record {
+  loop-q-measure = λ now. now.n - now.q;
+  loop-q = λ now. record {
+    inside : now.q ≤ now.n;
+    turns : now.state ≡ specs.ritz_sweep now.args.state now.q;
+  };
+}
+
+abbrev pub ritz-finite_rows : goal.ritz-finite_rows-given {0}
+ritz-finite_rows = record {
+  loop-row = λ now. specs.ritz_finite now.row-iterator ≡ specs.ritz_finite now.rows.now;
+}
+
+abbrev pub ritz-diagonalize : goal.ritz-diagonalize-given {0}
+ritz-diagonalize = record {
+  loop-left-measure = λ now. now.left;
+  loop-left = λ now. specs.ritz_rounds now.n now.left now.state
+    ≡ specs.ritz_rounds now.n now.rounds now.args.start;
+}
+
+abbrev pub ritz-best : goal.ritz-best-given {0}
+ritz-best = record {
+  loop-i-measure = λ now. length now.vectors - now.i;
+  loop-i = λ now. record {
+    inside : now.i ≤ length now.vectors.now;
+    choice : now.found ≡ specs.ritz_best now.matrix.now now.vectors.now now.largest now.i;
+  };
+}
+
+abbrev pub ritz-ordered : goal.ritz-ordered-given {0}
+ritz-ordered = record {
+  loop-left-measure = λ now. now.left;
+  loop-left = λ now. specs.ritz_select now.matrix.now now.largest now.left (Some now.selection)
+    ≡ specs.ritz_ordered now.matrix.now now.args.vectors now.largest now.count;
+}

@@ -357,6 +357,43 @@ values (negative or nonfinite), and increasing values give `Option`.
 Normalizing a zero vector gives `Singular`. Nonfinite vectors, matrix
 entries or measured norms give `NonFinite`.
 
+### Audit a full projected spectrum
+
+Call `a.audit_spectrum(&b, candidates, tolerance, gap)` before using the
+last candidate from a full projected solve. A successful result contains
+the entire ordered batch with both residuals recomputed. Its last entry
+has the smallest **supplied** value. The audit cannot determine exact
+rank, infer a true smallest singular value or bound floating-point error.
+
+Use absolute thresholds in the same units as the singular values. For
+example, `tolerance = 1e-12` and `gap = 1e-6` require each residual norm
+to be at most 1e-12, every value to exceed 1e-6 and every adjacent
+difference to exceed 1e-6. Choose the gap for the scale and resolution
+of the application. A gap below the uncertainty can miss a cluster.
+
+Let k be the smaller matrix dimension. The first failing check returns a
+`SpectrumIssue`.
+
+| Issue | Condition |
+| --- | --- |
+| `Tolerance` | Nonfinite thresholds, negative tolerance, nonpositive gap or gap below twice the tolerance |
+| `IncompleteBasis` | k is zero, left count differs from k or right count lies outside k through the column count |
+| `IncompleteSpectrum` | Candidate count differs from k |
+| `Basis` | An input basis fails the Gram check |
+| `Lift(error)` | Lifting fails, for example `Shape` for missing coefficients or `Option` for increasing values |
+| `Dependent` | Lifted directions fail the Gram check, including sign-reversed duplicates |
+| `NearZero` | A candidate value is at or below the gap |
+| `Cluster` | Adjacent values differ by at most the gap |
+| `Residual` | Either residual exceeds the tolerance |
+
+The last four checks run per candidate in order. The Gram check tests each
+squared length against one and each distinct pair's dot product against zero,
+with absolute tolerance 1e-10 on both sides. This pairwise work is intended
+for small full projections. As with lifting, the audit uses the basis vectors
+and coefficients. It does not inspect the diagonal arrays or trust the stopping
+reason. [The fixtures](tests/spectrum.rt) include a truncated projection with
+zero residuals, a wide matrix and a cluster exactly at the chosen gap.
+
 ## Errors
 
 | Error | Reason |

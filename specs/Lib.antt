@@ -53,3 +53,6 @@ pub from Rattle.sparse.specs.Lanczos use *
 
 pub mod Bidiagonal
 pub from Rattle.sparse.specs.Bidiagonal use *
+
+pub mod Spectrum
+pub from Rattle.sparse.specs.Spectrum use *

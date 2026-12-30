@@ -1,0 +1,62 @@
+-- A diagnostic over the computed basis and the recomputed triplets.
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Numbers.F64 use abs
+from Rattle.sparse.specs.Bidiagonal use GkCandidate, GkVector, gk_upper, lift_singular_triplets
+from Rattle.sparse.specs.Numbers use minus, nought, one, plus
+from Rattle.sparse.specs.Solving use inner, option_fits
+from Rattle.sparse.types use matrix-Error, matrix-Sparse, bidiagonal-Bidiagonal, bidiagonal-SingularTriplet, spectrum-SpectrumIssue
+from RattleGenerated.Prelude use Err, Ok, Result, Option, None, Some
+from RattleIeee.Compare use lt, le, eq
+from RattleIeee.Float use Float, binary64
+from RattleIeee.Bits use of_bits
+from native.Bool use eqb, ltb
+from native.List use length
+from std.Bool use Bool, false, true, cond, not, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+
+abbrev pub audit_unit : GkVector → Bool
+audit_unit v = le (abs (minus (inner v v) one)) (of_bits binary64 4457293557087583675)
+
+abbrev pub audit_apart : GkVector → GkVector → Bool
+audit_apart v w = le (abs (inner v w)) (of_bits binary64 4457293557087583675)
+
+abbrev pub audit_distinct : GkVector → List GkVector → Bool
+audit_distinct v [] = true
+audit_distinct v (w ∷ ws) = audit_apart v w && audit_distinct v ws
+
+abbrev pub audit_basis : List GkVector → Bool
+audit_basis [] = true
+audit_basis (v ∷ vs) = audit_unit v && audit_distinct v vs && audit_basis vs
+
+abbrev pub audit_independent : bidiagonal-SingularTriplet → List bidiagonal-SingularTriplet → Bool
+audit_independent t [] = true
+audit_independent t (s ∷ ss) = audit_apart t.left s.left && audit_apart t.right s.right && audit_independent t ss
+
+abbrev pub audit_rejection : List bidiagonal-SingularTriplet → Float → Float → Float → Option spectrum-SpectrumIssue
+audit_rejection [] upper tol gap = None
+audit_rejection (t ∷ ts) upper tol gap =
+  cond (not (audit_unit t.left && audit_unit t.right && audit_independent t ts)) (Some spectrum-SpectrumIssue.Dependent) (
+  cond (le t.value gap) (Some spectrum-SpectrumIssue.NearZero) (
+  cond (le (minus upper t.value) gap) (Some spectrum-SpectrumIssue.Cluster) (
+  cond (lt tol t.left_residual || lt tol t.right_residual) (Some spectrum-SpectrumIssue.Residual)
+    (audit_rejection ts t.value tol gap))))
+
+abbrev pub audit_finish : List bidiagonal-SingularTriplet → Option spectrum-SpectrumIssue → Result (List bidiagonal-SingularTriplet) spectrum-SpectrumIssue
+audit_finish ts None = Ok ts
+audit_finish ts (Some issue) = Err issue
+
+abbrev pub audit_lift : Float → Float → Result (List bidiagonal-SingularTriplet) matrix-Error → Result (List bidiagonal-SingularTriplet) spectrum-SpectrumIssue
+audit_lift tol gap (Err e) = Err (spectrum-SpectrumIssue.Lift e)
+audit_lift tol gap (Ok ts) = audit_finish ts (audit_rejection ts gk_upper tol gap)
+
+abbrev pub audit_dimension : matrix-Sparse → ℕ
+audit_dimension m = cond (ltb (length m.ends) m.width) (length m.ends) m.width
+
+abbrev pub audit_spectrum : matrix-Sparse → bidiagonal-Bidiagonal → List GkCandidate → Float → Float → Result (List bidiagonal-SingularTriplet) spectrum-SpectrumIssue
+audit_spectrum m b cs tol gap =
+  let k = audit_dimension m in
+  cond (not (option_fits tol) || not (option_fits gap) || eq gap nought || lt gap (plus tol tol)) (Err spectrum-SpectrumIssue.Tolerance) (
+  cond (eqb k 0 || not (eqb (length b.left) k) || ltb (length b.right) k || ltb m.width (length b.right)) (Err spectrum-SpectrumIssue.IncompleteBasis) (
+  cond (not (eqb (length cs) k)) (Err spectrum-SpectrumIssue.IncompleteSpectrum) (
+  cond (not (audit_basis b.left) || not (audit_basis b.right)) (Err spectrum-SpectrumIssue.Basis)
+    (audit_lift tol gap (lift_singular_triplets m b cs)))))

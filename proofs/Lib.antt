@@ -40,6 +40,7 @@ pub mod Lanczos
 pub mod Order
 pub mod Ordered
 pub mod Bidiagonal
+pub mod Spectrum
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Traits.Clone use all_equal
 use Rattle.sparse.crate.needs as needs

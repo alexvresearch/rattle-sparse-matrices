@@ -1,0 +1,119 @@
+//! Optional checks before using the last entry in a projected spectrum.
+use crate::bidiagonal::{Bidiagonal, SingularTriplet};
+use crate::matrix::{Error, Sparse};
+use crate::number::{minus, plus};
+use crate::solve::{fits, inner};
+
+ghost { from std.Path use ◌≡◌ };
+
+/// First failed condition in a full spectrum audit.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum SpectrumIssue {
+    /// Invalid absolute thresholds or a gap smaller than twice the tolerance.
+    Tolerance,
+    /// Missing directions, too many columns, or an empty smaller dimension.
+    IncompleteBasis,
+    /// Supply one candidate per dimension on the smaller side.
+    IncompleteSpectrum,
+    /// An input basis failed a unit length or orthogonality check.
+    Basis,
+    /// Invalid shapes, ordering, normalization or arithmetic during lifting.
+    Lift(Error),
+    /// A lifted direction failed a unit length or orthogonality check.
+    Dependent,
+    /// A candidate lies too close to zero.
+    NearZero,
+    /// A pair of adjacent values failed the separation check.
+    Cluster,
+    /// At least one original equation missed the requested tolerance.
+    Residual,
+}
+
+fn unit(v: &[f64]) -> bool
+    ensures { result ≡ specs.audit_unit v.now }
+{
+    minus(inner(v, v), 1.).abs() <= 1e-10
+}
+
+fn apart(v: &[f64], other: &[f64]) -> bool
+    ensures { result ≡ specs.audit_apart v.now other.now }
+{
+    inner(v, other).abs() <= 1e-10
+}
+
+fn distinct(v: &[f64], rest: &[Vec<f64>]) -> bool
+    ensures { result ≡ specs.audit_distinct v.now rest.now }
+{
+    for other in rest {
+        if !apart(v, other) { return false; }
+    }
+    true
+}
+
+fn orthonormal(columns: &[Vec<f64>]) -> bool
+    ensures { result ≡ specs.audit_basis columns.now }
+{
+    let mut remaining = columns;
+    while let Some((v, rest)) = remaining.split_first() {
+        if !unit(v) || !distinct(v, rest) { return false; }
+        remaining = rest;
+    }
+    true
+}
+
+fn independent(item: &SingularTriplet, rest: &[SingularTriplet]) -> bool
+    ensures { result ≡ specs.audit_independent item.now rest.now }
+{
+    for other in rest {
+        if !apart(&item.left, &other.left) || !apart(&item.right, &other.right) { return false; }
+    }
+    true
+}
+
+fn inspect(items: &[SingularTriplet], tolerance: f64, gap: f64) -> Option<SpectrumIssue>
+    ensures { result ≡ specs.audit_rejection items.now specs.gk_upper tolerance gap }
+{
+    let mut upper = f64::INFINITY;
+    let mut remaining = items;
+    while let Some((item, rest)) = remaining.split_first() {
+        if !unit(&item.left) || !unit(&item.right) || !independent(item, rest) {
+            return Some(SpectrumIssue::Dependent);
+        }
+        if item.value <= gap { return Some(SpectrumIssue::NearZero); }
+        if minus(upper, item.value) <= gap { return Some(SpectrumIssue::Cluster); }
+        if item.left_residual > tolerance || item.right_residual > tolerance {
+            return Some(SpectrumIssue::Residual);
+        }
+        upper = item.value;
+        remaining = rest;
+    }
+    None
+}
+
+impl Sparse {
+    /// Audit all projected candidates in descending order. On success the
+    /// last entry is the smallest supplied value. This checks computed
+    /// quantities only and cannot certify an extreme of the exact matrix.
+    pub fn audit_spectrum(&self, basis: &Bidiagonal, candidates: &[(f64, Vec<f64>, Vec<f64>)],
+                         tolerance: f64, gap: f64) -> Result<Vec<SingularTriplet>, SpectrumIssue>
+        ensures { result ≡ specs.audit_spectrum self.now basis.now candidates.now tolerance gap }
+    {
+        if !fits(tolerance) || !fits(gap) || gap == 0. || gap < plus(tolerance, tolerance) {
+            return Err(SpectrumIssue::Tolerance);
+        }
+        let k = if self.rows() < self.cols() { self.rows() } else { self.cols() };
+        if k == 0 || basis.left.len() != k || basis.right.len() < k || basis.right.len() > self.cols() {
+            return Err(SpectrumIssue::IncompleteBasis);
+        }
+        if candidates.len() != k { return Err(SpectrumIssue::IncompleteSpectrum); }
+        if !orthonormal(&basis.left) || !orthonormal(&basis.right) { return Err(SpectrumIssue::Basis); }
+        let items = match self.lift_singular_triplets(basis, candidates) {
+            Ok(found) => found,
+            Err(error) => return Err(SpectrumIssue::Lift(error)),
+        };
+        match inspect(&items, tolerance, gap) {
+            Some(issue) => Err(issue),
+            None => Ok(items),
+        }
+    }
+}

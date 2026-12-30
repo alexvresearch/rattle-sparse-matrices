@@ -1557,3 +1557,28 @@ bidiagonal-impl-Sparse-lift_singular_triplets = record {
   loop-candidate = λ now. specs.gk_lift now.self.now now.basis.now now.candidate-iterator now.upper now.done
     ≡ specs.lift_singular_triplets now.self.now now.basis.now now.candidates.now;
 }
+
+-- ---- Full spectrum audit
+
+abbrev pub spectrum-distinct : goal.spectrum-distinct-given {0}
+spectrum-distinct = record {
+  loop-other = λ now. specs.audit_distinct now.v.now now.other-iterator ≡ specs.audit_distinct now.v.now now.rest.now;
+}
+
+abbrev pub spectrum-orthonormal : goal.spectrum-orthonormal-given {0}
+spectrum-orthonormal = record {
+  loop-remaining-measure = λ now. length now.remaining;
+  loop-remaining = λ now. specs.audit_basis now.remaining.now ≡ specs.audit_basis now.columns.now;
+}
+
+abbrev pub spectrum-independent : goal.spectrum-independent-given {0}
+spectrum-independent = record {
+  loop-other = λ now. specs.audit_independent now.item.now now.other-iterator ≡ specs.audit_independent now.item.now now.rest.now;
+}
+
+abbrev pub spectrum-inspect : goal.spectrum-inspect-given {0}
+spectrum-inspect = record {
+  loop-remaining-measure = λ now. length now.remaining;
+  loop-remaining = λ now. specs.audit_rejection now.remaining.now now.upper now.tolerance now.gap
+    ≡ specs.audit_rejection now.items.now specs.gk_upper now.tolerance now.gap;
+}

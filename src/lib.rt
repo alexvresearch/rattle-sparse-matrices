@@ -33,9 +33,11 @@ mod rows;
 mod scaling;
 mod shape;
 mod solve;
+mod spectrum;
 mod vectors;
 
 pub use bidiagonal::{Bidiagonal, BidiagonalStop, SingularTriplet};
+pub use spectrum::SpectrumIssue;
 pub use build::TripletBuilder;
 pub use csc::Csc;
 pub use edit::RowLists;

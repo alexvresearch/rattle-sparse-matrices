@@ -1,6 +1,6 @@
 //! Unproved runtime example. Factor only the small Golub–Kahan projection.
 use linear_algebra::{Matrix, Svd};
-use sparse::{Bidiagonal, BidiagonalStop, SingularTriplet, Sparse};
+use sparse::{Bidiagonal, BidiagonalStop, SingularTriplet, Sparse, SpectrumIssue};
 
 fn column(matrix: &Matrix, j: usize) -> Vec<f64> {
     let mut out = Vec::new();
@@ -8,7 +8,7 @@ fn column(matrix: &Matrix, j: usize) -> Vec<f64> {
     out
 }
 
-fn solve(a: &Sparse, basis: &Bidiagonal) -> Vec<SingularTriplet> {
+fn project(basis: &Bidiagonal) -> Vec<(f64, Vec<f64>, Vec<f64>)> {
     let rows = basis.left.len();
     let cols = basis.right.len();
     if rows == 0 { return Vec::new(); }
@@ -28,7 +28,24 @@ fn solve(a: &Sparse, basis: &Bidiagonal) -> Vec<SingularTriplet> {
     for j in 0..svd.rank() {
         candidates.push((svd.values()[j], column(svd.left(), j), column(svd.right(), j)));
     }
-    a.lift_singular_triplets(basis, &candidates).unwrap()
+    candidates
+}
+
+fn solve(a: &Sparse, basis: &Bidiagonal) -> Vec<SingularTriplet> {
+    a.lift_singular_triplets(basis, &project(basis)).unwrap()
+}
+
+fn check_gap() {
+    // The two singular values differ by 2^-14. Hold the entire projected
+    // solution fixed while the caller changes its separation requirement.
+    let a = Sparse::from_triplets(3, 2, &[(0, 0, 1.00006103515625), (1, 1, 1.)]).unwrap();
+    let basis = a.bidiagonalize(&[1., 1.], 2, 1e-12).unwrap();
+    let candidates = project(&basis);
+    let accepted = a.audit_spectrum(&basis, &candidates, 1e-9, 5e-5).unwrap();
+    assert_eq!(accepted.len(), 2);
+    assert!((accepted[1].value - 1.).abs() < 1e-9);
+    assert!(matches!(a.audit_spectrum(&basis, &candidates, 1e-9, 7e-5),
+        Err(SpectrumIssue::Cluster)));
 }
 
 fn distance(product: &[f64], sigma: f64, vector: &[f64]) -> f64 {
@@ -55,6 +72,7 @@ fn check(a: &Sparse, part: &SingularTriplet, expected: f64, exact: bool) {
 }
 
 fn main() {
+    check_gap();
     let tall = Sparse::from_triplets(3, 2, &[(0, 0, 3.), (1, 1, 4.)]).unwrap();
     let first = tall.bidiagonalize(&[1., 1.], 1, 1e-12).unwrap();
     assert_eq!(first.stop, BidiagonalStop::Steps);

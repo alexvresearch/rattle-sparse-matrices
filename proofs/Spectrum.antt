@@ -1,0 +1,76 @@
+-- A successful audit checks every lifted triplet. The conclusions are
+-- comparisons of binary64 quantities, with no inference about exact spectra.
+from Prim.Native.Nat use ◌+◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.sparse.crate.proofs.Bidiagonal use CheckedOrder, checked-batch
+from Rattle.sparse.specs use GkCandidate, audit_spectrum, audit_dimension, audit_basis, audit_unit, audit_independent, audit_rejection, audit_finish, audit_lift, gk_then, gk_lift, gk_upper, singular_triplet, lift_singular_triplets, combined, blank, minus
+from Rattle.sparse.types use matrix-Sparse, matrix-Error, bidiagonal-Bidiagonal, bidiagonal-SingularTriplet, spectrum-SpectrumIssue
+from RattleGenerated.Prelude use Err, Ok, Result, Option, None, Some, ⊤
+from RattleIeee.Compare use lt, le
+from RattleIeee.Float use Float
+from native.List use length, length-append
+from std.Bool use true, false
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Path use refl, subst, sym, ◌≡◌, ◌∙◌
+
+abbrev Batch : Type 0
+Batch = List bidiagonal-SingularTriplet
+
+-- Unpack one successful extension of the lift accumulator.
+extension : (x : Result bidiagonal-SingularTriplet matrix-Error)
+  (f : bidiagonal-SingularTriplet → Result Batch matrix-Error) (out : Batch)
+  → gk_then x f ≡ Ok out → (t : bidiagonal-SingularTriplet) × (f t ≡ Ok out)
+extension (Err _) f out ok = absurd (grind only ok)
+extension (Ok t) f out ok = (t, ok)
+
+lift-count : (m : matrix-Sparse) (b : bidiagonal-Bidiagonal) (cs : List GkCandidate)
+  (upper : Float) (done out : Batch) → gk_lift m b cs upper done ≡ Ok out
+  → length out ≡ length done + length cs
+lift-count m b [] upper done out ok = grind (auto, ok)
+lift-count m b (c ∷ cs) upper done out ok =
+  let u = combined b.left c.1 (blank (length m.ends)) in
+  let v = combined b.right c.2 (blank m.width) in
+  let next = extension (singular_triplet m c.0 u v) (λ t. gk_lift m b cs c.0 (done ++ [ t ])) out (grind only ok) in
+  let tail = lift-count m b cs c.0 (done ++ [ next.0 ]) out next.1 in
+  let more = length-append done [ next.0 ] in
+  omega only (tail, more)
+
+abbrev pub Audited : Float → Float → Float → Batch → Type 0
+Audited upper tol gap [] = ⊤
+Audited upper tol gap (t ∷ ts) =
+  (audit_unit t.left ≡ true) × (audit_unit t.right ≡ true)
+  × (audit_independent t ts ≡ true)
+  × (le t.value gap ≡ false) × (le (minus upper t.value) gap ≡ false)
+  × (lt tol t.left_residual ≡ false) × (lt tol t.right_residual ≡ false)
+  × Audited t.value tol gap ts
+
+all-checked : (upper tol gap : Float) (ts : Batch)
+  → audit_rejection ts upper tol gap ≡ None → Audited upper tol gap ts
+all-checked upper tol gap [] ok = tt
+all-checked upper tol gap (t ∷ ts) ok =
+  (grind (auto, ok), grind (auto, ok), grind (auto, ok), grind (auto, ok),
+   grind (auto, ok), grind (auto, ok), grind (auto, ok), all-checked t.value tol gap ts (grind (auto, ok)))
+
+finish-ok : (ts out : Batch) (issue : Option spectrum-SpectrumIssue)
+  → audit_finish ts issue ≡ Ok out → (ts ≡ out) × (issue ≡ None)
+finish-ok ts out None ok = (grind only ok, refl)
+finish-ok ts out (Some _) ok = absurd (grind only ok)
+
+accepted : (tol gap : Float) (x : Result Batch matrix-Error) (out : Batch)
+  → audit_lift tol gap x ≡ Ok out → (x ≡ Ok out) × Audited gk_upper tol gap out
+accepted tol gap (Err _) out ok = absurd (grind only ok)
+accepted tol gap (Ok ts) out ok =
+  let done = finish-ok ts out (audit_rejection ts gk_upper tol gap) ok in
+  let same = done.0 in
+  (grind only same, subst (Audited gk_upper tol gap) same (all-checked gk_upper tol gap ts done.1))
+
+pub full-spectrum : (m : matrix-Sparse) (b : bidiagonal-Bidiagonal) (cs : List GkCandidate)
+  (tol gap : Float) (out : Batch) → audit_spectrum m b cs tol gap ≡ Ok out
+  → (length out ≡ audit_dimension m) × (audit_basis b.left ≡ true) × (audit_basis b.right ≡ true)
+    × CheckedOrder m gk_upper out × Audited gk_upper tol gap out
+full-spectrum m b cs tol gap out ok =
+  let verified = accepted tol gap (lift_singular_triplets m b cs) out (grind (auto, ok)) in
+  let lifted = verified.0 in
+  let size : length cs ≡ audit_dimension m = grind (auto, ok) in
+  let count = lift-count m b cs gk_upper [] out (grind only lifted) in
+  (omega only (size, count), grind (auto, ok), grind (auto, ok), checked-batch m b cs out lifted, verified.1)

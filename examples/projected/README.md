@@ -33,6 +33,12 @@ the original sparse matrix. Check **both** residuals before using a result.
 | 2 × 3 with one nonzero row [3, 4, 0] | 2 | σ = 5, both residuals below 1e-11 |
 | Same matrix, start in the null space | 2 | No candidates and no output line |
 
+The example also solves a tall matrix with values separated by 2⁻¹⁴.
+It audits the same solution twice. With a required gap of 0.00005 the
+audit accepts both candidates. With 0.00007 it reports `Cluster`.
+The check uses both residuals and the supplied orthonormal bases. It
+does not establish that those bases came from a specific reduction.
+
 A small residual checks an individual triplet. A single start can miss
 entire singular directions, so the number of candidates need not equal
 the rank of the sparse matrix.

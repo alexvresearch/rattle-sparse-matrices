@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
 - `least_squares_around` puts the penalty on the distance from values that you choose, as SciPy's
   `lsqr` does with `damp` and `x0`. `least_squares_report` keeps it on the distance from zero.

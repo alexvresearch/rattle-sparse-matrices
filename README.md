@@ -33,13 +33,15 @@ the exact floating-point operations and their order. The tests also compare 3,00
 random matrices with the same work on every cell, and [400 more](tests/scipy_migration.py)
 with SciPy.
 
+[Version 0.4.0](CHANGELOG.md) includes the features marked as available on main.
+
 ## Quick start
 
 You need Docker with Linux x86-64 and AVX2. On Apple silicon it runs under
 translation. You can also [use a compiler that you built](docs/install.md#use-a-compiler-that-you-built).
 
 ```sh
-git clone --branch v0.3.0 https://github.com/alexvresearch/rattle-sparse-matrices.git
+git clone --branch v0.4.0 https://github.com/alexvresearch/rattle-sparse-matrices.git
 cd rattle-sparse-matrices
 ./run
 ```
